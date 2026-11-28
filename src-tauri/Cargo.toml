@@ -11,11 +11,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # Tauri
-<<<<<<< Updated upstream
 tauri = { version = "2", features = ["default"] }
-=======
-tauri = { version = "2", features = ["tracing"] }
->>>>>>> Stashed changes
 tauri-plugin-store = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-dialog = "2"
