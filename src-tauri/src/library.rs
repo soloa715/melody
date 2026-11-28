@@ -1,7 +1,7 @@
 //! Music Library - Scanning, indexing, and management
 
 use anyhow::{Context, Result};
-use sqlx::{sqlite::SqlitePoolOptions, Pool, Sqlite, Row};
+use sqlx::{sqlite::SqlitePoolOptions, Pool, Row, Sqlite};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::AppHandle;
@@ -16,6 +16,13 @@ pub struct Library {
     pool: Pool<Sqlite>,
     app_handle: AppHandle,
     music_folders: Arc<tokio::sync::RwLock<Vec<PathBuf>>>,
+}
+
+/// Result of indexing a track
+enum TrackIndexResult {
+    Added,
+    Updated,
+    Unchanged,
 }
 
 impl Library {
@@ -163,7 +170,7 @@ impl Library {
     pub async fn add_music_folder(&self, path: PathBuf) -> Result<()> {
         let path_str = path.to_string_lossy().to_string();
         sqlx::query(
-            "INSERT OR REPLACE INTO music_folders (path, enabled, last_scanned) VALUES (?, 1, 0)"
+            "INSERT OR REPLACE INTO music_folders (path, enabled, last_scanned) VALUES (?, 1, 0)",
         )
         .bind(&path_str)
         .execute(&self.pool)
@@ -215,7 +222,11 @@ impl Library {
             }
         }
 
-        Ok(ScanResult { added, updated, errors })
+        Ok(ScanResult {
+            added,
+            updated,
+            errors,
+        })
     }
 
     async fn scan_folder(&self, folder: &Path) -> Result<ScanResult> {
@@ -223,7 +234,9 @@ impl Library {
         let mut updated = 0;
         let mut errors = 0;
 
-        let audio_extensions = ["mp3", "flac", "ogg", "wav", "m4a", "aac", "opus", "wma", "mp4"];
+        let audio_extensions = [
+            "mp3", "flac", "ogg", "wav", "m4a", "aac", "opus", "wma", "mp4",
+        ];
 
         for entry in WalkDir::new(folder).into_iter().filter_map(|e| e.ok()) {
             if !entry.file_type().is_file() {
@@ -259,13 +272,11 @@ impl Library {
             .execute(&self.pool)
             .await?;
 
-        Ok(ScanResult { added, updated, errors })
-    }
-
-    enum TrackIndexResult {
-        Added,
-        Updated,
-        Unchanged,
+        Ok(ScanResult {
+            added,
+            updated,
+            errors,
+        })
     }
 
     async fn index_track(&self, path: &Path) -> Result<TrackIndexResult> {
@@ -343,7 +354,11 @@ impl Library {
     }
 
     /// Get all tracks
-    pub async fn get_tracks(&self, limit: Option<i64>, offset: Option<i64>) -> Result<Vec<TrackInfo>> {
+    pub async fn get_tracks(
+        &self,
+        limit: Option<i64>,
+        offset: Option<i64>,
+    ) -> Result<Vec<TrackInfo>> {
         let limit = limit.unwrap_or(1000);
         let offset = offset.unwrap_or(0);
 
@@ -448,7 +463,11 @@ impl Library {
     }
 
     /// Get tracks for album
-    pub async fn get_album_tracks(&self, album: &str, artist: Option<&str>) -> Result<Vec<TrackInfo>> {
+    pub async fn get_album_tracks(
+        &self,
+        album: &str,
+        artist: Option<&str>,
+    ) -> Result<Vec<TrackInfo>> {
         let (query, params): (&str, Vec<&str>) = if let Some(artist) = artist {
             (
                 "SELECT * FROM tracks WHERE album = ? AND artist = ? ORDER BY disc_number, track_number",
@@ -473,20 +492,18 @@ impl Library {
     /// Increment play count
     pub async fn increment_play_count(&self, track_id: &str) -> Result<()> {
         let now = chrono::Utc::now().timestamp();
-        sqlx::query(
-            "UPDATE tracks SET play_count = play_count + 1, last_played = ? WHERE id = ?"
-        )
-        .bind(now)
-        .bind(track_id)
-        .execute(&self.pool)
-        .await?;
+        sqlx::query("UPDATE tracks SET play_count = play_count + 1, last_played = ? WHERE id = ?")
+            .bind(now)
+            .bind(track_id)
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 
     /// Get recently played
     pub async fn get_recently_played(&self, limit: i64) -> Result<Vec<TrackInfo>> {
         let rows = sqlx::query(
-            "SELECT * FROM tracks WHERE last_played IS NOT NULL ORDER BY last_played DESC LIMIT ?"
+            "SELECT * FROM tracks WHERE last_played IS NOT NULL ORDER BY last_played DESC LIMIT ?",
         )
         .bind(limit)
         .fetch_all(&self.pool)
@@ -497,7 +514,7 @@ impl Library {
     /// Get most played
     pub async fn get_most_played(&self, limit: i64) -> Result<Vec<TrackInfo>> {
         let rows = sqlx::query(
-            "SELECT * FROM tracks WHERE play_count > 0 ORDER BY play_count DESC LIMIT ?"
+            "SELECT * FROM tracks WHERE play_count > 0 ORDER BY play_count DESC LIMIT ?",
         )
         .bind(limit)
         .fetch_all(&self.pool)
@@ -563,7 +580,7 @@ impl Library {
 
     pub async fn add_to_playlist(&self, playlist_id: &str, track_id: &str) -> Result<()> {
         let position = sqlx::query_scalar::<_, i64>(
-            "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = ?"
+            "SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id = ?",
         )
         .bind(playlist_id)
         .fetch_one(&self.pool)
@@ -591,13 +608,11 @@ impl Library {
     }
 
     pub async fn remove_from_playlist(&self, playlist_id: &str, track_id: &str) -> Result<()> {
-        sqlx::query(
-            "DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?"
-        )
-        .bind(playlist_id)
-        .bind(track_id)
-        .execute(&self.pool)
-        .await?;
+        sqlx::query("DELETE FROM playlist_tracks WHERE playlist_id = ? AND track_id = ?")
+            .bind(playlist_id)
+            .bind(track_id)
+            .execute(&self.pool)
+            .await?;
 
         let now = chrono::Utc::now().timestamp();
         sqlx::query("UPDATE playlists SET updated_at = ? WHERE id = ?")
@@ -613,7 +628,7 @@ impl Library {
         let mut tx = self.pool.begin().await?;
         for (pos, track_id) in track_ids.into_iter().enumerate() {
             sqlx::query(
-                "UPDATE playlist_tracks SET position = ? WHERE playlist_id = ? AND track_id = ?"
+                "UPDATE playlist_tracks SET position = ? WHERE playlist_id = ? AND track_id = ?",
             )
             .bind(pos as i64)
             .bind(playlist_id)

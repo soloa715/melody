@@ -56,7 +56,7 @@ url = "2"
 
 # Mobile support
 #[cfg(target_os = "android")]
-android_logger = "0.17"
+android_logger = "0.15"
 #[cfg(target_os = "android")]
 jni = "0.22"
 
