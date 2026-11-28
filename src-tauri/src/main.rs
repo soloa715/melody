@@ -18,7 +18,7 @@ mod metadata;
 
 use anyhow::Result;
 use tauri::Manager;
-use tracing_subscriber::{EnvFilter, fmt};
+use tracing_subscriber::{fmt, EnvFilter};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> Result<()> {
@@ -53,10 +53,14 @@ pub fn run() -> Result<()> {
             {
                 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
                 app.global_shortcut().register(Shortcut::new("Space")?)?;
-                app.global_shortcut().register(Shortcut::new("MediaPlayPause")?)?;
-                app.global_shortcut().register(Shortcut::new("MediaNextTrack")?)?;
-                app.global_shortcut().register(Shortcut::new("MediaPreviousTrack")?)?;
-                app.global_shortcut().register(Shortcut::new("MediaStop")?)?;
+                app.global_shortcut()
+                    .register(Shortcut::new("MediaPlayPause")?)?;
+                app.global_shortcut()
+                    .register(Shortcut::new("MediaNextTrack")?)?;
+                app.global_shortcut()
+                    .register(Shortcut::new("MediaPreviousTrack")?)?;
+                app.global_shortcut()
+                    .register(Shortcut::new("MediaStop")?)?;
             }
 
             // Mobile lifecycle handling

@@ -65,13 +65,17 @@ impl Default for Lyrics {
 impl Lyrics {
     /// Get the current line index for a given timestamp
     pub fn get_line_index(&self, time: f64) -> Option<usize> {
-        self.lines.iter().position(|line| time >= line.start && time <= line.end)
+        self.lines
+            .iter()
+            .position(|line| time >= line.start && time <= line.end)
     }
 
     /// Get the current word index within a line for a given timestamp
     pub fn get_word_index(&self, line_idx: usize, time: f64) -> Option<usize> {
         let line = self.lines.get(line_idx)?;
-        line.words.iter().position(|word| time >= word.start && time <= word.end)
+        line.words
+            .iter()
+            .position(|word| time >= word.start && time <= word.end)
     }
 
     /// Get letter progress within a word (0.0 to 1.0)
@@ -310,7 +314,8 @@ fn parse_enhanced_words(text: &str) -> Result<Vec<LyricWord>> {
                         if chars[parse_pos] == '[' && parse_pos + 1 < chars.len() {
                             // Find closing bracket
                             if let Some(bracket_end) = after_tag[parse_pos..].find(']') {
-                                let tag_content = &after_tag[parse_pos + 1..parse_pos + bracket_end];
+                                let tag_content =
+                                    &after_tag[parse_pos + 1..parse_pos + bracket_end];
                                 if tag_content.starts_with("c:") {
                                     color = Some(tag_content[2..].to_string());
                                 } else if tag_content.starts_with("a:") {
@@ -405,16 +410,7 @@ pub fn create_enhanced_lrc(lyrics: &Lyrics) -> String {
 /// Animation presets available
 pub fn available_animations() -> Vec<&'static str> {
     vec![
-        "glow",
-        "bounce",
-        "shake",
-        "scale",
-        "rotate",
-        "gradient",
-        "slide",
-        "wave",
-        "pulse",
-        "flip",
+        "glow", "bounce", "shake", "scale", "rotate", "gradient", "slide", "wave", "pulse", "flip",
     ]
 }
 

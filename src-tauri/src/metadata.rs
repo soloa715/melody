@@ -44,7 +44,9 @@ pub struct Picture {
 pub fn read_metadata(path: &Path) -> Result<AudioMetadata> {
     let tagged_file = Probe::open(path)?.read()?;
     let properties = tagged_file.properties();
-    let tag = tagged_file.primary_tag().or_else(|| tagged_file.first_tag());
+    let tag = tagged_file
+        .primary_tag()
+        .or_else(|| tagged_file.first_tag());
 
     let mut metadata = AudioMetadata {
         duration: Some(properties.duration()),
@@ -68,15 +70,18 @@ pub fn read_metadata(path: &Path) -> Result<AudioMetadata> {
         metadata.year = tag.year().map(|y| y as i32);
         metadata.genre = tag.genre().map(|s| s.to_string());
         metadata.composer = tag.composer().map(|s| s.to_string());
-        metadata.comment = tag.get_string(&lofty::ItemKey::Comment).map(|s| s.to_string());
-        metadata.lyrics = tag.get_string(&lofty::ItemKey::Lyrics).map(|s| s.to_string());
+        metadata.comment = tag
+            .get_string(&lofty::ItemKey::Comment)
+            .map(|s| s.to_string());
+        metadata.lyrics = tag
+            .get_string(&lofty::ItemKey::Lyrics)
+            .map(|s| s.to_string());
 
         // Extract all raw tags
         for item in tag.items() {
-            metadata.raw_tags.insert(
-                item.key().to_string(),
-                item.value().to_string(),
-            );
+            metadata
+                .raw_tags
+                .insert(item.key().to_string(), item.value().to_string());
         }
 
         // Extract pictures
@@ -89,7 +94,9 @@ pub fn read_metadata(path: &Path) -> Result<AudioMetadata> {
             };
 
             // Use front cover as main album art
-            if matches!(picture.pic_type(), lofty::PictureType::CoverFront) && metadata.album_art.is_none() {
+            if matches!(picture.pic_type(), lofty::PictureType::CoverFront)
+                && metadata.album_art.is_none()
+            {
                 metadata.album_art = Some(picture.data().to_vec());
                 metadata.album_art_mime = Some(picture.mime_type().to_string());
             }
@@ -136,7 +143,10 @@ pub fn read_metadata(path: &Path) -> Result<AudioMetadata> {
 pub fn write_metadata(path: &Path, metadata: &AudioMetadata) -> Result<()> {
     let mut tagged_file = Probe::open(path)?.read()?;
 
-    if let Some(tag) = tagged_file.primary_tag_mut().or_else(|| tagged_file.first_tag_mut()) {
+    if let Some(tag) = tagged_file
+        .primary_tag_mut()
+        .or_else(|| tagged_file.first_tag_mut())
+    {
         if let Some(title) = &metadata.title {
             tag.set_title(title);
         }
@@ -175,11 +185,7 @@ pub fn write_metadata(path: &Path, metadata: &AudioMetadata) -> Result<()> {
         if let Some(art) = &metadata.album_art {
             tag.remove_all_pictures();
             let mime = metadata.album_art_mime.as_deref().unwrap_or("image/jpeg");
-            let picture = lofty::Picture::new(
-                lofty::PictureType::CoverFront,
-                mime,
-                art.clone(),
-            );
+            let picture = lofty::Picture::new(lofty::PictureType::CoverFront, mime, art.clone());
             tag.push_picture(picture);
         }
     }
@@ -192,7 +198,9 @@ pub fn write_metadata(path: &Path, metadata: &AudioMetadata) -> Result<()> {
 pub fn extract_album_art_base64(path: &Path) -> Result<Option<String>> {
     let metadata = read_metadata(path)?;
     Ok(metadata.album_art.map(|data| {
-        let mime = metadata.album_art_mime.unwrap_or_else(|| "image/jpeg".to_string());
+        let mime = metadata
+            .album_art_mime
+            .unwrap_or_else(|| "image/jpeg".to_string());
         format!("data:{};base64,{}", mime, base64::encode(&data))
     }))
 }
@@ -207,7 +215,10 @@ pub fn get_embedded_lyrics(path: &Path) -> Result<Option<String>> {
 pub fn save_lyrics_to_file(path: &Path, lyrics: &str, synced: bool) -> Result<()> {
     let mut tagged_file = Probe::open(path)?.read()?;
 
-    if let Some(tag) = tagged_file.primary_tag_mut().or_else(|| tagged_file.first_tag_mut()) {
+    if let Some(tag) = tagged_file
+        .primary_tag_mut()
+        .or_else(|| tagged_file.first_tag_mut())
+    {
         if synced {
             tag.insert(lofty::ItemKey::SyncedLyrics, lyrics);
         } else {
@@ -221,11 +232,15 @@ pub fn save_lyrics_to_file(path: &Path, lyrics: &str, synced: bool) -> Result<()
 
 /// Batch read metadata for multiple files
 pub fn read_metadata_batch(paths: &[impl AsRef<Path>]) -> Vec<(PathBuf, Result<AudioMetadata>)> {
-    paths.iter().map(|p| {
-        let path = p.as_ref().to_path_buf();
-        let result = read_metadata(&path).with_context(|| format!("Failed to read metadata for {}", path.display()));
-        (path, result)
-    }).collect()
+    paths
+        .iter()
+        .map(|p| {
+            let path = p.as_ref().to_path_buf();
+            let result = read_metadata(&path)
+                .with_context(|| format!("Failed to read metadata for {}", path.display()));
+            (path, result)
+        })
+        .collect()
 }
 
 /// Convert AudioMetadata to TrackInfo

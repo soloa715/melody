@@ -71,8 +71,8 @@ impl Default for AudioEngine {
 
 impl AudioEngine {
     pub fn new() -> Result<Self> {
-        let (stream, stream_handle) = OutputStream::try_default()
-            .context("Failed to create audio output stream")?;
+        let (stream, stream_handle) =
+            OutputStream::try_default().context("Failed to create audio output stream")?;
 
         Ok(Self {
             stream_handle: Some(stream_handle),
@@ -223,7 +223,12 @@ impl AudioEngine {
             return None;
         }
 
-        let current_id = self.current_track.lock().unwrap().as_ref().map(|t| t.id.clone());
+        let current_id = self
+            .current_track
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|t| t.id.clone());
 
         if let Some(current_id) = current_id {
             if let Some(idx) = queue.iter().position(|t| t.id == current_id) {
@@ -270,7 +275,12 @@ impl AudioEngine {
             return None;
         }
 
-        let current_id = self.current_track.lock().unwrap().as_ref().map(|t| t.id.clone());
+        let current_id = self
+            .current_track
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|t| t.id.clone());
 
         if let Some(current_id) = current_id {
             if let Some(idx) = queue.iter().position(|t| t.id == current_id) {
@@ -315,8 +325,7 @@ impl AudioEngine {
         let fmt_opts = FormatOptions::default();
         let dec_opts = DecoderOptions::default();
 
-        let probed = symphonia::default::get_probe()
-            .format(&hint, mss, &fmt_opts, &meta_opts)?;
+        let probed = symphonia::default::get_probe().format(&hint, mss, &fmt_opts, &meta_opts)?;
 
         let mut format = probed.format;
         let metadata = format.metadata().clone();
@@ -328,7 +337,12 @@ impl AudioEngine {
             title: metadata
                 .get(&symphonia::core::meta::StandardKey::Track)
                 .and_then(|v| v.as_str())
-                .unwrap_or_else(|| path.file_stem().unwrap_or_default().to_str().unwrap_or("Unknown"))
+                .unwrap_or_else(|| {
+                    path.file_stem()
+                        .unwrap_or_default()
+                        .to_str()
+                        .unwrap_or("Unknown")
+                })
                 .to_string(),
             artist: metadata
                 .get(&symphonia::core::meta::StandardKey::Artist)
@@ -367,7 +381,9 @@ impl AudioEngine {
                 let duration = track_info
                     .codec_params
                     .n_frames
-                    .map(|frames| frames as f64 / track_info.codec_params.sample_rate.unwrap_or(44100) as f64)
+                    .map(|frames| {
+                        frames as f64 / track_info.codec_params.sample_rate.unwrap_or(44100) as f64
+                    })
                     .unwrap_or(0.0);
                 track.duration = duration;
                 break;
@@ -413,8 +429,7 @@ impl SymphoniaDecoder {
         let fmt_opts = FormatOptions::default();
         let dec_opts = DecoderOptions::default();
 
-        let probed = symphonia::default::get_probe()
-            .format(&hint, mss, &fmt_opts, &meta_opts)?;
+        let probed = symphonia::default::get_probe().format(&hint, mss, &fmt_opts, &meta_opts)?;
 
         let mut format = probed.format;
         let track = format
@@ -423,11 +438,14 @@ impl SymphoniaDecoder {
             .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
             .context("No audio track found")?;
 
-        let decoder = symphonia::default::get_codecs()
-            .make(&track.codec_params, &dec_opts)?;
+        let decoder = symphonia::default::get_codecs().make(&track.codec_params, &dec_opts)?;
 
         let sample_rate = track.codec_params.sample_rate.unwrap_or(44100);
-        let channels = track.codec_params.channels.unwrap_or(symphonia::core::audio::Channels::STEREO).count() as u16;
+        let channels = track
+            .codec_params
+            .channels
+            .unwrap_or(symphonia::core::audio::Channels::STEREO)
+            .count() as u16;
         let total_frames = track.codec_params.n_frames.unwrap_or(0);
 
         Ok(Self {
@@ -444,7 +462,9 @@ impl SymphoniaDecoder {
     pub fn decode_packet(&mut self) -> Result<Option<SampleBuffer<i16>>> {
         let packet = match self.format.next_packet() {
             Ok(p) => p,
-            Err(symphonia::core::errors::Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+            Err(symphonia::core::errors::Error::IoError(e))
+                if e.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
                 return Ok(None);
             }
             Err(e) => return Err(e.into()),
@@ -465,7 +485,13 @@ impl SymphoniaDecoder {
     }
 
     pub fn seek_frame(&mut self, frame: u64) -> Result<()> {
-        self.format.seek(symphonia::core::formats::SeekMode::Accurate, symphonia::core::formats::SeekTo::Frame { frame, track_id: self.track_id })?;
+        self.format.seek(
+            symphonia::core::formats::SeekMode::Accurate,
+            symphonia::core::formats::SeekTo::Frame {
+                frame,
+                track_id: self.track_id,
+            },
+        )?;
         self.current_frame = frame;
         Ok(())
     }
