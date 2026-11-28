@@ -2,7 +2,7 @@
 
 import { writable, derived } from 'svelte/store';
 import { invoke } from '$utils/tauri';
-import type { Settings, WindowState } from '$lib/types';
+import type { Settings } from '$lib/types';
 
 const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
@@ -22,6 +22,11 @@ const DEFAULT_SETTINGS: Settings = {
 
 export const settings = writable<Settings>(DEFAULT_SETTINGS);
 export const settingsLoading = writable(false);
+
+// Apply theme to document
+function applyTheme(theme: Settings['theme']) {
+  if (typeof document === 'undefined') return;
+}
 
 // Derived: effective theme (resolves 'system' to actual)
 export const effectiveTheme = derived(settings, ($s) => {
@@ -63,11 +68,8 @@ export async function setSetting<K extends keyof Settings>(key: K, value: Settin
   settings.update(s => {
     const merged = { ...s, [key]: value };
     invoke('set_settings', { settings: merged }).catch(console.error);
-<<<<<<< Updated upstream
+
     if (key === 'theme' && typeof value === 'string') applyTheme(value as Settings['theme']);
-=======
-    if (key === 'theme') applyTheme(value as Settings['theme']);
->>>>>>> Stashed changes
     return merged;
   });
 }
@@ -78,51 +80,3 @@ export async function resetSettings() {
   settings.set(DEFAULT_SETTINGS);
   applyTheme('system');
 }
-
-// Apply theme to document
-function applyTheme(theme: Settings['theme']) {
-  if (typeof document === 'undefined') return;
-
-  const effective = theme === 'system'
-    ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
-    : theme;
-
-  document.documentElement.setAttribute('data-theme', effective);
-  document.documentElement.classList.remove('theme-dark', 'theme-light');
-  document.documentElement.classList.add(`theme-${effective}`);
-
-  // Listen for system theme changes
-  if (theme === 'system') {
-    const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
-    const handler = (e: MediaQueryListEvent) => {
-      const newTheme = e.matches ? 'dark' : 'light';
-      document.documentElement.setAttribute('data-theme', newTheme);
-      document.documentElement.classList.remove('theme-dark', 'theme-light');
-      document.documentElement.classList.add(`theme-${newTheme}`);
-    };
-    mediaQuery.addEventListener?.('change', handler);
-  }
-}
-
-// Initialize theme on load
-if (typeof document !== 'undefined') {
-  // Will be called properly after loadSettings()
-  document.documentElement.classList.add('theme-dark');
-}
-
-// Export actions for specific settings
-export const actions = {
-  setTheme: (theme: Settings['theme']) => setSetting('theme', theme),
-  setEqualizer: (eq: number[]) => setSetting('equalizer', eq),
-  setCrossfade: (seconds: number) => setSetting('crossfade', seconds),
-  toggleNormalizeVolume: () => settings.update(s => ({ ...s, normalize_volume: !s.normalize_volume })),
-  toggleGapless: () => settings.update(s => ({ ...s, gapless_playback: !s.gapless_playback })),
-  toggleLyrics: () => settings.update(s => ({ ...s, show_lyrics: !s.show_lyrics })),
-  setLyricsFontSize: (size: number) => setSetting('lyrics_font_size', size),
-  setLyricsAnimationSpeed: (speed: number) => setSetting('lyrics_animation_speed', speed),
-  setBackgroundBlur: (blur: number) => setSetting('background_blur', blur),
-  toggleAutoFetchLyrics: () => settings.update(s => ({ ...s, auto_fetch_lyrics: !s.auto_fetch_lyrics })),
-  setLyricsProvider: (provider: string) => setSetting('lyrics_provider', provider),
-  setLastFolder: (folder: string) => setSetting('last_folder', folder),
-  setWindowState: (state: WindowState) => setSetting('window_state', state),
-};

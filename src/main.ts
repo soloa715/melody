@@ -13,14 +13,9 @@ export default app;
 // Handle Tauri events
 if (typeof window !== 'undefined') {
   // Listen for window events
-<<<<<<< Updated upstream
-  window.addEventListener('keydown', (_e) => {
-=======
   window.addEventListener('keydown', () => {
->>>>>>> Stashed changes
     // Global shortcuts handled by Tauri plugin
   });
-
   // Handle unhandled promise rejections
   window.addEventListener('unhandledrejection', (e) => {
     console.error('Unhandled rejection:', e.reason);

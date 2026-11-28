@@ -3,7 +3,7 @@
   // @ts-ignore - AlbumArt used in NowPlaying child component
   import AlbumArt from '$components/AlbumArt.svelte';
   import { onMount, onDestroy } from 'svelte';
-<<<<<<< Updated upstream
+
   import { tracks, artists } from '$stores/library';
   import LibraryView from '$components/LibraryView.svelte';
   import NowPlaying from './lib/components/NowPlaying.svelte';
@@ -19,7 +19,7 @@ import { get } from 'svelte/store';
   import { tracks, artists } from '$stores/library';
   import { loadSettings } from '$stores/settings';
   import { loadLibrary } from '$stores/library';
->>>>>>> Stashed changes
+
   import { invoke } from '$utils/tauri';
   
   // State
@@ -60,10 +60,10 @@ import { get } from 'svelte/store';
 
   function toggleSidebar() {
     sidebarCollapsed = !sidebarCollapsed;
-<<<<<<< Updated upstream
+
 =======
     sidebarOpen.set(!get(sidebarOpen));
->>>>>>> Stashed changes
+
   }
 </script>
 
@@ -511,11 +511,11 @@ import { get } from 'svelte/store';
   </div>
 
   <!-- Sidebar Overlay (Mobile) -->
-<<<<<<< Updated upstream
+
   <div class="sidebar-overlay" role="button" class:open={sidebarOpen} on:click={() => sidebarOpen.set(false)} on:keydown={(e) => e.key === 'Enter' || e.key === 'Space' && sidebarOpen.set(false)}></div>
 =======
   <div class="sidebar-overlay" role="button" tabindex="0" class:open={sidebarOpen} on:click={() => sidebarOpen.set(false)} on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') sidebarOpen.set(false); }}></div>
->>>>>>> Stashed changes
+
 
   <!-- Main Layout -->
   <div class="main">
@@ -587,21 +587,21 @@ import { get } from 'svelte/store';
         <span class="mini-title">{$currentTrack.title}</span>
         <span class="mini-artist">{$currentTrack.artist}</span>
       </div>
-<<<<<<< Updated upstream
+
       <div class="mini-progress" role="button" on:click={(e) => {
 =======
       <div class="mini-progress" role="button" tabindex="0" on:click={(e) => {
->>>>>>> Stashed changes
+
         const rect = e.currentTarget.getBoundingClientRect();
         const pos = (e.clientX - rect.left) / rect.width * $duration;
         seek(pos);
-<<<<<<< Updated upstream
+
       }} on:keydown={(e) => e.key === 'Enter' || e.key === 'Space' && (e => { const rect = e.currentTarget.getBoundingClientRect(); const pos = (e.clientX - rect.left) / rect.width * duration; seek(pos); })()}>
         <div class="mini-progress-fill" style="width: ((position / (duration || 1)) * 100)%"></div>
 =======
       }}>
         <div class="mini-progress-fill" style="width: {($position / ($duration || 1)) * 100}%"></div>
->>>>>>> Stashed changes
+
       </div>
       <div class="mini-controls">
         <button class="mini-btn" on:click={toggleShuffle} class:active={$shuffle === 'playing' || $shuffle === true} title="Shuffle">🔀</button>
