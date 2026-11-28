@@ -26,12 +26,17 @@
   }
 
   // Inject animation styles
-  $: {
-    const style = document.createElement('style');
+  onMount(() => {
+    style = document.createElement('style');
     style.textContent = FULL_ANIMATION_CSS;
     document.head.appendChild(style);
-    return () => style.remove();
-  }
+  });
+
+  onDestroy(() => {
+    if (style && style.parentNode) {
+      style.parentNode.removeChild(style);
+    }
+  });
 
   // Get animation class for word
   function getAnimClass(anim?: string): string {
@@ -57,8 +62,8 @@
 
   // Get visible lines with context
   function getDisplayLines(): (LyricLine & { index: number; isCurrent: boolean; isPrev: boolean; isNext: boolean })[] {
-    const lyrics = $currentLyrics;
-    const pos = $position;
+    const lyrics = currentLyrics;
+    const pos = position;
     if (!lyrics) return [];
 
     const current = lyrics.lines.findIndex(l => pos >= l.start && pos <= l.end);
@@ -337,12 +342,12 @@
 
 <div class="lyric-renderer" bind:this={container} on:mouseenter={() => isHovering = true} on:mouseleave={() => isHovering = false}>
   <div class="lyric-stage">
-    {#if $currentLyrics === null && $lyricsLoading}
+    {#if currentLyrics === null && lyricsLoading}
       <div class="loading">
         <div class="spinner"></div>
         <span>Loading lyrics...</span>
       </div>
-    {:else if $currentLyrics === null}
+    {:else if currentLyrics === null}
       <div class="empty-state">
         <span class="empty-icon">🎵</span>
         <span>No lyrics available</span>
@@ -350,7 +355,7 @@
           <span style="font-size: 12px;">Track: {trackId}</span>
         {/if}
       </div>
-    {:else if $currentLyrics.lines.length === 0}
+    {:else if currentLyrics.lines.length === 0}
       <div class="empty-state">
         <span class="empty-icon">📝</span>
         <span>No lyrics in this track</span>
@@ -359,13 +364,13 @@
       {#each getDisplayLines() as line (line.index)}
         <div class="lyric-line" class:prev={line.isPrev} class:next={line.isNext} class:current={line.isCurrent}>
           {#each line.words as word, wordIdx}
-            <span class="word" class={getAnimClass(word.anim)} style:color={word.color}>
+            <span class={['word', getAnimClass(word.anim)]} style:color={word.color}>
               {#each word.text.split('') as letter, letterIdx}
                 <span
                   class="letter"
-                  class:revealed={getWordData(word, line.index, wordIdx, $position).progress > (letterIdx / word.text.length)}
-                  style:opacity={getWordData(word, line.index, wordIdx, $position).progress > (letterIdx / word.text.length) ? 1 : 0}
-                  style:transform={getWordData(word, line.index, wordIdx, $position).progress > (letterIdx / word.text.length) ? 'translateY(0)' : 'translateY(8px)'}
+                  class:revealed={getWordData(word, line.index, wordIdx, position).progress > (letterIdx / word.text.length)}
+                  style:opacity={getWordData(word, line.index, wordIdx, position).progress > (letterIdx / word.text.length) ? 1 : 0}
+                  style:transform={getWordData(word, line.index, wordIdx, position).progress > (letterIdx / word.text.length) ? 'translateY(0)' : 'translateY(8px)'}
                 >
                   {letter === ' ' ? ' ' : letter}
                 </span>

@@ -6,8 +6,7 @@ import type {
   TrackInfo,
   PlaybackState,
   RepeatMode,
-  QueueItem,
-  Settings
+  QueueItem
 } from '$lib/types';
 
 // Core state
@@ -43,7 +42,7 @@ export const nextQueueItem = derived([queue, queueIndex], ([$queue, $idx]) =>
   $idx + 1 < $queue.length ? $queue[$idx + 1] : null
 );
 
-export const prevQueueItem = derived([queue, queueIndex], (($queue, $idx)) =>
+export const prevQueueItem = derived([queue, queueIndex], ([$queue, $idx]) =>
   $idx > 0 ? $queue[$idx - 1] : null
 );
 

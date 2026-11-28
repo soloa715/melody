@@ -63,7 +63,7 @@ export async function setSetting<K extends keyof Settings>(key: K, value: Settin
   settings.update(s => {
     const merged = { ...s, [key]: value };
     invoke('set_settings', { settings: merged }).catch(console.error);
-    if (key === 'theme') applyTheme(value as string);
+    if (key === 'theme' && typeof value === 'string') applyTheme(value as Settings['theme']);
     return merged;
   });
 }

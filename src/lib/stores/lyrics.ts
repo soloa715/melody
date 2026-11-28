@@ -3,7 +3,7 @@
 import { writable, derived, get } from 'svelte/store';
 import { invoke } from '$utils/tauri';
 import type { Lyrics, LyricLine, LyricWord } from '$lib/types';
-import { currentTrack, position, playbackState } from './player';
+import { position } from './player';
 
 // Current lyrics data
 export const currentLyrics = writable<Lyrics | null>(null);
@@ -43,29 +43,21 @@ export const letterProgress = derived(
 // Visible lines (current + context)
 export const visibleLines = derived(
   [currentLyrics, position],
-  ([$lyrics, $pos], set) => {
-    if (!$lyrics) {
-      set([]);
-      return;
-    }
+  ([$lyrics, $pos]) => {
+    if (!$lyrics) return [];
     const context = 2; // lines before/after
     const current = $lyrics.lines.findIndex(l => $pos >= l.start && $pos <= l.end);
-    if (current === -1) {
-      set([]);
-      return;
-    }
+    if (current === -1) return [];
     const start = Math.max(0, current - context);
-    const end = Math.min($lyrics.length, current + context + 1);
-    const lines = $lyrics.lines.slice(start, end).map((line, i) => ({
+    const end = Math.min($lyrics.lines.length, current + context + 1);
+    return $lyrics.lines.slice(start, end).map((line, i) => ({
       ...line,
       index: start + i,
       isCurrent: start + i === current,
       isPrev: start + i === current - 1,
       isNext: start + i === current + 1,
     }));
-    set(lines);
-  },
-  []
+  }
 );
 
 // Auto-fetch lyrics when track changes

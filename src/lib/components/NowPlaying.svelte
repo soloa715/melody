@@ -33,7 +33,7 @@
   }
 
   function togglePlayPause() {
-    if ($playbackState === 'playing') {
+    if (playbackState === 'playing') {
       pause();
     } else {
       play();
@@ -456,29 +456,29 @@
     <!-- Progress -->
     <div class="progress-section">
       <div class="progress-bar" on:click={handleSeek}>
-        <div class="progress-fill" style="width: {($position / ($duration || 1)) * 100}%"></div>
+        <div class="progress-fill" style="width: {(position / (duration || 1)) * 100}%"></div>
       </div>
       <div class="progress-times">
-        <span>{formatTime($position)}</span>
-        <span>{formatTime($duration - $position)}</span>
+        <span>{formatTime(position)}</span>
+        <span>{formatTime(duration - position)}</span>
       </div>
     </div>
 
     <!-- Main Controls -->
     <div class="controls">
-      <button class="control-btn secondary-btn" on:click={toggleShuffle} class:active={$shuffle} title="Shuffle">🔀</button>
+      <button class="control-btn secondary-btn" on:click={toggleShuffle} class:active={shuffle} title="Shuffle">🔀</button>
       <button class="control-btn" on:click={prevTrack} title="Previous">⏮</button>
       <button class="control-btn main" on:click={togglePlayPause} aria-label={$playbackState === 'playing' ? 'Pause' : 'Play'}>
-        {$playbackState === 'playing' ? '⏸' : '▶'}
+        {playbackState === 'playing' ? '⏸' : '▶'}
       </button>
       <button class="control-btn" on:click={nextTrack} title="Next">⏭</button>
-      <button class="control-btn secondary-btn" class:active={$repeatMode !== 'off'} on:click={cycleRepeat} title="Repeat">🔁</button>
+      <button class="control-btn secondary-btn" class:active={repeatMode !== 'off'} on:click={cycleRepeat} title="Repeat">🔁</button>
     </div>
 
     <!-- Secondary Controls -->
     <div class="secondary-controls">
       <button class="secondary-btn" on:click={stop} title="Stop">⏹</button>
-      <button class="secondary-btn" on:click={toggleMute} class:active={$volume === 0} title="Mute">{$volume === 0 ? '🔇' : '🔊'}</button>
+      <button class="secondary-btn" on:click={toggleMute} class:active={volume === 0} title="Mute">{volume === 0 ? '🔇' : '🔊'}</button>
       <button class="secondary-btn" title="Lyrics">📝</button>
       <button class="secondary-btn" title="Queue">📋</button>
     </div>
@@ -491,7 +491,7 @@
         min="0"
         max="1"
         step="0.01"
-        value={$volume}
+        value={volume}
         on:input={handleVolumeChange}
       />
     </div>

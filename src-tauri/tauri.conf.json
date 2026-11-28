@@ -40,85 +40,7 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ],
-    "windows": {
-      "wix": {
-        "language": "en-US",
-        "template": "default"
-      },
-      "nsis": {
-        "installerIcon": "icons/icon.ico",
-        "headerImage": "icons/header.bmp",
-        "displayLanguageSelector": false,
-        "allowElevatedProcess": true
-      },
-      "webviewInstallMode": {
-        "type": "downloadBootstrapper",
-        "silent": true
-      }
-    },
-    "macOS": {
-      "minimumSystemVersion": "10.15",
-      "exceptionDomain": "",
-      "signingIdentity": "-",
-      "providerShortName": "",
-      "entitlements": null,
-      "infoPlist": {
-        "NSMicrophoneUsageDescription": "Melody needs microphone access for audio visualization",
-        "NSPhotoLibraryUsageDescription": "Melody accesses your photo library for album art"
-      }
-    },
-    "linux": {
-      "deb": {
-        "depends": ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1", "librsvg2-2"]
-      },
-      "appimage": {
-        "bundleMediaFramework": true
-      }
-    },
-    "mobile": {
-      "android": {
-        "minSdkVersion": 24,
-        "targetSdkVersion": 34,
-        "compileSdkVersion": 34,
-        "ndkVersion": "26.1.10909125",
-        "permissions": [
-          "READ_EXTERNAL_STORAGE",
-          "WRITE_EXTERNAL_STORAGE",
-          "READ_MEDIA_AUDIO",
-          "READ_MEDIA_IMAGES",
-          "FOREGROUND_SERVICE",
-          "FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-          "INTERNET",
-          "WAKE_LOCK"
-        ],
-        "features": [
-          "android.hardware.audio.output",
-          "android.hardware.microphone"
-        ],
-        "applicationId": "com.melody.app",
-        "signing": {
-          "keystorePath": "../keystore/debug.keystore",
-          "keystorePassword": "android",
-          "keyAlias": "androiddebugkey",
-          "keyPassword": "android"
-        },
-        "buildTypes": {
-          "release": {
-            "signingConfig": "release"
-          }
-        }
-      },
-      "ios": {
-        "minimumSystemVersion": "15.0",
-        "bundleIdentifier": "com.melody.app",
-        "infoPlist": {
-          "NSMicrophoneUsageDescription": "Melody needs microphone access for audio visualization",
-          "NSPhotoLibraryUsageDescription": "Melody accesses your photo library for album art",
-          "UIBackgroundModes": ["audio", "fetch"]
-        }
-      }
-    }
+    ]
   },
   "plugins": {
     "fs": {
@@ -135,8 +57,5 @@
       "dialog": true,
       "pubkey": ""
     }
-  },
-  "env": {
-    "TAURI_DEBUG": "1"
   }
 }

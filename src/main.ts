@@ -12,7 +12,7 @@ export default app;
 // Handle Tauri events
 if (typeof window !== 'undefined') {
   // Listen for window events
-  window.addEventListener('keydown', (e) => {
+  window.addEventListener('keydown', (_e) => {
     // Global shortcuts handled by Tauri plugin
   });
 

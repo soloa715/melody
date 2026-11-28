@@ -748,16 +748,16 @@
       <input
         type="text"
         placeholder="Search tracks, artists, albums..."
-        bind:value={$searchQuery}
-        on:input={() => searchLibrary($searchQuery)}
+        value={$searchQuery}
+        on:input={(e) => { searchQuery.set(e.target.value); searchLibrary($searchQuery); }}
       />
     </div>
 
     <div class="view-tabs">
-      <button class="view-tab" class:active={$viewMode === 'tracks'} on:click={() => viewMode.set('tracks')}>🎵 Tracks</button>
-      <button class="view-tab" class:active={$viewMode === 'albums'} on:click={() => viewMode.set('albums')}>💿 Albums</button>
-      <button class="view-tab" class:active={$viewMode === 'artists'} on:click={() => viewMode.set('artists')}>🎤 Artists</button>
-      <button class="view-tab" class:active={$viewMode === 'playlists'} on:click={() => viewMode.set('playlists')}>📋 Playlists</button>
+      <button class="view-tab" class:active={viewMode === 'tracks'} on:click={() => viewMode.set('tracks')}>🎵 Tracks</button>
+      <button class="view-tab" class:active={viewMode === 'albums'} on:click={() => viewMode.set('albums')}>💿 Albums</button>
+      <button class="view-tab" class:active={viewMode === 'artists'} on:click={() => viewMode.set('artists')}>🎤 Artists</button>
+      <button class="view-tab" class:active={viewMode === 'playlists'} on:click={() => viewMode.set('playlists')}>📋 Playlists</button>
     </div>
 
     <div class="sort-controls">
@@ -769,8 +769,8 @@
         <option value="track">Track #</option>
         <option value="duration">Duration</option>
       </select>
-      <button class="icon-btn" on:click={() => sortAsc.set(!$sortAsc)} title="Toggle sort order">
-        {$sortAsc ? '⬆' : '⬇'}
+      <button class="icon-btn" on:click={() => sortAsc.set(!sortAsc)} title="Toggle sort order">
+        {sortAsc ? '⬆' : '⬇'}
       </button>
       <button class="toolbar-btn" on:click={scanLibrary} disabled={$libraryLoading}>
         {$libraryLoading ? '⟳ Scanning...' : '🔄 Scan'}
@@ -782,23 +782,23 @@
 
   <!-- Content -->
   <div class="content">
-    {#if $libraryLoading && $tracks.length === 0}
+    {#if libraryLoading && tracks.length === 0}
       <div class="loading-indicator">
         <div class="spinner"></div>
         <span>Loading library...</span>
       </div>
-    {:else if $libraryError}
+    {:else if libraryError}
       <div class="empty-state">
         <span class="empty-icon">⚠️</span>
-        <span>{$libraryError}</span>
+        <span>{libraryError}</span>
         <button class="toolbar-btn" on:click={loadLibrary}>Retry</button>
       </div>
-    {:else if $viewMode === 'tracks'}
-      {#if $filteredTracks.length === 0}
+    {:else if viewMode === 'tracks'}
+      {#if filteredTracks.length === 0}
         <div class="empty-state">
           <span class="empty-icon">🎵</span>
-          <span>{$searchQuery ? 'No tracks match your search' : 'No tracks in library'}</span>
-          {#if !$searchQuery}
+          <span>{searchQuery ? 'No tracks match your search' : 'No tracks in library'}</span>
+          {#if !searchQuery}
             <button class="toolbar-btn" on:click={openFolderDialog}>Add Music Folder</button>
           {/if}
         </div>
@@ -812,7 +812,7 @@
             <span>Duration</span>
             <span></span>
           </div>
-          {#each $filteredTracks as track (track.id)}
+          {#each filteredTracks as track (track.id)}
             <div
               class="track-row"
               on:click={(e) => handleRowClick(track, e)}
@@ -833,15 +833,15 @@
           {/each}
         </div>
       {/if}
-    {:else if $viewMode === 'albums'}
-      {#if $albums.length === 0}
+    {:else if viewMode === 'albums'}
+      {#if albums.length === 0}
         <div class="empty-state">
           <span class="empty-icon">💿</span>
           <span>No albums found</span>
         </div>
       {:else}
         <div class="album-grid">
-          {#each $albums as album (album.album + album.artist)}
+          {#each albums as album (album.album + album.artist)}
             <div class="album-card" on:click={() => dispatch('playAlbum', album)}>
               <div class="album-art">
                 {#if album.album_art && album.album_art.length > 0}
@@ -859,15 +859,15 @@
           {/each}
         </div>
       {/if}
-    {:else if $viewMode === 'artists'}
-      {#if $artists.length === 0}
+    {:else if viewMode === 'artists'}
+      {#if artists.length === 0}
         <div class="empty-state">
           <span class="empty-icon">🎤</span>
           <span>No artists found</span>
         </div>
       {:else}
         <div class="artist-list">
-          {#each $artists as artist (artist)}
+          {#each artists as artist (artist)}
             <div class="artist-item" on:click={() => selectedArtist.set(artist)}>
               <div class="artist-avatar">{artist.charAt(0).toUpperCase()}</div>
               <div class="artist-info">
@@ -878,7 +878,7 @@
           {/each}
         </div>
       {/if}
-    {:else if $viewMode === 'playlists'}
+    {:else if viewMode === 'playlists'}
       <div style="display: flex; height: 100%;">
         <div class="playlist-sidebar">
           <div class="playlist-header">
@@ -886,8 +886,8 @@
             <button class="toolbar-btn" style="padding: 6px 10px; font-size: 18px;" on:click={openPlaylistDialog}>+</button>
           </div>
           <div class="playlist-list">
-            {#each $playlists as playlist (playlist.id)}
-              <div class="playlist-item" class:active={$selectedPlaylist === playlist.id} on:click={() => selectedPlaylist.set(playlist.id)}>
+            {#each playlists as playlist (playlist.id)}
+              <div class="playlist-item" class:active={selectedPlaylist === playlist.id} on:click={() => selectedPlaylist.set(playlist.id)}>
                 <div class="playlist-icon">📋</div>
                 <div>
                   <div class="playlist-name">{playlist.name}</div>
@@ -895,7 +895,7 @@
                 </div>
               </div>
             {/each}
-            {#if $playlists.length === 0}
+            {#if playlists.length === 0}
               <div style="padding: 20px; text-align: center; color: var(--muted);">
                 No playlists yet
               </div>
@@ -903,8 +903,8 @@
           </div>
         </div>
         <div style="flex: 1; padding: 16px; overflow: auto;">
-          {#if $selectedPlaylist}
-            {#await getPlaylistTracks($selectedPlaylist) then tracksList}
+          {#if selectedPlaylist}
+            {#await getPlaylistTracks(selectedPlaylist) then tracksList}
               {#if tracksList.length === 0}
                 <div class="empty-state">
                   <span class="empty-icon">📋</span>
@@ -934,7 +934,7 @@
                       <span class="track-duration">{formatTime(track.duration)}</span>
                       <div class="track-actions">
                         <button class="action-btn" on:click|stopPropagation={() => addToQueueAction(track)} title="Add to queue">➕</button>
-                        <button class="action-btn danger" on:click|stopPropagation={() => removeFromPlaylist($selectedPlaylist, track.id)} title="Remove from playlist">🗑</button>
+                        <button class="action-btn danger" on:click|stopPropagation={() => removeFromPlaylist(selectedPlaylist, track.id)} title="Remove from playlist">🗑</button>
                       </div>
                     </div>
                   {/each}

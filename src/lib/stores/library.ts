@@ -6,8 +6,7 @@ import type {
   TrackInfo,
   AlbumInfo,
   Playlist,
-  ScanResult,
-  Artist
+  ScanResult
 } from '$lib/types';
 
 // Library state

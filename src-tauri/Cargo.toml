@@ -11,7 +11,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # Tauri
-tauri = { version = "2", features = ["macros", "global-shortcut", "cli", "fs", "dialog", "shell", "notification", "updater"] }
+tauri = { version = "2", features = ["default"] }
 tauri-plugin-store = "2"
 tauri-plugin-fs = "2"
 tauri-plugin-dialog = "2"
@@ -28,8 +28,8 @@ tauri-plugin-window-state = "2"
 tokio = { version = "1", features = ["full", "macros", "rt-multi-thread"] }
 
 # Audio
-rodio = { version = "0.19", features = ["cpal_backend"] }
-symphonia = { version = "0.5", features = ["default", "vorbis", "mp3", "flac", "opus", "aac", "wav", "ogg"] }
+rodio = { version = "0.19", features = ["default"] }
+symphonia = { version = "0.5", features = ["default", "vorbis", "mp3", "flac", "aac", "wav", "ogg"] }
 cpal = { version = "0.15", features = ["jack"] }
 
 # Metadata / tags
@@ -62,11 +62,9 @@ jni = "0.22"
 
 # Image processing (album art)
 image = "0.25"
-fast_image_resize = "0.13"
 
 # Database (library index)
-sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "chrono", "uuid", "migrate"] }
-sqlite = "0.36"
+sqlx = { version = "0.8", features = ["runtime-tokio", "chrono", "uuid", "migrate"] }
 
 [features]
 # Desktop features
