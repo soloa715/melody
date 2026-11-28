@@ -18,7 +18,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  NODE_VERSION: 'lts/*'
+  NODE_VERSION: '20.x'
   RUST_VERSION: 'stable'
 
 jobs:
@@ -48,6 +48,9 @@ jobs:
       - name: Run formatter check
         run: npx prettier --check src/
 
+      - name: Install dependencies
+        run: npm install
+
       - name: Build frontend
         run: npm run build
         env:
@@ -65,6 +68,9 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
+
+      - name: Install libglib2.0-dev (Tauri dependency)
+        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev
 
       - name: Cache cargo dependencies
         uses: actions/cache@v4
@@ -167,6 +173,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
+            libglib2.0-dev \
             libwebkit2gtk-4.1-dev \
             libayatana-appindicator3-dev \
             librsvg2-dev \

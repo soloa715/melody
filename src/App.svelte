@@ -1,6 +1,9 @@
 <!-- Main App Component -->
 <script lang="ts">
+  // @ts-ignore - AlbumArt used in NowPlaying child component
+  import AlbumArt from '$components/AlbumArt.svelte';
   import { onMount, onDestroy } from 'svelte';
+<<<<<<< Updated upstream
   import { tracks, artists } from '$stores/library';
   import LibraryView from '$components/LibraryView.svelte';
   import NowPlaying from './lib/components/NowPlaying.svelte';
@@ -8,13 +11,21 @@
   import { currentTrack, playbackState, position, duration, queue, queueIndex, shuffle, repeatMode, volume, initPlayer, startPositionPolling, stopPositionPolling } from '$stores/player';
   import { loadLibrary } from '$stores/library';
   import { loadSettings } from '$stores/settings';
+=======
+import { get } from 'svelte/store';
+  import LibraryView from '$components/LibraryView.svelte';
+  import NowPlaying from '$components/NowPlaying.svelte';
+    import { currentTrack, playbackState, position, duration, play, pause, seek, shuffle, toggleShuffle, setVolume, toggleMute, nextTrack, prevTrack, cycleRepeatMode as cycleRepeat, repeatMode, volume, initPlayer, startPositionPolling, stopPositionPolling } from '$stores/player';
+  import { tracks, artists } from '$stores/library';
+  import { loadSettings } from '$stores/settings';
+  import { loadLibrary } from '$stores/library';
+>>>>>>> Stashed changes
   import { invoke } from '$utils/tauri';
-
+  
   // State
   let showNowPlaying = false;
-  let showLibrary = true;
   let sidebarCollapsed = false;
-  let currentView: 'library' | 'nowplaying' | 'playlist' = 'library';
+  let currentView: 'library' | 'nowplaying' | 'artists' | 'albums' | 'playlists' = 'library';
 
   // Initialize
   onMount(async () => {
@@ -33,17 +44,13 @@
     stopPositionPolling();
   });
 
-  function handlePlayTrack(track: any) {
+  function handlePlayTrack(_track: any) {
     showNowPlaying = true;
     currentView = 'nowplaying';
   }
 
-  function handleAddToQueue(track: any) {
+  function handleAddToQueue(_track: any) {
     // Add to queue
-  }
-
-  function toggleNowPlaying() {
-    showNowPlaying = !showNowPlaying;
   }
 
   function closeNowPlaying() {
@@ -53,6 +60,10 @@
 
   function toggleSidebar() {
     sidebarCollapsed = !sidebarCollapsed;
+<<<<<<< Updated upstream
+=======
+    sidebarOpen.set(!get(sidebarOpen));
+>>>>>>> Stashed changes
   }
 </script>
 
@@ -500,7 +511,11 @@
   </div>
 
   <!-- Sidebar Overlay (Mobile) -->
+<<<<<<< Updated upstream
   <div class="sidebar-overlay" role="button" class:open={sidebarOpen} on:click={() => sidebarOpen.set(false)} on:keydown={(e) => e.key === 'Enter' || e.key === 'Space' && sidebarOpen.set(false)}></div>
+=======
+  <div class="sidebar-overlay" role="button" tabindex="0" class:open={sidebarOpen} on:click={() => sidebarOpen.set(false)} on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') sidebarOpen.set(false); }}></div>
+>>>>>>> Stashed changes
 
   <!-- Main Layout -->
   <div class="main">
@@ -534,8 +549,8 @@
 
       <div class="sidebar-footer">
         <div style="display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--muted);">
-          <span>{tracks.length} tracks</span>
-          <span>{artists.length} artists</span>
+          <span>{$tracks.length} tracks</span>
+          <span>{$artists.length} artists</span>
         </div>
       </div>
     </aside>
@@ -554,7 +569,7 @@
       {#if showNowPlaying}
         <div class="now-playing-overlay">
           <NowPlaying
-            track={currentTrack}
+            track={$currentTrack}
             on:close={closeNowPlaying}
           />
         </div>
@@ -564,33 +579,42 @@
 
   <!-- Mini Player Bar -->
   <div class="mini-player" class:hidden={!currentTrack || showNowPlaying}>
-    {#if currentTrack}
+    {#if $currentTrack}
       <div class="mini-art">
-        <AlbumArt trackId={currentTrack.id} size={56} />
+        <AlbumArt trackId={$currentTrack.id} size={56} />
       </div>
       <div class="mini-info">
-        <span class="mini-title">{currentTrack.title}</span>
-        <span class="mini-artist">{currentTrack.artist}</span>
+        <span class="mini-title">{$currentTrack.title}</span>
+        <span class="mini-artist">{$currentTrack.artist}</span>
       </div>
+<<<<<<< Updated upstream
       <div class="mini-progress" role="button" on:click={(e) => {
+=======
+      <div class="mini-progress" role="button" tabindex="0" on:click={(e) => {
+>>>>>>> Stashed changes
         const rect = e.currentTarget.getBoundingClientRect();
-        const pos = (e.clientX - rect.left) / rect.width * duration;
+        const pos = (e.clientX - rect.left) / rect.width * $duration;
         seek(pos);
+<<<<<<< Updated upstream
       }} on:keydown={(e) => e.key === 'Enter' || e.key === 'Space' && (e => { const rect = e.currentTarget.getBoundingClientRect(); const pos = (e.clientX - rect.left) / rect.width * duration; seek(pos); })()}>
         <div class="mini-progress-fill" style="width: ((position / (duration || 1)) * 100)%"></div>
+=======
+      }}>
+        <div class="mini-progress-fill" style="width: {($position / ($duration || 1)) * 100}%"></div>
+>>>>>>> Stashed changes
       </div>
       <div class="mini-controls">
-        <button class="mini-btn" on:click={toggleShuffle} class:active={shuffle} title="Shuffle">🔀</button>
+        <button class="mini-btn" on:click={toggleShuffle} class:active={$shuffle === 'playing' || $shuffle === true} title="Shuffle">🔀</button>
         <button class="mini-btn" on:click={prevTrack} title="Previous">⏮</button>
-        <button class="mini-btn main" on:click={playbackState === 'playing' ? pause : play} title={playbackState === 'playing' ? 'Pause' : 'Play'}>
-          {playbackState === 'playing' ? '⏸' : '▶'}
+        <button class="mini-btn main" on:click={$playbackState === 'playing' ? pause : play} title={$playbackState === 'playing' ? 'Pause' : 'Play'}>
+          { $playbackState === 'playing' ? '⏸' : '▶' }
         </button>
         <button class="mini-btn" on:click={nextTrack} title="Next">⏭</button>
-        <button class="mini-btn" class:active={repeatMode !== 'off'} on:click={cycleRepeat} title="Repeat">🔁</button>
+        <button class="mini-btn" class:active={$repeatMode !== 'off'} on:click={cycleRepeat} title="Repeat">🔁</button>
       </div>
       <div class="mini-volume">
-        <button class="mini-btn" on:click={toggleMute} class:active={volume === 0} title="Mute">{volume === 0 ? '🔇' : '🔊'}</button>
-        <input type="range" class="mini-volume-slider" min="0" max="1" step="0.01" value={volume} on:input={(e) => setVolume(parseFloat(e.target.value))} />
+        <button class="mini-btn" on:click={toggleMute} class:active={$volume === 0} title="Mute">{$volume === 0 ? '🔇' : '🔊'}</button>
+        <input type="range" class="mini-volume-slider" min="0" max="1" step="0.01" value={$volume} on:input={(e) => setVolume(parseFloat(e.target.value))} />
       </div>
     {/if}
   </div>

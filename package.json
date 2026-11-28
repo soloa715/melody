@@ -16,6 +16,7 @@
     "format": "prettier --write src/"
   },
   "dependencies": {
+<<<<<<< Updated upstream
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-dialog": "^2",
     "@tauri-apps/plugin-fs": "^2",
@@ -27,6 +28,9 @@
     "@tauri-apps/plugin-store": "^2",
     "@tauri-apps/plugin-updater": "^2",
     "@tauri-apps/plugin-window-state": "^2"
+=======
+    "@tauri-apps/api": "^2.12"
+>>>>>>> Stashed changes
   },
   "devDependencies": {
     "@sveltejs/kit": "^2.70.4",

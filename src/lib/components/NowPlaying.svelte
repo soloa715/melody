@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import LyricRenderer from './LyricRenderer.svelte';
-  import { currentTrack, playbackState, position, duration, volume, queue, queueIndex } from '$stores/player';
+  import { playbackState, position, duration, volume, shuffle, repeatMode } from '$stores/player';
   import { play, pause, stop, nextTrack, prevTrack, seek, setVolume, toggleMute, toggleShuffle, setRepeatMode } from '$stores/player';
   import { formatTime } from '$utils/format';
   import { getAlbumArt } from '$utils/tauri';
@@ -15,8 +15,6 @@
   // Local state
   let albumArtUrl = '';
   let isFullscreen = false;
-  let showQueue = false;
-  let lyricsSize = 1;
 
   // Load album art when track changes
   $: if (track?.id) {
@@ -33,7 +31,7 @@
   }
 
   function togglePlayPause() {
-    if (playbackState === 'playing') {
+    if ($playbackState === 'playing') {
       pause();
     } else {
       play();
@@ -52,19 +50,9 @@
 
   function cycleRepeat() {
     const modes: ('off' | 'one' | 'all')[] = ['off', 'all', 'one'];
-    // Would need repeatMode store
-  }
-
-  function getRepeatIcon(mode: string): string {
-    switch (mode) {
-      case 'off': return '🔁';
-      case 'all': return '🔂';
-      case 'one': return '🔂';
-    }
-  }
-
-  function closeNowPlaying() {
-    // Handled by parent
+    const current = $repeatMode;
+    const next = modes[(modes.indexOf(current) + 1) % modes.length];
+    setRepeatMode(next);
   }
 </script>
 
@@ -391,10 +379,6 @@
     transition: all 0.15s;
   }
 
-  .queue-toggle:hover {
-    border-color: var(--accent, #00d9ff);
-  }
-
   /* Mobile adjustments */
   @media (max-width: 600px) {
     .album-art-container {
@@ -455,30 +439,34 @@
 
     <!-- Progress -->
     <div class="progress-section">
-      <div class="progress-bar" on:click={handleSeek}>
-        <div class="progress-fill" style="width: {(position / (duration || 1)) * 100}%"></div>
+      <div class="progress-bar" role="button" tabindex="0" on:click={handleSeek} on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') seek(($position / ($duration || 1)) * 100); }}>
+        <div class="progress-fill" style="width: {($position / ($duration || 1)) * 100}%"></div>
       </div>
       <div class="progress-times">
-        <span>{formatTime(position)}</span>
-        <span>{formatTime(duration - position)}</span>
+        <span>{formatTime($position)}</span>
+        <span>{formatTime($duration - $position)}</span>
       </div>
     </div>
 
     <!-- Main Controls -->
     <div class="controls">
-      <button class="control-btn secondary-btn" on:click={toggleShuffle} class:active={shuffle} title="Shuffle">🔀</button>
+      <button class="control-btn secondary-btn" on:click={toggleShuffle} class:active={$shuffle} title="Shuffle">🔀</button>
       <button class="control-btn" on:click={prevTrack} title="Previous">⏮</button>
       <button class="control-btn main" on:click={togglePlayPause} aria-label={$playbackState === 'playing' ? 'Pause' : 'Play'}>
+<<<<<<< Updated upstream
         {playbackState === 'playing' ? '⏸' : '▶'}
+=======
+        {$playbackState === 'playing' ? '⏸' : '▶'}
+>>>>>>> Stashed changes
       </button>
       <button class="control-btn" on:click={nextTrack} title="Next">⏭</button>
-      <button class="control-btn secondary-btn" class:active={repeatMode !== 'off'} on:click={cycleRepeat} title="Repeat">🔁</button>
+      <button class="control-btn secondary-btn" class:active={$repeatMode !== 'off'} on:click={cycleRepeat} title="Repeat">🔁</button>
     </div>
 
     <!-- Secondary Controls -->
     <div class="secondary-controls">
       <button class="secondary-btn" on:click={stop} title="Stop">⏹</button>
-      <button class="secondary-btn" on:click={toggleMute} class:active={volume === 0} title="Mute">{volume === 0 ? '🔇' : '🔊'}</button>
+      <button class="secondary-btn" on:click={toggleMute} class:active={$volume === 0} title="Mute">{$volume === 0 ? '🔇' : '🔊'}</button>
       <button class="secondary-btn" title="Lyrics">📝</button>
       <button class="secondary-btn" title="Queue">📋</button>
     </div>
@@ -491,7 +479,7 @@
         min="0"
         max="1"
         step="0.01"
-        value={volume}
+        value={$volume}
         on:input={handleVolumeChange}
       />
     </div>

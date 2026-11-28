@@ -44,7 +44,7 @@
   }
 
   function togglePlayPause() {
-    const state = playbackState;
+    const state = $playbackState;
     if (state === 'playing') {
       pause();
       dispatch('pause');
@@ -66,19 +66,19 @@
 
   function handleShuffle() {
     toggleShuffle();
-    dispatch('shuffle', shuffle);
+    dispatch('shuffle', $shuffle);
   }
 
   function handleRepeat() {
     const modes: ('off' | 'one' | 'all')[] = ['off', 'all', 'one'];
-    const current = repeatMode;
+    const current = $repeatMode;
     const next = modes[(modes.indexOf(current) + 1) % modes.length];
     setRepeatMode(next);
     dispatch('repeat', next);
   }
 
   function getRepeatIcon(): string {
-    switch (repeatMode) {
+    switch ($repeatMode) {
       case 'off': return '🔁';
       case 'all': return '🔂';
       case 'one': return '🔂';
@@ -86,7 +86,7 @@
   }
 
   function getRepeatLabel(): string {
-    switch (repeatMode) {
+    switch ($repeatMode) {
       case 'off': return 'Repeat off';
       case 'all': return 'Repeat all';
       case 'one': return 'Repeat one';
@@ -292,13 +292,13 @@
 <div class="player-controls">
   <!-- Progress Bar -->
   <div class="progress-bar">
-    <span class="time-display">{formatTime(position)}</span>
+    <span class="time-display">{formatTime($position)}</span>
     <input
       type="range"
       class="seek-slider"
       min="0"
-      max={duration || 100}
-      value={isSeeking ? seekValue : position}
+      max={$duration || 100}
+      value={isSeeking ? seekValue : $position}
       step="0.1"
       on:mousedown={handleSeekStart}
       on:mouseup={handleSeekEnd}
@@ -307,7 +307,7 @@
       on:input={handleSeekInput}
       aria-label="Seek"
     />
-    <span class="time-display">{formatTime(duration - position)}</span>
+    <span class="time-display">{formatTime($duration - $position)}</span>
   </div>
 
   <!-- Controls -->
@@ -316,10 +316,10 @@
     <div class="control-group">
       <button
         class="icon-btn"
-        class:active={shuffle}
+        class:active={$shuffle}
         on:click={handleShuffle}
-        aria-label={shuffle ? 'Disable shuffle' : 'Enable shuffle'}
-        title={shuffle ? 'Shuffle on' : 'Shuffle off'}
+        aria-label={$shuffle ? 'Disable shuffle' : 'Enable shuffle'}
+        title={$shuffle ? 'Shuffle on' : 'Shuffle off'}
       >
         🔀
       </button>
@@ -346,9 +346,9 @@
       <button
         class="play-btn"
         on:click={togglePlayPause}
-        aria-label={playbackState === 'playing' ? 'Pause' : 'Play'}
+        aria-label={$playbackState === 'playing' ? 'Pause' : 'Play'}
       >
-        {playbackState === 'playing' ? '⏸' : '▶'}
+        {$playbackState === 'playing' ? '⏸' : '▶'}
       </button>
     </div>
 
@@ -364,7 +364,7 @@
       </button>
       <button
         class="icon-btn"
-        class:active={repeatMode !== 'off'}
+        class:active={$repeatMode !== 'off'}
         on:click={handleRepeat}
         aria-label={getRepeatLabel()}
         title={getRepeatLabel()}
@@ -379,11 +379,11 @@
     <div class="volume-control">
       <button
         class="icon-btn"
-        class:active={volume === 0}
+        class:active={$volume === 0}
         on:click={toggleMute}
-        aria-label={volume === 0 ? 'Unmute' : 'Mute'}
+        aria-label={$volume === 0 ? 'Unmute' : 'Mute'}
       >
-        {volume === 0 ? '🔇' : '🔊'}
+        {$volume === 0 ? '🔇' : '🔊'}
       </button>
       <input
         type="range"
@@ -391,13 +391,13 @@
         min="0"
         max="1"
         step="0.01"
-        value={volume}
+        value={$volume}
         on:input={handleVolumeChange}
         aria-label="Volume"
       />
     </div>
     <div class="queue-info">
-      {queue.length > 0 ? `Queue: #${queueIndex + 1} / #${queue.length}` : 'No queue'}
+      {($queue).length > 0 ? `Queue: #{$queueIndex + 1} / #{$queue.length}` : 'No queue'}
     </div>
   </div>
 </div>

@@ -24,7 +24,7 @@
   }
 </script>
 
-<style>
+<style lang="css">
   .album-art {
     width: 100%;
     aspect-ratio: 1;
@@ -64,11 +64,7 @@
   .album-art.large {
     --size: 200px;
   }
-
-  .album-art.xlarge {
-    --size: 320px;
-  }
-</script>
+</style>
 
 <div
   class="album-art"

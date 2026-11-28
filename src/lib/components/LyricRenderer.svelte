@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { position, playbackState } from '$stores/player';
-  import { currentLyrics, currentLineIndex, currentWordIndex, letterProgress, visibleLines, loadLyricsForTrack } from '$stores/lyrics';
+  import { currentLyrics, currentLineIndex, currentWordIndex, letterProgress, visibleLines, loadLyricsForTrack, lyricsLoading } from '$stores/lyrics';
   import { settings } from '$stores/settings';
   import { formatTime } from '$utils/format';
   import type { LyricLine, LyricWord, AnimationType } from '$lib/types';
@@ -19,6 +19,7 @@
   // Local state
   let container: HTMLDivElement;
   let isHovering = false;
+  let style: HTMLStyleElement | null = null;
 
   // Load lyrics when track changes
   $: if (trackId && autoLoad) {
@@ -33,9 +34,13 @@
   });
 
   onDestroy(() => {
+<<<<<<< Updated upstream
     if (style && style.parentNode) {
       style.parentNode.removeChild(style);
     }
+=======
+    if (style) document.head.removeChild(style);
+>>>>>>> Stashed changes
   });
 
   // Get animation class for word
@@ -62,8 +67,8 @@
 
   // Get visible lines with context
   function getDisplayLines(): (LyricLine & { index: number; isCurrent: boolean; isPrev: boolean; isNext: boolean })[] {
-    const lyrics = currentLyrics;
-    const pos = position;
+    const lyrics = $currentLyrics;
+    const pos = $position;
     if (!lyrics) return [];
 
     const current = lyrics.lines.findIndex(l => pos >= l.start && pos <= l.end);
@@ -342,12 +347,12 @@
 
 <div class="lyric-renderer" bind:this={container} on:mouseenter={() => isHovering = true} on:mouseleave={() => isHovering = false}>
   <div class="lyric-stage">
-    {#if currentLyrics === null && lyricsLoading}
+    {#if $currentLyrics === null && $lyricsLoading}
       <div class="loading">
         <div class="spinner"></div>
         <span>Loading lyrics...</span>
       </div>
-    {:else if currentLyrics === null}
+    {:else if $currentLyrics === null}
       <div class="empty-state">
         <span class="empty-icon">🎵</span>
         <span>No lyrics available</span>
@@ -355,7 +360,7 @@
           <span style="font-size: 12px;">Track: {trackId}</span>
         {/if}
       </div>
-    {:else if currentLyrics.lines.length === 0}
+    {:else if $currentLyrics.lines.length === 0}
       <div class="empty-state">
         <span class="empty-icon">📝</span>
         <span>No lyrics in this track</span>
@@ -363,14 +368,19 @@
     {:else}
       {#each getDisplayLines() as line (line.index)}
         <div class="lyric-line" class:prev={line.isPrev} class:next={line.isNext} class:current={line.isCurrent}>
+<<<<<<< Updated upstream
           {#each line.words as word, wordIdx}
             <span class={['word', getAnimClass(word.anim)]} style:color={word.color}>
+=======
+          {#each line.words as word, wordIndex}
+            <span class={`word ${getAnimClass(word.anim)}`} style:color={word.color}>
+>>>>>>> Stashed changes
               {#each word.text.split('') as letter, letterIdx}
                 <span
                   class="letter"
-                  class:revealed={getWordData(word, line.index, wordIdx, position).progress > (letterIdx / word.text.length)}
-                  style:opacity={getWordData(word, line.index, wordIdx, position).progress > (letterIdx / word.text.length) ? 1 : 0}
-                  style:transform={getWordData(word, line.index, wordIdx, position).progress > (letterIdx / word.text.length) ? 'translateY(0)' : 'translateY(8px)'}
+                  class:revealed={getWordData(word, line.index, wordIndex, $position).progress > (letterIdx / word.text.length)}
+                  style:opacity={getWordData(word, line.index, wordIndex, $position).progress > (letterIdx / word.text.length) ? 1 : 0}
+                  style:transform={getWordData(word, line.index, wordIndex, $position).progress > (letterIdx / word.text.length) ? 'translateY(0)' : 'translateY(8px)'}
                 >
                   {letter === ' ' ? ' ' : letter}
                 </span>

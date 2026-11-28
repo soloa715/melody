@@ -749,19 +749,27 @@
         type="text"
         placeholder="Search tracks, artists, albums..."
         value={$searchQuery}
+<<<<<<< Updated upstream
         on:input={(e) => { searchQuery.set(e.target.value); searchLibrary($searchQuery); }}
+=======
+        on:input={(e) => { searchQuery.set(e.target.value); searchLibrary($searchQuery) }}
+>>>>>>> Stashed changes
       />
     </div>
 
     <div class="view-tabs">
-      <button class="view-tab" class:active={viewMode === 'tracks'} on:click={() => viewMode.set('tracks')}>🎵 Tracks</button>
-      <button class="view-tab" class:active={viewMode === 'albums'} on:click={() => viewMode.set('albums')}>💿 Albums</button>
-      <button class="view-tab" class:active={viewMode === 'artists'} on:click={() => viewMode.set('artists')}>🎤 Artists</button>
-      <button class="view-tab" class:active={viewMode === 'playlists'} on:click={() => viewMode.set('playlists')}>📋 Playlists</button>
+      <button class="view-tab" class:active={$viewMode === 'tracks'} on:click={() => viewMode.set('tracks')}>🎵 Tracks</button>
+      <button class="view-tab" class:active={$viewMode === 'albums'} on:click={() => viewMode.set('albums')}>💿 Albums</button>
+      <button class="view-tab" class:active={$viewMode === 'artists'} on:click={() => viewMode.set('artists')}>🎤 Artists</button>
+      <button class="view-tab" class:active={$viewMode === 'playlists'} on:click={() => viewMode.set('playlists')}>📋 Playlists</button>
     </div>
 
     <div class="sort-controls">
+<<<<<<< Updated upstream
       <select class="sort-select" bind:value={$sortBy}>
+=======
+      <select class="sort-select" value={$sortBy}>
+>>>>>>> Stashed changes
         <option value="title">Title</option>
         <option value="artist">Artist</option>
         <option value="album">Album</option>
@@ -815,8 +823,11 @@
           {#each filteredTracks as track (track.id)}
             <div
               class="track-row"
+              role="button"
+              tabindex="0"
               on:click={(e) => handleRowClick(track, e)}
               on:contextmenu={(e) => handleContextMenu(track, e)}
+              on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') handleRowClick(track, e); }}
             >
               <span class="track-number">{track.track_number ?? '—'}</span>
               <div class="track-info">
@@ -842,7 +853,7 @@
       {:else}
         <div class="album-grid">
           {#each albums as album (album.album + album.artist)}
-            <div class="album-card" on:click={() => dispatch('playAlbum', album)}>
+            <div class="album-card" role="button" tabindex="0" on:click={() => dispatch('playAlbum', album)} on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') dispatch('playAlbum', album); }}>
               <div class="album-art">
                 {#if album.album_art && album.album_art.length > 0}
                   <img src={getAlbumArtUrl(album)} alt="" />
@@ -868,7 +879,7 @@
       {:else}
         <div class="artist-list">
           {#each artists as artist (artist)}
-            <div class="artist-item" on:click={() => selectedArtist.set(artist)}>
+            <div class="artist-item" role="button" tabindex="0" on:click={() => selectedArtist.set(artist)} on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') selectedArtist.set(artist); }}>
               <div class="artist-avatar">{artist.charAt(0).toUpperCase()}</div>
               <div class="artist-info">
                 <div class="artist-name">{artist}</div>
@@ -887,7 +898,7 @@
           </div>
           <div class="playlist-list">
             {#each playlists as playlist (playlist.id)}
-              <div class="playlist-item" class:active={selectedPlaylist === playlist.id} on:click={() => selectedPlaylist.set(playlist.id)}>
+              <div class="playlist-item" role="button" tabindex="0" class:active={selectedPlaylist === playlist.id} on:click={() => selectedPlaylist.set(playlist.id)} on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') selectedPlaylist.set(playlist.id); }}>
                 <div class="playlist-icon">📋</div>
                 <div>
                   <div class="playlist-name">{playlist.name}</div>
