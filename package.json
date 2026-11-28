@@ -1,0 +1,47 @@
+{
+  "name": "melody",
+  "version": "0.1.0",
+  "description": "A music client with custom letter-by-letter lyric rendering",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "tauri:build:android": "tauri android build",
+    "tauri:android:init": "tauri android init",
+    "lint": "eslint src --ext ts,tsx,svelte",
+    "format": "prettier --write src/"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-store": "^2",
+    "@tauri-apps/plugin-fs": "^2",
+    "@tauri-apps/plugin-dialog": "^2",
+    "@tauri-apps/plugin-shell": "^2",
+    "@tauri-apps/plugin-notification": "^2",
+    "@tauri-apps/plugin-updater": "^2",
+    "@tauri-apps/plugin-global-shortcut": "^2",
+    "@tauri-apps/plugin-opener": "^2",
+    "@tauri-apps/plugin-clipboard": "^2",
+    "@tauri-apps/plugin-process": "^2",
+    "@tauri-apps/plugin-window-state": "^2"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@types/node": "^20",
+    "svelte": "^5",
+    "svelte-check": "^4",
+    "typescript": "^5",
+    "vite": "^5",
+    "@sveltejs/vite-plugin-svelte": "^4",
+    "tslib": "^2",
+    "prettier": "^3",
+    "prettier-plugin-svelte": "^3",
+    "eslint": "^9",
+    "eslint-plugin-svelte": "^2",
+    "globals": "^15"
+  }
+}

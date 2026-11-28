@@ -1,0 +1,79 @@
+[package]
+name = "melody"
+version = "0.1.0"
+description = "A music client with custom letter-by-letter lyric rendering"
+authors = ["Your Name <you@example.com>"]
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+# Tauri
+tauri = { version = "2", features = ["macros", "global-shortcut", "cli", "fs", "dialog", "shell", "notification", "updater"] }
+tauri-plugin-store = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-clipboard = "2"
+tauri-plugin-process = "2"
+tauri-plugin-window-state = "2"
+
+# Async runtime
+tokio = { version = "1", features = ["full", "macros", "rt-multi-thread"] }
+
+# Audio
+rodio = { version = "0.19", features = ["cpal_backend"] }
+symphonia = { version = "0.5", features = ["default", "vorbis", "mp3", "flac", "opus", "aac", "wav", "ogg"] }
+cpal = { version = "0.15", features = ["jack"] }
+
+# Metadata / tags
+lofty = "0.8"
+id3 = "0.6"
+
+# Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_with = "3"
+
+# Filesystem
+walkdir = "2"
+directories = "5"
+glob = "0.3"
+
+# Utilities
+anyhow = "1"
+thiserror = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+url = "2"
+
+# Mobile support
+#[cfg(target_os = "android")]
+android_logger = "0.17"
+#[cfg(target_os = "android")]
+jni = "0.22"
+
+# Image processing (album art)
+image = "0.25"
+fast_image_resize = "0.13"
+
+# Database (library index)
+sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite", "chrono", "uuid", "migrate"] }
+sqlite = "0.36"
+
+[features]
+# Desktop features
+default = ["desktop"]
+desktop = []
+mobile = []
+
+# Mobile-specific features (enabled when building for Android/iOS)
+# These require the mobile target to be installed
+# cargo install tauri-cli --version 2 --features mobile
