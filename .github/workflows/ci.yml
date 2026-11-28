@@ -18,7 +18,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  NODE_VERSION: '20'
+  NODE_VERSION: 'lts/*'
   RUST_VERSION: 'stable'
 
 jobs:
@@ -41,13 +41,13 @@ jobs:
         run: npm ci
 
       - name: Run type check
-        run: npm run check 2>/dev/null || npx svelte-check --tsconfig tsconfig.json
+        run: npx svelte-check --tsconfig tsconfig.json
 
       - name: Run linter
-        run: npm run lint 2>/dev/null || npx eslint src --ext ts,tsx,svelte
+        run: npx eslint src --ext ts,tsx,svelte
 
       - name: Run formatter check
-        run: npm run format -- --check 2>/dev/null || npx prettier --check src/
+        run: npx prettier --check src/
 
       - name: Build frontend
         run: npm run build
