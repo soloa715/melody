@@ -78,6 +78,8 @@ jobs:
             src-tauri/.cargo/
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev
       - name: Check formatting
         run: cargo fmt --all -- --check
         working-directory: src-tauri
