@@ -453,11 +453,7 @@
       <button class="control-btn secondary-btn" on:click={toggleShuffle} class:active={$shuffle} title="Shuffle">🔀</button>
       <button class="control-btn" on:click={prevTrack} title="Previous">⏮</button>
       <button class="control-btn main" on:click={togglePlayPause} aria-label={$playbackState === 'playing' ? 'Pause' : 'Play'}>
-<<<<<<< Updated upstream
-        {playbackState === 'playing' ? '⏸' : '▶'}
-=======
         {$playbackState === 'playing' ? '⏸' : '▶'}
->>>>>>> Stashed changes
       </button>
       <button class="control-btn" on:click={nextTrack} title="Next">⏭</button>
       <button class="control-btn secondary-btn" class:active={$repeatMode !== 'off'} on:click={cycleRepeat} title="Repeat">🔁</button>

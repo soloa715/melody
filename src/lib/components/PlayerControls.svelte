@@ -1,7 +1,7 @@
 <!-- PlayerControls - Media playback controls -->
 <script lang="ts">
   import { createEventDispatcher } from 'svelte';
-  import { position, duration, playbackState, volume, shuffle, repeatMode, queue, queueIndex } from '$stores/player';
+  import { position, duration, playbackState, volume, shuffle, repeatMode, queue } from '$stores/player';
   import { play, pause, stop, seek, setVolume, nextTrack, prevTrack, toggleShuffle, setRepeatMode, toggleMute } from '$stores/player';
   import { formatTime } from '$utils/format';
 

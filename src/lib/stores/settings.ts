@@ -24,7 +24,7 @@ export const settings = writable<Settings>(DEFAULT_SETTINGS);
 export const settingsLoading = writable(false);
 
 // Apply theme to document
-function applyTheme(theme: Settings['theme']) {
+function applyTheme(_theme: Settings['theme']) {
   if (typeof document === 'undefined') return;
 }
 

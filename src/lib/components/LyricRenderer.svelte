@@ -2,7 +2,7 @@
 <script lang="ts">
   import { onMount, onDestroy } from 'svelte';
   import { position, playbackState } from '$stores/player';
-  import { currentLyrics, currentLineIndex, currentWordIndex, letterProgress, visibleLines, loadLyricsForTrack, lyricsLoading } from '$stores/lyrics';
+  import { currentLyrics, currentLineIndex, letterProgress, visibleLines, loadLyricsForTrack, lyricsLoading } from '$stores/lyrics';
   import { settings } from '$stores/settings';
   import { formatTime } from '$utils/format';
   import type { LyricLine, LyricWord, AnimationType } from '$lib/types';
@@ -34,13 +34,9 @@
   });
 
   onDestroy(() => {
-<<<<<<< Updated upstream
     if (style && style.parentNode) {
       style.parentNode.removeChild(style);
     }
-=======
-    if (style) document.head.removeChild(style);
->>>>>>> Stashed changes
   });
 
   // Get animation class for word
@@ -88,7 +84,7 @@
   }
 
   // Word render data
-  function getWordData(word: LyricWord, lineIdx: number, wordIdx: number, currentTime: number) {
+  function getWordData(word: LyricWord, lineIdx: number, currentTime: number) {
     const wordDur = word.end - word.start;
     const elapsed = currentTime - word.start;
     const progress = wordDur > 0 ? Math.max(0, Math.min(1, elapsed / wordDur)) : 1;
@@ -368,19 +364,14 @@
     {:else}
       {#each getDisplayLines() as line (line.index)}
         <div class="lyric-line" class:prev={line.isPrev} class:next={line.isNext} class:current={line.isCurrent}>
-<<<<<<< Updated upstream
           {#each line.words as word, wordIdx}
             <span class={['word', getAnimClass(word.anim)]} style:color={word.color}>
-=======
-          {#each line.words as word, wordIndex}
-            <span class={`word ${getAnimClass(word.anim)}`} style:color={word.color}>
->>>>>>> Stashed changes
               {#each word.text.split('') as letter, letterIdx}
                 <span
                   class="letter"
-                  class:revealed={getWordData(word, line.index, wordIndex, $position).progress > (letterIdx / word.text.length)}
-                  style:opacity={getWordData(word, line.index, wordIndex, $position).progress > (letterIdx / word.text.length) ? 1 : 0}
-                  style:transform={getWordData(word, line.index, wordIndex, $position).progress > (letterIdx / word.text.length) ? 'translateY(0)' : 'translateY(8px)'}
+                  class:revealed={getWordData(word, line.index, $position).progress > (letterIdx / word.text.length)}
+                  style:opacity={getWordData(word, line.index, $position).progress > (letterIdx / word.text.length) ? 1 : 0}
+                  style:transform={getWordData(word, line.index, $position).progress > (letterIdx / word.text.length) ? 'translateY(0)' : 'translateY(8px)'}
                 >
                   {letter === ' ' ? ' ' : letter}
                 </span>

@@ -749,11 +749,7 @@
         type="text"
         placeholder="Search tracks, artists, albums..."
         value={$searchQuery}
-<<<<<<< Updated upstream
-        on:input={(e) => { searchQuery.set(e.target.value); searchLibrary($searchQuery); }}
-=======
         on:input={(e) => { searchQuery.set(e.target.value); searchLibrary($searchQuery) }}
->>>>>>> Stashed changes
       />
     </div>
 
@@ -765,11 +761,7 @@
     </div>
 
     <div class="sort-controls">
-<<<<<<< Updated upstream
       <select class="sort-select" bind:value={$sortBy}>
-=======
-      <select class="sort-select" value={$sortBy}>
->>>>>>> Stashed changes
         <option value="title">Title</option>
         <option value="artist">Artist</option>
         <option value="album">Album</option>
