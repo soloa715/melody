@@ -1,0 +1,263 @@
+<script lang="ts">
+  import { api } from '../api';
+  import { ask, library, menu, nav, toast, type Route } from '../state.svelte';
+  import Icon from './Icon.svelte';
+
+  let query = $state('');
+  let timer: ReturnType<typeof setTimeout>;
+
+  function onSearch() {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const q = query.trim();
+      if (q) nav.go({ name: 'search', query: q });
+    }, 200);
+  }
+
+  const items: { route: Route; label: string; icon: string }[] = [
+    { route: { name: 'home' }, label: 'Home', icon: 'home' },
+    { route: { name: 'songs' }, label: 'Songs', icon: 'music' },
+    { route: { name: 'albums' }, label: 'Albums', icon: 'album' },
+    { route: { name: 'artists' }, label: 'Artists', icon: 'artist' },
+    { route: { name: 'favorites' }, label: 'Favorites', icon: 'heart' },
+  ];
+
+  function isActive(r: Route) {
+    const cur = nav.route;
+    if (r.name === 'albums') return cur.name === 'albums' || cur.name === 'album';
+    if (r.name === 'artists') return cur.name === 'artists' || cur.name === 'artist';
+    return cur.name === r.name;
+  }
+
+  async function newPlaylist() {
+    const name = await ask('New playlist', 'Playlist name');
+    if (!name) return;
+    const p = await api.createPlaylist(name);
+    await library.refreshPlaylists();
+    nav.go({ name: 'playlist', id: p.id });
+  }
+
+  function playlistMenu(e: MouseEvent, id: string, name: string) {
+    menu.show(e, [
+      {
+        label: 'Rename…',
+        action: async () => {
+          const n = await ask('Rename playlist', 'Playlist name', name);
+          if (n) {
+            await api.renamePlaylist(id, n);
+            await library.refreshPlaylists();
+          }
+        },
+      },
+      {
+        label: 'Delete',
+        danger: true,
+        action: async () => {
+          await api.deletePlaylist(id);
+          await library.refreshPlaylists();
+          if (nav.route.name === 'playlist' && nav.route.id === id) nav.go({ name: 'home' });
+          toast(`Deleted ${name}`);
+        },
+      },
+    ]);
+  }
+</script>
+
+<nav class="side">
+  <div class="brand">♫ <span>Melody</span></div>
+  <label class="search">
+    <Icon name="search" size={16} />
+    <input
+      type="search"
+      placeholder="Search songs, artists, albums"
+      bind:value={query}
+      oninput={onSearch}
+      onfocus={onSearch}
+    />
+  </label>
+
+  <ul class="main">
+    {#each items as it}
+      <li>
+        <button class:active={isActive(it.route)} onclick={() => nav.go(it.route)}>
+          <Icon name={it.icon} size={18} />
+          <span>{it.label}</span>
+        </button>
+      </li>
+    {/each}
+  </ul>
+
+  <div class="section">
+    <span>Playlists</span>
+    <button class="icon" aria-label="New playlist" title="New playlist" onclick={newPlaylist}>
+      <Icon name="plus" size={16} />
+    </button>
+  </div>
+  <ul class="playlists">
+    {#each library.playlists as p (p.id)}
+      <li>
+        <button
+          class:active={nav.route.name === 'playlist' && nav.route.id === p.id}
+          onclick={() => nav.go({ name: 'playlist', id: p.id })}
+          oncontextmenu={(e) => playlistMenu(e, p.id, p.name)}
+        >
+          <Icon name="playlist" size={16} />
+          <span>{p.name}</span>
+        </button>
+      </li>
+    {:else}
+      <li class="none">No playlists yet</li>
+    {/each}
+  </ul>
+
+  <div class="bottom">
+    {#if library.scan && !library.scan.done}
+      <div class="scan">
+        Scanning… {library.scan.scanned.toLocaleString()} / {library.scan.total.toLocaleString()}
+      </div>
+    {/if}
+    <button
+      class:active={nav.route.name === 'settings'}
+      onclick={() => nav.go({ name: 'settings' })}
+    >
+      <Icon name="settings" size={18} />
+      <span>Settings</span>
+    </button>
+  </div>
+</nav>
+
+<style>
+  .side {
+    width: 240px;
+    background: var(--side);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 16px 10px 10px;
+    gap: 6px;
+    min-height: 0;
+  }
+  .brand {
+    font-size: 1.35em;
+    font-weight: 800;
+    padding: 0 10px 8px;
+    color: var(--accent);
+    letter-spacing: 0.02em;
+  }
+  .brand span {
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 0 10px;
+    color: var(--muted);
+    margin-bottom: 8px;
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    background: none;
+    border: none;
+    color: var(--fg);
+    padding: 8px 0;
+    outline: none;
+    font: inherit;
+  }
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  li button,
+  .bottom > button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 6px;
+    color: var(--muted);
+    text-align: left;
+    font-weight: 500;
+  }
+  li button span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  li button:hover,
+  .bottom > button:hover {
+    color: var(--fg);
+    background: var(--hover);
+  }
+  li button.active,
+  .bottom > button.active {
+    color: var(--fg);
+    background: var(--selected);
+  }
+  .section {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 6px 4px 10px;
+    font-size: 0.75em;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+  }
+  .playlists {
+    flex: 1;
+    overflow-y: auto;
+    min-height: 0;
+  }
+  .none {
+    color: var(--muted);
+    font-size: 0.85em;
+    padding: 4px 10px;
+  }
+  .scan {
+    font-size: 0.8em;
+    color: var(--accent);
+    padding: 4px 10px;
+  }
+  @media (max-width: 700px) {
+    .side {
+      width: 100%;
+      flex-direction: row;
+      padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+      border-right: none;
+      border-top: 1px solid var(--border);
+      gap: 0;
+    }
+    .brand,
+    .search,
+    .section,
+    .playlists,
+    .scan {
+      display: none;
+    }
+    .main {
+      display: flex;
+      flex: 1;
+    }
+    .main li {
+      flex: 1;
+    }
+    li button,
+    .bottom > button {
+      flex-direction: column;
+      gap: 2px;
+      font-size: 0.68em;
+      padding: 6px 2px;
+      align-items: center;
+    }
+  }
+</style>

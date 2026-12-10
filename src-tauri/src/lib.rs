@@ -1,0 +1,161 @@
+//! Melody – music client with letter-by-letter lyric rendering.
+
+mod commands;
+mod db;
+mod lyrics;
+mod scanner;
+mod server;
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex};
+use tauri::Manager;
+
+pub struct AppState {
+    pub db: Arc<Mutex<db::Db>>,
+    pub art_dir: PathBuf,
+    pub lyrics_dir: PathBuf,
+    pub http: reqwest::Client,
+    pub port: u16,
+    pub token: String,
+    pub scanning: Arc<AtomicBool>,
+}
+
+fn random_token() -> String {
+    use rand::Rng;
+    rand::thread_rng()
+        .sample_iter(&rand::distributions::Alphanumeric)
+        .take(32)
+        .map(char::from)
+        .collect()
+}
+
+fn init_state(app: &tauri::App) -> anyhow::Result<AppState> {
+    let data = app.path().app_data_dir()?;
+    let cache = app.path().app_cache_dir()?;
+    let art_dir = cache.join("art");
+    let lyrics_dir = data.join("lyrics");
+    for d in [&data, &art_dir, &lyrics_dir] {
+        std::fs::create_dir_all(d)?;
+    }
+    let db = db::Db::open(&data.join("library.db"))?;
+    let http = reqwest::Client::builder()
+        .user_agent(concat!(
+            "Melody/",
+            env!("CARGO_PKG_VERSION"),
+            " (+https://github.com/soloa715/melody)"
+        ))
+        .build()?;
+    let token = random_token();
+    let port = tauri::async_runtime::block_on(server::start(
+        token.clone(),
+        art_dir.clone(),
+        http.clone(),
+    ))?;
+    log::info!("media server on 127.0.0.1:{port}");
+    Ok(AppState {
+        db: Arc::new(Mutex::new(db)),
+        art_dir,
+        lyrics_dir,
+        http,
+        port,
+        token,
+        scanning: Arc::new(AtomicBool::new(false)),
+    })
+}
+
+#[cfg(desktop)]
+const MEDIA_KEYS: [(tauri_plugin_global_shortcut::Code, &str); 4] = {
+    use tauri_plugin_global_shortcut::Code;
+    [
+        (Code::MediaPlayPause, "toggle"),
+        (Code::MediaTrackNext, "next"),
+        (Code::MediaTrackPrevious, "previous"),
+        (Code::MediaStop, "stop"),
+    ]
+};
+
+/// Forwards hardware media keys to the frontend as `media-key` events.
+#[cfg(desktop)]
+fn media_keys_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri::Emitter;
+    use tauri_plugin_global_shortcut::ShortcutState;
+    tauri_plugin_global_shortcut::Builder::new()
+        .with_handler(|app, shortcut, event| {
+            if event.state() != ShortcutState::Pressed {
+                return;
+            }
+            if let Some((_, action)) = MEDIA_KEYS.iter().find(|(c, _)| shortcut.key == *c) {
+                let _ = app.emit("media-key", *action);
+            }
+        })
+        .build()
+}
+
+/// Registers each media key separately: some systems don't have every key, and one
+/// missing key must not stop the app from starting.
+#[cfg(desktop)]
+fn register_media_keys(app: &tauri::App) {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
+    for (code, _) in MEDIA_KEYS {
+        if let Err(e) = app.global_shortcut().register(Shortcut::new(None, code)) {
+            log::info!("media key {code:?} unavailable: {e}");
+        }
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("melody_lib=info"))
+        .init();
+
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init());
+
+    #[cfg(desktop)]
+    {
+        builder = builder
+            .plugin(tauri_plugin_window_state::Builder::default().build())
+            .plugin(media_keys_plugin());
+    }
+
+    builder
+        .setup(|app| {
+            let state = init_state(app).map_err(|e| e.to_string())?;
+            app.manage(state);
+            #[cfg(desktop)]
+            register_media_keys(app);
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::server_info,
+            commands::get_folders,
+            commands::add_folder,
+            commands::remove_folder,
+            commands::scan_library,
+            commands::get_tracks,
+            commands::get_track,
+            commands::search,
+            commands::get_albums,
+            commands::get_album_tracks,
+            commands::get_artists,
+            commands::get_artist_tracks,
+            commands::get_home,
+            commands::get_favorites,
+            commands::set_favorite,
+            commands::record_play,
+            commands::get_playlists,
+            commands::create_playlist,
+            commands::rename_playlist,
+            commands::delete_playlist,
+            commands::get_playlist_tracks,
+            commands::set_playlist_tracks,
+            commands::add_to_playlist,
+            commands::get_lyrics,
+            commands::save_lyrics,
+            commands::delete_saved_lyrics,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Melody");
+}
