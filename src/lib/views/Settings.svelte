@@ -1,0 +1,240 @@
+<script lang="ts">
+  import { isTauri, pickFolder } from '../api';
+  import { library, saveSettings, settings } from '../state.svelte';
+  import Icon from '../components/Icon.svelte';
+
+  const ACCENTS = [
+    '#00d9ff',
+    '#ff00aa',
+    '#ffd700',
+    '#00ff88',
+    '#ff3366',
+    '#aa66ff',
+    '#ff8800',
+    '#3399ff',
+  ];
+
+  async function add() {
+    const p = await pickFolder();
+    if (p) await library.addFolder(p);
+  }
+
+  $effect(() => {
+    // Persist whenever any setting changes.
+    JSON.stringify(settings);
+    saveSettings();
+  });
+</script>
+
+<div class="page settings">
+  <header class="page-head"><h1>Settings</h1></header>
+
+  <section>
+    <h2>Music folders</h2>
+    <p class="muted">Melody scans these folders (and everything inside them) for music.</p>
+    <ul class="folders">
+      {#each library.folders as f (f)}
+        <li>
+          <Icon name="folder" size={18} />
+          <span class="path">{f}</span>
+          <button
+            class="icon"
+            aria-label="Remove folder"
+            title="Remove folder"
+            onclick={() => library.removeFolder(f)}
+          >
+            <Icon name="trash" size={16} />
+          </button>
+        </li>
+      {:else}
+        <li class="muted">No folders yet.</li>
+      {/each}
+    </ul>
+    <div class="row">
+      <button class="btn primary" onclick={add} disabled={!isTauri}>
+        <Icon name="plus" size={16} /> Add folder
+      </button>
+      <button
+        class="btn"
+        onclick={() => library.rescan()}
+        disabled={!library.folders.length || (library.scan !== null && !library.scan.done)}
+      >
+        <Icon name="refresh" size={16} /> Rescan library
+      </button>
+    </div>
+    {#if library.scan && !library.scan.done}
+      <progress max={library.scan.total || 1} value={library.scan.scanned}></progress>
+    {/if}
+  </section>
+
+  <section>
+    <h2>Appearance</h2>
+    <label class="field">
+      <span>Theme</span>
+      <select bind:value={settings.theme}>
+        <option value="dark">Dark</option>
+        <option value="light">Light</option>
+        <option value="system">Match system</option>
+      </select>
+    </label>
+    <div class="field">
+      <span>Accent color</span>
+      <div class="swatches">
+        {#each ACCENTS as c}
+          <button
+            class="swatch"
+            class:on={settings.accent === c}
+            style:background={c}
+            aria-label="Accent {c}"
+            onclick={() => (settings.accent = c)}
+          ></button>
+        {/each}
+        <input type="color" bind:value={settings.accent} aria-label="Custom accent color" />
+      </div>
+    </div>
+    <label class="field check">
+      <input type="checkbox" bind:checked={settings.blurBackground} />
+      <span>Blurred album art behind Now Playing</span>
+    </label>
+  </section>
+
+  <section>
+    <h2>Lyrics</h2>
+    <label class="field check">
+      <input type="checkbox" bind:checked={settings.autoFetchLyrics} />
+      <span>Find lyrics online automatically (LRCLIB)</span>
+    </label>
+    <label class="field check">
+      <input type="checkbox" bind:checked={settings.lyricAnimations} />
+      <span>Word animations (glow, bounce, wave…)</span>
+    </label>
+    <label class="field">
+      <span>Lyric size</span>
+      <input type="range" min="0.6" max="1.6" step="0.05" bind:value={settings.lyricSize} />
+    </label>
+    <p class="muted small">
+      Melody also uses <code>.lrc</code> files next to your songs and lyrics embedded in the tags.
+    </p>
+  </section>
+
+  <section>
+    <h2>Keyboard shortcuts</h2>
+    <dl class="keys">
+      <dt>Space</dt>
+      <dd>Play / pause</dd>
+      <dt>← / →</dt>
+      <dd>Seek 5 seconds</dd>
+      <dt>Ctrl + ← / →</dt>
+      <dd>Previous / next song</dd>
+      <dt>↑ / ↓</dt>
+      <dd>Volume</dd>
+      <dt>M</dt>
+      <dd>Mute</dd>
+      <dt>S</dt>
+      <dd>Shuffle</dd>
+      <dt>R</dt>
+      <dd>Repeat mode</dd>
+      <dt>L</dt>
+      <dd>Now playing & lyrics</dd>
+      <dt>Q</dt>
+      <dd>Queue</dd>
+      <dt>Ctrl + F</dt>
+      <dd>Search</dd>
+    </dl>
+  </section>
+</div>
+
+<style>
+  .settings section {
+    max-width: 720px;
+    margin-bottom: 32px;
+  }
+  .folders {
+    list-style: none;
+    padding: 0;
+    margin: 12px 0;
+  }
+  .folders li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 6px;
+  }
+  .path {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, monospace;
+    font-size: 0.88em;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+  }
+  progress {
+    width: 100%;
+    margin-top: 12px;
+    accent-color: var(--accent);
+  }
+  .field {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .field.check {
+    justify-content: flex-start;
+  }
+  .field input[type='checkbox'] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--accent);
+  }
+  .field input[type='range'] {
+    accent-color: var(--accent);
+    width: 200px;
+  }
+  .swatches {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .swatch {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+  }
+  .swatch.on {
+    border-color: var(--fg);
+  }
+  input[type='color'] {
+    width: 30px;
+    height: 30px;
+    border: none;
+    background: none;
+    padding: 0;
+  }
+  .keys {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 6px 20px;
+  }
+  dt {
+    font-family: ui-monospace, monospace;
+    color: var(--accent);
+  }
+  dd {
+    margin: 0;
+  }
+  .small {
+    font-size: 0.85em;
+  }
+</style>

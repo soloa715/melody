@@ -1,0 +1,300 @@
+// App-wide state: library data, navigation, settings and toasts.
+
+import {
+  api,
+  onEvent,
+  type Album,
+  type Artist,
+  type Playlist,
+  type ScanProgress,
+  type Track,
+} from './api';
+import { player } from './player.svelte';
+
+// ---------- library ----------
+
+class Library {
+  tracks = $state<Track[]>([]);
+  albums = $state<Album[]>([]);
+  artists = $state<Artist[]>([]);
+  playlists = $state<Playlist[]>([]);
+  folders = $state<string[]>([]);
+  scan = $state<ScanProgress | null>(null);
+  loaded = $state(false);
+  /** Bumped after every change so views showing derived data can reload. */
+  version = $state(0);
+
+  async refresh() {
+    const [tracks, albums, artists, playlists, folders] = await Promise.all([
+      api.getTracks(),
+      api.getAlbums(),
+      api.getArtists(),
+      api.getPlaylists(),
+      api.getFolders(),
+    ]);
+    this.tracks = tracks;
+    this.albums = albums;
+    this.artists = artists;
+    this.playlists = playlists;
+    this.folders = folders;
+    this.loaded = true;
+    this.version++;
+  }
+
+  async refreshPlaylists() {
+    this.playlists = await api.getPlaylists();
+    this.version++;
+  }
+
+  /** Rescans every folder. `quiet` skips the toast when nothing changed (used at startup). */
+  async rescan(quiet = false) {
+    if (this.scan && !this.scan.done) return;
+    this.scan = { scanned: 0, total: 0, added: 0, removed: 0, errors: 0, done: false };
+    try {
+      const r = await api.scanLibrary();
+      this.scan = r;
+      if (quiet && !r.added && !r.removed) return;
+      await this.refresh();
+      const parts = [`${r.added} added`];
+      if (r.removed) parts.push(`${r.removed} removed`);
+      if (r.errors) parts.push(`${r.errors} unreadable`);
+      toast(`Library updated: ${parts.join(', ')}`);
+    } catch (e) {
+      this.scan = null;
+      toast(String(e), 'error');
+    }
+  }
+
+  async addFolder(path: string) {
+    await api.addFolder(path);
+    this.folders = await api.getFolders();
+    await this.rescan();
+  }
+
+  async removeFolder(path: string) {
+    await api.removeFolder(path);
+    await this.refresh();
+  }
+
+  async toggleFavorite(t: Track) {
+    const fav = !t.favorite;
+    await api.setFavorite(t.id, fav);
+    for (const x of this.tracks) if (x.id === t.id) x.favorite = fav;
+    t.favorite = fav;
+    player.patchTrack(t.id, { favorite: fav });
+    this.version++;
+  }
+}
+
+export const library = new Library();
+
+onEvent<ScanProgress>('scan-progress', (p) => {
+  library.scan = p;
+});
+
+// ---------- navigation ----------
+
+export type Route =
+  | { name: 'home' }
+  | { name: 'songs' }
+  | { name: 'albums' }
+  | { name: 'album'; album: string; artist: string }
+  | { name: 'artists' }
+  | { name: 'artist'; artist: string }
+  | { name: 'favorites' }
+  | { name: 'playlist'; id: string }
+  | { name: 'search'; query: string }
+  | { name: 'settings' };
+
+class Nav {
+  route = $state<Route>({ name: 'home' });
+  history: Route[] = [];
+  nowPlaying = $state(false);
+  queueOpen = $state(false);
+
+  go(r: Route) {
+    this.history.push(this.route);
+    if (this.history.length > 50) this.history.shift();
+    this.route = r;
+    this.nowPlaying = false;
+  }
+
+  back() {
+    const r = this.history.pop();
+    if (r) this.route = r;
+  }
+}
+
+export const nav = new Nav();
+
+// ---------- settings ----------
+
+export interface Settings {
+  theme: 'dark' | 'light' | 'system';
+  accent: string;
+  autoFetchLyrics: boolean;
+  lyricSize: number;
+  lyricAnimations: boolean;
+  blurBackground: boolean;
+}
+
+const DEFAULTS: Settings = {
+  theme: 'dark',
+  accent: '#00d9ff',
+  autoFetchLyrics: true,
+  lyricSize: 1,
+  lyricAnimations: true,
+  blurBackground: true,
+};
+
+function loadSettings(): Settings {
+  try {
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('melody.settings') ?? '{}') };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export const settings = $state<Settings>(loadSettings());
+
+export function saveSettings() {
+  localStorage.setItem('melody.settings', JSON.stringify($state.snapshot(settings)));
+}
+
+// ---------- toasts ----------
+
+export interface Toast {
+  id: number;
+  text: string;
+  kind: 'info' | 'error';
+}
+
+export const toasts = $state<Toast[]>([]);
+let toastId = 0;
+
+export function toast(text: string, kind: Toast['kind'] = 'info') {
+  const id = ++toastId;
+  toasts.push({ id, text, kind });
+  setTimeout(() => {
+    const i = toasts.findIndex((t) => t.id === id);
+    if (i >= 0) toasts.splice(i, 1);
+  }, 4000);
+}
+
+// ---------- text prompt (window.prompt isn't available in every webview) ----------
+
+class Ask {
+  open = $state(false);
+  title = $state('');
+  placeholder = $state('');
+  value = $state('');
+  private resolve: ((v: string | null) => void) | null = null;
+
+  ask(title: string, placeholder = '', value = ''): Promise<string | null> {
+    this.resolve?.(null);
+    this.title = title;
+    this.placeholder = placeholder;
+    this.value = value;
+    this.open = true;
+    return new Promise((r) => (this.resolve = r));
+  }
+
+  finish(ok: boolean) {
+    const v = this.value.trim();
+    this.open = false;
+    this.resolve?.(ok && v ? v : null);
+    this.resolve = null;
+  }
+}
+
+export const asker = new Ask();
+export const ask = (title: string, placeholder = '', value = '') =>
+  asker.ask(title, placeholder, value);
+
+// ---------- context menu ----------
+
+export interface MenuItem {
+  label: string;
+  action?: () => void;
+  submenu?: MenuItem[];
+  danger?: boolean;
+  separator?: boolean;
+}
+
+class Menu {
+  open = $state(false);
+  x = $state(0);
+  y = $state(0);
+  items = $state<MenuItem[]>([]);
+
+  show(e: MouseEvent, items: MenuItem[]) {
+    e.preventDefault();
+    e.stopPropagation();
+    this.items = items;
+    this.x = e.clientX;
+    this.y = e.clientY;
+    this.open = true;
+  }
+
+  close() {
+    this.open = false;
+  }
+}
+
+export const menu = new Menu();
+
+/** Standard actions for one or more tracks. */
+export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
+  const one = tracks.length === 1 ? tracks[0] : null;
+  const items: MenuItem[] = [
+    { label: 'Play next', action: () => player.playNext(tracks) },
+    { label: 'Add to queue', action: () => player.addToQueue(tracks) },
+    {
+      label: 'Add to playlist',
+      submenu: [
+        {
+          label: 'New playlist…',
+          action: async () => {
+            const name = await ask('New playlist', 'Playlist name');
+            if (!name) return;
+            const p = await api.createPlaylist(name);
+            await api.addToPlaylist(
+              p.id,
+              tracks.map((t) => t.id),
+            );
+            await library.refreshPlaylists();
+            toast(`Added to ${name}`);
+          },
+        },
+        ...library.playlists.map((p) => ({
+          label: p.name,
+          action: async () => {
+            await api.addToPlaylist(
+              p.id,
+              tracks.map((t) => t.id),
+            );
+            await library.refreshPlaylists();
+            toast(`Added to ${p.name}`);
+          },
+        })),
+      ],
+    },
+  ];
+  if (one) {
+    items.push(
+      {
+        label: one.favorite ? 'Remove from favorites' : 'Add to favorites',
+        action: () => library.toggleFavorite(one),
+      },
+      { separator: true, label: '' },
+      {
+        label: 'Go to album',
+        action: () =>
+          nav.go({ name: 'album', album: one.album, artist: one.album_artist ?? one.artist }),
+      },
+      { label: 'Go to artist', action: () => nav.go({ name: 'artist', artist: one.artist }) },
+    );
+  }
+  if (extra.length) items.push({ separator: true, label: '' }, ...extra);
+  return items;
+}

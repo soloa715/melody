@@ -1,0 +1,206 @@
+// Demo data for running the UI in a normal browser (`npm run dev`), without Tauri.
+// Songs are short synthesized tunes so playback, seeking and lyrics can be tried.
+
+import { setMock, type Track } from './api';
+
+function tune(seconds: number, notes: number[], bpm: number): string {
+  const rate = 22050;
+  const n = rate * seconds;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const w = (o: number, s: string) => [...s].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF');
+  v.setUint32(4, 36 + n * 2, true);
+  w(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  w(36, 'data');
+  v.setUint32(40, n * 2, true);
+  const beat = (60 / bpm) * rate;
+  for (let i = 0; i < n; i++) {
+    const k = Math.floor(i / beat);
+    const f = 220 * 2 ** (notes[k % notes.length] / 12);
+    const env = Math.exp(-((i % beat) / beat) * 3);
+    const s =
+      Math.sin((2 * Math.PI * f * i) / rate) * 0.5 + Math.sin((4 * Math.PI * f * i) / rate) * 0.15;
+    v.setInt16(44 + i * 2, s * env * 9000, true);
+  }
+  return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+}
+
+function art(h: number, label: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 300"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h} 90% 55%)"/><stop offset="1" stop-color="hsl(${h + 70} 80% 25%)"/></linearGradient></defs><rect width="300" height="300" fill="url(#g)"/><circle cx="150" cy="150" r="80" fill="none" stroke="white" stroke-opacity=".5" stroke-width="6"/><text x="150" y="165" font-family="sans-serif" font-size="44" font-weight="700" fill="white" text-anchor="middle">${label}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+const LYRICS: Record<string, string> = {
+  d1: `[00:00.50]<00:00.50,00:01.20>[c:#00d9ff][a:glow]Neon<00:01.20,00:02.00>lights<00:02.00,00:02.60>on<00:02.60,00:03.40>the<00:03.40,00:04.50>water
+[00:05.00]<00:05.00,00:05.60>Every<00:05.60,00:06.30>letter<00:06.30,00:07.40>[c:#ff2d95][a:bounce]bouncing<00:07.40,00:08.50>in
+[00:09.00]<00:09.00,00:09.80>We<00:09.80,00:10.60>[a:wave]ride<00:10.60,00:11.20>the<00:11.20,00:12.80>[c:#ffd700][a:wave]wavelength
+[00:13.20]<00:13.20,00:14.00>Till<00:14.00,00:14.60>the<00:14.60,00:15.40>night<00:15.40,00:16.80>[a:shake]shakes
+[00:17.20]<00:17.20,00:18.20>[c:#00ff88][a:scale]Pop<00:18.20,00:19.00>goes<00:19.00,00:19.60>the<00:19.60,00:21.00>[a:flip]chorus
+[00:21.50]<00:21.50,00:22.40>[a:gradient]Colours<00:22.40,00:23.20>all<00:23.20,00:24.50>[a:gradient]around
+[00:25.00]<00:25.00,00:26.00>[a:pulse]Melody<00:26.00,00:28.50>[c:#00d9ff][a:glow]forever`,
+  d2: `[00:01.00]Plain LRC files work too
+[00:05.00]Each line lights up letter by letter
+[00:09.00]With timings guessed from the line length
+[00:13.00]Click any line to jump right to it
+[00:17.00]Or press L to close this view
+[00:21.00]And keep listening`,
+};
+
+export function installDemo() {
+  const albums = [
+    { album: 'Neon Waves', artist: 'Demo Synths', h: 190, year: 2025 },
+    { album: 'Quiet Hours', artist: 'The Placeholders', h: 300, year: 2023 },
+  ];
+  const titles = [
+    ['Wavelength', 'Night Drive', 'Static Bloom'],
+    ['Plain Text', 'Slow Morning', 'Last Train'],
+  ];
+  const scales = [
+    [0, 3, 7, 10, 12, 10, 7, 3],
+    [0, 4, 7, 11, 12, 7, 4, 2],
+  ];
+  let id = 0;
+  const tracks: Track[] = albums.flatMap((a, ai) =>
+    titles[ai].map((title, ti) => ({
+      id: `d${++id}`,
+      source: 'demo',
+      uri: tune(
+        30,
+        scales[ai].map((n) => n + ti * 2),
+        120 + ti * 20,
+      ),
+      title,
+      artist: a.artist,
+      album: a.album,
+      album_artist: null,
+      duration: 30,
+      track_number: ti + 1,
+      disc_number: 1,
+      year: a.year,
+      genre: 'Electronic',
+      art: art(
+        a.h,
+        a.album
+          .split(' ')
+          .map((w) => w[0])
+          .join(''),
+      ),
+      date_added: Date.now() / 1000 - id * 1000,
+      play_count: 6 - id,
+      last_played: Date.now() / 1000 - id * 500,
+      favorite: id === 1,
+    })),
+  );
+  const playlists: { id: string; name: string; ids: string[] }[] = [
+    { id: 'p1', name: 'Demo mix', ids: ['d1', 'd4', 'd2'] },
+  ];
+  const saved: Record<string, string> = {};
+  const albumList = () =>
+    albums.map((a) => ({
+      name: a.album,
+      artist: a.artist,
+      year: a.year,
+      track_count: 3,
+      art: tracks.find((t) => t.album === a.album)!.art,
+    }));
+
+  setMock((cmd, args) => {
+    const a = args as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    switch (cmd) {
+      case 'get_tracks':
+        return tracks.slice();
+      case 'get_track':
+        return tracks.find((t) => t.id === a.id) ?? null;
+      case 'search':
+        return tracks.filter((t) =>
+          `${t.title} ${t.artist} ${t.album}`.toLowerCase().includes(String(a.query).toLowerCase()),
+        );
+      case 'get_albums':
+        return albumList();
+      case 'get_album_tracks':
+        return tracks.filter((t) => t.album === a.album);
+      case 'get_artists':
+        return albums.map((x) => ({
+          name: x.artist,
+          album_count: 1,
+          track_count: 3,
+          art: albumList().find((l) => l.artist === x.artist)!.art,
+        }));
+      case 'get_artist_tracks':
+        return tracks.filter((t) => t.artist === a.artist);
+      case 'get_home':
+        return {
+          recently_added: tracks.slice(),
+          recently_played: tracks.slice(0, 4),
+          most_played: tracks.slice().sort((x, y) => y.play_count - x.play_count),
+          stats: { tracks: 6, albums: 2, artists: 2, total_duration: 180, total_plays: 15 },
+        };
+      case 'get_favorites':
+        return tracks.filter((t) => t.favorite);
+      case 'set_favorite':
+        tracks.forEach((t) => t.id === a.id && (t.favorite = !!a.favorite));
+        return null;
+      case 'record_play':
+        tracks.forEach((t) => t.id === a.id && t.play_count++);
+        return null;
+      case 'get_playlists':
+        return playlists.map((p) => ({
+          id: p.id,
+          name: p.name,
+          created_at: 0,
+          updated_at: 0,
+          track_count: p.ids.length,
+        }));
+      case 'create_playlist': {
+        const p = { id: `p${playlists.length + 1}`, name: a.name, ids: [] as string[] };
+        playlists.push(p);
+        return { id: p.id, name: p.name, created_at: 0, updated_at: 0, track_count: 0 };
+      }
+      case 'rename_playlist':
+        playlists.forEach((p) => p.id === a.id && (p.name = a.name));
+        return null;
+      case 'delete_playlist':
+        playlists.splice(
+          playlists.findIndex((p) => p.id === a.id),
+          1,
+        );
+        return null;
+      case 'get_playlist_tracks':
+        return (playlists.find((p) => p.id === a.id)?.ids ?? []).map((i) =>
+          tracks.find((t) => t.id === i)!,
+        );
+      case 'set_playlist_tracks':
+        playlists.forEach((p) => p.id === a.id && (p.ids = [...a.trackIds]));
+        return null;
+      case 'add_to_playlist':
+        playlists.forEach((p) => p.id === a.id && p.ids.push(...a.trackIds));
+        return null;
+      case 'get_lyrics': {
+        const text = saved[a.trackId] ?? LYRICS[a.trackId];
+        return text
+          ? { text, synced: text.includes('[0'), source: saved[a.trackId] ? 'saved' : 'demo' }
+          : null;
+      }
+      case 'save_lyrics':
+        saved[a.trackId] = a.text;
+        return null;
+      case 'delete_saved_lyrics':
+        delete saved[a.trackId];
+        return null;
+      case 'get_folders':
+        return ['~/Music (demo)'];
+      case 'scan_library':
+        return { scanned: 6, total: 6, added: 0, removed: 0, errors: 0, done: true };
+      default:
+        return null;
+    }
+  });
+}

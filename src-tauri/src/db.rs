@@ -1,0 +1,543 @@
+//! SQLite storage for the library, playlists, play history and settings.
+
+use anyhow::Result;
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+pub fn now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Track {
+    pub id: String,
+    /// Where the track comes from: "local" for now, more sources later.
+    pub source: String,
+    /// File path for local tracks, URL for remote ones.
+    pub uri: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub album_artist: Option<String>,
+    pub duration: f64,
+    pub track_number: Option<u32>,
+    pub disc_number: Option<u32>,
+    pub year: Option<i32>,
+    pub genre: Option<String>,
+    /// File name of cached cover art, served by the local media server.
+    pub art: Option<String>,
+    pub date_added: i64,
+    pub play_count: i64,
+    pub last_played: Option<i64>,
+    pub favorite: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Album {
+    pub name: String,
+    pub artist: String,
+    pub year: Option<i32>,
+    pub track_count: i64,
+    pub art: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Artist {
+    pub name: String,
+    pub album_count: i64,
+    pub track_count: i64,
+    pub art: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Playlist {
+    pub id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub track_count: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Stats {
+    pub tracks: i64,
+    pub albums: i64,
+    pub artists: i64,
+    pub total_duration: f64,
+    pub total_plays: i64,
+}
+
+const TRACK_COLS: &str = "id, source, uri, title, artist, album, album_artist, duration, \
+    track_number, disc_number, year, genre, art, date_added, play_count, last_played, favorite";
+
+fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
+    Ok(Track {
+        id: r.get(0)?,
+        source: r.get(1)?,
+        uri: r.get(2)?,
+        title: r.get(3)?,
+        artist: r.get(4)?,
+        album: r.get(5)?,
+        album_artist: r.get(6)?,
+        duration: r.get(7)?,
+        track_number: r.get(8)?,
+        disc_number: r.get(9)?,
+        year: r.get(10)?,
+        genre: r.get(11)?,
+        art: r.get(12)?,
+        date_added: r.get(13)?,
+        play_count: r.get(14)?,
+        last_played: r.get(15)?,
+        favorite: r.get::<_, i64>(16)? != 0,
+    })
+}
+
+pub struct Db {
+    pub conn: Connection,
+}
+
+impl Db {
+    pub fn open(path: &Path) -> Result<Self> {
+        let conn = Connection::open(path)?;
+        Self::init(conn)
+    }
+
+    #[cfg(test)]
+    pub fn memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        conn.execute_batch(
+            r#"
+            PRAGMA journal_mode = WAL;
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE IF NOT EXISTS tracks (
+                id TEXT PRIMARY KEY,
+                source TEXT NOT NULL DEFAULT 'local',
+                uri TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                artist TEXT NOT NULL,
+                album TEXT NOT NULL,
+                album_artist TEXT,
+                duration REAL NOT NULL DEFAULT 0,
+                track_number INTEGER,
+                disc_number INTEGER,
+                year INTEGER,
+                genre TEXT,
+                art TEXT,
+                mtime INTEGER NOT NULL DEFAULT 0,
+                size INTEGER NOT NULL DEFAULT 0,
+                date_added INTEGER NOT NULL,
+                play_count INTEGER NOT NULL DEFAULT 0,
+                last_played INTEGER,
+                favorite INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS idx_tracks_artist ON tracks(artist);
+            CREATE INDEX IF NOT EXISTS idx_tracks_album ON tracks(album);
+            CREATE TABLE IF NOT EXISTS folders (path TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS playlists (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS playlist_tracks (
+                playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+                position INTEGER NOT NULL,
+                track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                PRIMARY KEY (playlist_id, position)
+            );
+            CREATE TABLE IF NOT EXISTS plays (
+                track_id TEXT NOT NULL REFERENCES tracks(id) ON DELETE CASCADE,
+                played_at INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            "#,
+        )?;
+        Ok(Self { conn })
+    }
+
+    // ---------- folders ----------
+
+    pub fn folders(&self) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT path FROM folders ORDER BY path")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn add_folder(&self, path: &str) -> Result<()> {
+        self.conn
+            .execute("INSERT OR IGNORE INTO folders(path) VALUES (?)", [path])?;
+        Ok(())
+    }
+
+    /// Removes a folder and every track that lived under it.
+    pub fn remove_folder(&self, path: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM folders WHERE path = ?", [path])?;
+        let prefix = format!(
+            "{}{}",
+            path.trim_end_matches(['/', '\\']),
+            std::path::MAIN_SEPARATOR
+        );
+        self.conn.execute(
+            "DELETE FROM tracks WHERE source = 'local' AND substr(uri, 1, length(?1)) = ?1",
+            [prefix],
+        )?;
+        Ok(())
+    }
+
+    // ---------- tracks ----------
+
+    /// Returns (mtime, size) for a known local file, used to skip unchanged files on rescan.
+    pub fn file_stamp(&self, uri: &str) -> Result<Option<(i64, i64)>> {
+        Ok(self
+            .conn
+            .query_row("SELECT mtime, size FROM tracks WHERE uri = ?", [uri], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?)
+    }
+
+    pub fn upsert_track(&self, t: &Track, mtime: i64, size: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO tracks (id, source, uri, title, artist, album, album_artist, duration,
+                track_number, disc_number, year, genre, art, mtime, size, date_added)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+             ON CONFLICT(uri) DO UPDATE SET
+                title=excluded.title, artist=excluded.artist, album=excluded.album,
+                album_artist=excluded.album_artist, duration=excluded.duration,
+                track_number=excluded.track_number, disc_number=excluded.disc_number,
+                year=excluded.year, genre=excluded.genre, art=excluded.art,
+                mtime=excluded.mtime, size=excluded.size",
+            params![
+                t.id,
+                t.source,
+                t.uri,
+                t.title,
+                t.artist,
+                t.album,
+                t.album_artist,
+                t.duration,
+                t.track_number,
+                t.disc_number,
+                t.year,
+                t.genre,
+                t.art,
+                mtime,
+                size,
+                t.date_added
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn local_uris(&self) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT uri FROM tracks WHERE source = 'local'")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn delete_by_uri(&self, uri: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM tracks WHERE uri = ?", [uri])?;
+        Ok(())
+    }
+
+    fn query_tracks<P: rusqlite::Params>(&self, sql_tail: &str, p: P) -> Result<Vec<Track>> {
+        let sql = format!("SELECT {TRACK_COLS} FROM tracks {sql_tail}");
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map(p, track_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn tracks(&self) -> Result<Vec<Track>> {
+        self.query_tracks(
+            "ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, disc_number, track_number, title",
+            [],
+        )
+    }
+
+    pub fn track(&self, id: &str) -> Result<Option<Track>> {
+        Ok(self.query_tracks("WHERE id = ?", [id])?.into_iter().next())
+    }
+
+    pub fn search(&self, q: &str) -> Result<Vec<Track>> {
+        let like = format!("%{}%", q.replace('%', "\\%").replace('_', "\\_"));
+        self.query_tracks(
+            "WHERE title LIKE ?1 ESCAPE '\\' OR artist LIKE ?1 ESCAPE '\\'
+                OR album LIKE ?1 ESCAPE '\\' OR genre LIKE ?1 ESCAPE '\\'
+             ORDER BY play_count DESC, title COLLATE NOCASE LIMIT 500",
+            [like],
+        )
+    }
+
+    pub fn albums(&self) -> Result<Vec<Album>> {
+        let mut st = self.conn.prepare(
+            "SELECT album, COALESCE(album_artist, artist) AS aa, MAX(year), COUNT(*), MAX(art)
+             FROM tracks GROUP BY album COLLATE NOCASE, aa COLLATE NOCASE
+             ORDER BY aa COLLATE NOCASE, MAX(year), album COLLATE NOCASE",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(Album {
+                name: r.get(0)?,
+                artist: r.get(1)?,
+                year: r.get(2)?,
+                track_count: r.get(3)?,
+                art: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn album_tracks(&self, album: &str, artist: &str) -> Result<Vec<Track>> {
+        self.query_tracks(
+            "WHERE album = ?1 COLLATE NOCASE AND COALESCE(album_artist, artist) = ?2 COLLATE NOCASE
+             ORDER BY disc_number, track_number, title",
+            [album, artist],
+        )
+    }
+
+    pub fn artists(&self) -> Result<Vec<Artist>> {
+        let mut st = self.conn.prepare(
+            "SELECT artist, COUNT(DISTINCT album), COUNT(*), MAX(art) FROM tracks
+             GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE NOCASE",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(Artist {
+                name: r.get(0)?,
+                album_count: r.get(1)?,
+                track_count: r.get(2)?,
+                art: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn artist_tracks(&self, artist: &str) -> Result<Vec<Track>> {
+        self.query_tracks(
+            "WHERE artist = ?1 COLLATE NOCASE OR album_artist = ?1 COLLATE NOCASE
+             ORDER BY year, album COLLATE NOCASE, disc_number, track_number",
+            [artist],
+        )
+    }
+
+    pub fn recently_added(&self, limit: i64) -> Result<Vec<Track>> {
+        self.query_tracks(
+            "ORDER BY date_added DESC, album, track_number LIMIT ?",
+            [limit],
+        )
+    }
+
+    pub fn recently_played(&self, limit: i64) -> Result<Vec<Track>> {
+        self.query_tracks(
+            "WHERE last_played IS NOT NULL ORDER BY last_played DESC LIMIT ?",
+            [limit],
+        )
+    }
+
+    pub fn most_played(&self, limit: i64) -> Result<Vec<Track>> {
+        self.query_tracks(
+            "WHERE play_count > 0 ORDER BY play_count DESC, last_played DESC LIMIT ?",
+            [limit],
+        )
+    }
+
+    pub fn favorites(&self) -> Result<Vec<Track>> {
+        self.query_tracks(
+            "WHERE favorite = 1 ORDER BY artist COLLATE NOCASE, title",
+            [],
+        )
+    }
+
+    pub fn set_favorite(&self, id: &str, fav: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tracks SET favorite = ? WHERE id = ?",
+            params![fav as i64, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn record_play(&self, id: &str) -> Result<()> {
+        let ts = now();
+        self.conn.execute(
+            "UPDATE tracks SET play_count = play_count + 1, last_played = ? WHERE id = ?",
+            params![ts, id],
+        )?;
+        self.conn.execute(
+            "INSERT INTO plays(track_id, played_at) SELECT id, ? FROM tracks WHERE id = ?",
+            params![ts, id],
+        )?;
+        Ok(())
+    }
+
+    pub fn stats(&self) -> Result<Stats> {
+        Ok(self.conn.query_row(
+            "SELECT COUNT(*), COUNT(DISTINCT album), COUNT(DISTINCT artist),
+                    COALESCE(SUM(duration), 0), (SELECT COUNT(*) FROM plays)
+             FROM tracks",
+            [],
+            |r| {
+                Ok(Stats {
+                    tracks: r.get(0)?,
+                    albums: r.get(1)?,
+                    artists: r.get(2)?,
+                    total_duration: r.get(3)?,
+                    total_plays: r.get(4)?,
+                })
+            },
+        )?)
+    }
+
+    // ---------- playlists ----------
+
+    pub fn playlists(&self) -> Result<Vec<Playlist>> {
+        let mut st = self.conn.prepare(
+            "SELECT p.id, p.name, p.created_at, p.updated_at,
+                    (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id)
+             FROM playlists p ORDER BY p.name COLLATE NOCASE",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(Playlist {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                created_at: r.get(2)?,
+                updated_at: r.get(3)?,
+                track_count: r.get(4)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn create_playlist(&self, name: &str) -> Result<Playlist> {
+        let id = uuid::Uuid::new_v4().to_string();
+        let ts = now();
+        self.conn.execute(
+            "INSERT INTO playlists(id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
+            params![id, name, ts, ts],
+        )?;
+        Ok(Playlist {
+            id,
+            name: name.to_string(),
+            created_at: ts,
+            updated_at: ts,
+            track_count: 0,
+        })
+    }
+
+    pub fn rename_playlist(&self, id: &str, name: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE playlists SET name = ?, updated_at = ? WHERE id = ?",
+            params![name, now(), id],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_playlist(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM playlists WHERE id = ?", [id])?;
+        Ok(())
+    }
+
+    pub fn playlist_tracks(&self, id: &str) -> Result<Vec<Track>> {
+        let cols = TRACK_COLS
+            .split(", ")
+            .map(|c| format!("t.{}", c.trim()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let sql = format!(
+            "SELECT {cols} FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+             WHERE pt.playlist_id = ? ORDER BY pt.position"
+        );
+        let mut st = self.conn.prepare(&sql)?;
+        let rows = st.query_map([id], track_from_row)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Replaces a playlist's contents with the given track ids, in order.
+    pub fn set_playlist_tracks(&mut self, id: &str, track_ids: &[String]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute("DELETE FROM playlist_tracks WHERE playlist_id = ?", [id])?;
+        for (i, tid) in track_ids.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO playlist_tracks(playlist_id, position, track_id) VALUES (?, ?, ?)",
+                params![id, i as i64, tid],
+            )?;
+        }
+        tx.execute(
+            "UPDATE playlists SET updated_at = ? WHERE id = ?",
+            params![now(), id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn add_to_playlist(&mut self, id: &str, track_ids: &[String]) -> Result<()> {
+        let mut ids: Vec<String> = self
+            .playlist_tracks(id)?
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        ids.extend(track_ids.iter().cloned());
+        self.set_playlist_tracks(id, &ids)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn track(id: &str, uri: &str, album: &str) -> Track {
+        Track {
+            id: id.into(),
+            source: "local".into(),
+            uri: uri.into(),
+            title: format!("Song {id}"),
+            artist: "Artist".into(),
+            album: album.into(),
+            duration: 100.0,
+            date_added: now(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn library_and_playlists() {
+        let mut db = Db::memory().unwrap();
+        db.upsert_track(&track("a", "/m/a.mp3", "X"), 1, 1).unwrap();
+        db.upsert_track(&track("b", "/m/b.mp3", "X"), 1, 1).unwrap();
+        db.upsert_track(&track("c", "/m/c.mp3", "Y"), 1, 1).unwrap();
+        assert_eq!(db.tracks().unwrap().len(), 3);
+        assert_eq!(db.albums().unwrap().len(), 2);
+        assert_eq!(db.album_tracks("X", "Artist").unwrap().len(), 2);
+        assert_eq!(db.search("song c").unwrap().len(), 1);
+
+        let p = db.create_playlist("Mix").unwrap();
+        db.add_to_playlist(&p.id, &["c".into(), "a".into()])
+            .unwrap();
+        let ids: Vec<_> = db
+            .playlist_tracks(&p.id)
+            .unwrap()
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(ids, vec!["c", "a"]);
+
+        db.record_play("a").unwrap();
+        assert_eq!(db.most_played(10).unwrap()[0].id, "a");
+        assert_eq!(db.stats().unwrap().total_plays, 1);
+
+        db.add_folder("/m").unwrap();
+        db.remove_folder("/m").unwrap();
+        assert!(db.tracks().unwrap().is_empty());
+        assert!(db.playlist_tracks(&p.id).unwrap().is_empty());
+    }
+}

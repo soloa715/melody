@@ -1,495 +1,392 @@
-<!-- NowPlaying - Full-screen now playing view with lyrics -->
 <script lang="ts">
-  import { onMount, onDestroy } from 'svelte';
-  import LyricRenderer from './LyricRenderer.svelte';
-  import { playbackState, position, duration, volume, shuffle, repeatMode } from '$stores/player';
-  import { play, pause, stop, nextTrack, prevTrack, seek, setVolume, toggleMute, toggleShuffle, setRepeatMode } from '$stores/player';
-  import { formatTime } from '$utils/format';
-  import { getAlbumArt } from '$utils/tauri';
-  import type { TrackInfo } from '$lib/types';
+  import { api, artUrl } from '../api';
+  import { parseLyrics, type Lyrics } from '../lyrics';
+  import { player } from '../player.svelte';
+  import { nav, settings, toast } from '../state.svelte';
+  import { formatTime } from '../format';
+  import Cover from './Cover.svelte';
+  import Icon from './Icon.svelte';
+  import LyricView from './LyricView.svelte';
+  import Seek from './Seek.svelte';
 
-  // Props
-  export let track: TrackInfo | null = null;
-  export let showLyrics = true;
+  let t = $derived(player.current);
+  let lyrics = $state<Lyrics | null>(null);
+  let status = $state<'idle' | 'loading' | 'none' | 'instrumental' | 'error'>('idle');
+  let editing = $state(false);
+  let draft = $state('');
+  let loadedFor = '';
 
-  // Local state
-  let albumArtUrl = '';
-  let isFullscreen = false;
-
-  // Load album art when track changes
-  $: if (track?.id) {
-    loadAlbumArt(track.id);
-  }
-
-  async function loadAlbumArt(trackId: string) {
+  async function load(id: string, online: boolean) {
+    status = 'loading';
+    lyrics = null;
     try {
-      const art = await getAlbumArt(trackId);
-      albumArtUrl = art || '';
-    } catch {
-      albumArtUrl = '';
+      const found = await api.getLyrics(id, online);
+      if (player.current?.id !== id) return;
+      if (!found) status = 'none';
+      else if (!found.text.trim()) status = 'instrumental';
+      else {
+        lyrics = parseLyrics(found.text, found.source);
+        status = 'idle';
+      }
+    } catch (e) {
+      if (player.current?.id === id) status = 'error';
+      console.warn(e);
     }
   }
 
-  function togglePlayPause() {
-    if ($playbackState === 'playing') {
-      pause();
-    } else {
-      play();
+  $effect(() => {
+    const id = t?.id;
+    if (id && id !== loadedFor) {
+      loadedFor = id;
+      editing = false;
+      load(id, settings.autoFetchLyrics);
     }
+  });
+
+  function startEdit() {
+    draft = lyrics
+      ? lyrics.synced
+        ? lyrics.lines
+            .map((l) => {
+              const m = Math.floor(l.start / 60);
+              const s = (l.start - m * 60).toFixed(2).padStart(5, '0');
+              return `[${String(m).padStart(2, '0')}:${s}]${l.text}`;
+            })
+            .join('\n')
+        : lyrics.lines.map((l) => l.text).join('\n')
+      : '';
+    editing = true;
   }
 
-  function handleSeek(e: Event) {
-    const target = e.target as HTMLInputElement;
-    seek(parseFloat(target.value));
+  async function saveEdit() {
+    if (!t) return;
+    await api.saveLyrics(t.id, draft);
+    lyrics = draft.trim() ? parseLyrics(draft, 'saved') : null;
+    status = lyrics ? 'idle' : 'none';
+    editing = false;
+    toast('Lyrics saved');
   }
 
-  function handleVolumeChange(e: Event) {
-    const target = e.target as HTMLInputElement;
-    setVolume(parseFloat(target.value));
+  async function refetch() {
+    if (!t) return;
+    await api.deleteSavedLyrics(t.id);
+    load(t.id, true);
   }
 
-  function cycleRepeat() {
-    const modes: ('off' | 'one' | 'all')[] = ['off', 'all', 'one'];
-    const current = $repeatMode;
-    const next = modes[(modes.indexOf(current) + 1) % modes.length];
-    setRepeatMode(next);
-  }
+  let bg = $derived(t ? artUrl(t.art) : null);
 </script>
 
+<section class="np" class:blur={settings.blurBackground}>
+  {#if bg && settings.blurBackground}
+    <div class="bg" style:background-image="url({bg})"></div>
+  {/if}
+  <header>
+    <button class="icon" aria-label="Close" onclick={() => (nav.nowPlaying = false)}>
+      <Icon name="down" size={24} />
+    </button>
+    <span class="label">Now playing</span>
+    <div class="tools">
+      {#if t}
+        <button class="icon" title="Edit lyrics" aria-label="Edit lyrics" onclick={startEdit}>
+          <Icon name="edit" size={18} />
+        </button>
+        <button
+          class="icon"
+          title="Search lyrics online again"
+          aria-label="Search lyrics online again"
+          onclick={refetch}
+        >
+          <Icon name="refresh" size={18} />
+        </button>
+      {/if}
+    </div>
+  </header>
+
+  {#if t}
+    <div class="body">
+      <aside class="side">
+        <Cover art={t.art} seed={t.album} size="min(100%, 420px)" radius="12px" />
+        <div class="info">
+          <h1>{t.title}</h1>
+          <button class="link" onclick={() => nav.go({ name: 'artist', artist: t.artist })}>
+            {t.artist}
+          </button>
+          <span class="sep">·</span>
+          <button
+            class="link"
+            onclick={() =>
+              nav.go({ name: 'album', album: t.album, artist: t.album_artist ?? t.artist })}
+          >
+            {t.album}
+          </button>
+        </div>
+        <div class="mini">
+          <Seek
+            label="Seek"
+            value={player.position}
+            max={player.duration || t.duration}
+            onchange={(v) => player.seek(v)}
+          />
+          <div class="times">
+            <span>{formatTime(player.position)}</span>
+            <span>{formatTime(player.duration || t.duration)}</span>
+          </div>
+          <div class="ctl">
+            <button
+              class="icon"
+              class:on={player.shuffle}
+              aria-label="Shuffle"
+              onclick={() => player.toggleShuffle()}
+            >
+              <Icon name="shuffle" size={20} />
+            </button>
+            <button class="icon" aria-label="Previous" onclick={() => player.prev()}>
+              <Icon name="prev" size={26} />
+            </button>
+            <button
+              class="big"
+              aria-label={player.playing ? 'Pause' : 'Play'}
+              onclick={() => player.toggle()}
+            >
+              <Icon name={player.playing ? 'pause' : 'play'} size={28} />
+            </button>
+            <button class="icon" aria-label="Next" onclick={() => player.next()}>
+              <Icon name="next" size={26} />
+            </button>
+            <button
+              class="icon"
+              class:on={player.repeat !== 'off'}
+              aria-label="Repeat"
+              onclick={() => player.cycleRepeat()}
+            >
+              <Icon name={player.repeat === 'one' ? 'repeat-one' : 'repeat'} size={20} />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <div class="lyr">
+        {#if editing}
+          <div class="editor">
+            <p class="hint">
+              One line per lyric. Add timestamps like <code>[01:23.45]</code> to sync lines, or
+              paste an .lrc file. Melody's word styles work too, e.g.
+              <code>&lt;00:05.00,00:05.40&gt;[c:#ff00aa][a:glow]Shine</code>.
+            </p>
+            <textarea bind:value={draft} spellcheck="false"></textarea>
+            <div class="row">
+              <button class="btn" onclick={() => (editing = false)}>Cancel</button>
+              <button class="btn primary" onclick={saveEdit}>Save</button>
+            </div>
+          </div>
+        {:else if lyrics}
+          <LyricView {lyrics} />
+          {#if lyrics.source}<span class="src">Lyrics: {lyrics.source}</span>{/if}
+        {:else}
+          <div class="empty">
+            {#if status === 'loading'}
+              <p>Looking for lyrics…</p>
+            {:else if status === 'instrumental'}
+              <p>♪ Instrumental ♪</p>
+            {:else}
+              <p>
+                {status === 'error' ? "Couldn't reach the lyrics service." : 'No lyrics found.'}
+              </p>
+              <div class="row">
+                {#if status === 'error' || !settings.autoFetchLyrics}
+                  <button class="btn" onclick={() => t && load(t.id, true)}>Search online</button>
+                {/if}
+                <button class="btn" onclick={startEdit}>Add lyrics</button>
+              </div>
+            {/if}
+          </div>
+        {/if}
+      </div>
+    </div>
+  {:else}
+    <div class="empty"><p>Nothing playing. Pick a song from your library.</p></div>
+  {/if}
+</section>
+
 <style>
-  .now-playing {
-    position: relative;
-    width: 100%;
-    height: 100%;
-    min-height: 100vh;
-    background: var(--bg, #0d0d1a);
+  .np {
+    position: absolute;
+    inset: 0;
+    z-index: 20;
+    background: var(--bg);
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    animation: rise 0.25s cubic-bezier(0.2, 0.8, 0.2, 1);
+    --lyric-dim: color-mix(in srgb, var(--fg) 35%, transparent);
   }
-
-  .now-playing.fullscreen {
-    position: fixed;
-    inset: 0;
-    z-index: 1000;
+  @keyframes rise {
+    from {
+      transform: translateY(30px);
+      opacity: 0;
+    }
   }
-
-  /* Background with album art blur */
-  .bg-layer {
+  .bg {
     position: absolute;
     inset: 0;
-    z-index: 0;
+    transform: scale(1.4);
     background-size: cover;
     background-position: center;
-    filter: blur(80px) brightness(0.4);
-    opacity: 0.8;
-    transition: opacity 0.5s ease, background-image 0.5s ease;
+    filter: blur(70px) saturate(1.5) brightness(0.45);
+    z-index: -1;
+    opacity: 0.9;
   }
-
-  .bg-overlay {
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, rgba(13, 13, 26, 0.9) 0%, rgba(13, 13, 26, 0.6) 50%, rgba(13, 13, 26, 0.9) 100%);
-    z-index: 1;
+  header {
+    display: flex;
+    align-items: center;
+    padding: 12px 16px;
+    gap: 12px;
   }
-
-  .content {
-    position: relative;
-    z-index: 2;
+  .label {
     flex: 1;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    font-size: 0.75em;
+    color: var(--muted);
+    text-align: center;
+  }
+  .tools {
+    display: flex;
+    gap: 4px;
+  }
+  .body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: minmax(260px, 0.8fr) 1.2fr;
+    gap: 40px;
+    padding: 0 48px 24px;
+    min-height: 0;
+  }
+  .side {
     display: flex;
     flex-direction: column;
-    align-items: center;
     justify-content: center;
-    padding: 40px 20px;
-    overflow: auto;
+    gap: 18px;
+    min-width: 0;
   }
-
-  .album-art-container {
-    position: relative;
-    width: 320px;
-    height: 320px;
-    margin-bottom: 32px;
-    border-radius: 20px;
-    overflow: hidden;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  .info h1 {
+    margin: 0 0 4px;
+    font-size: 1.7em;
+    line-height: 1.2;
   }
-
-  .album-art {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
+  .link {
+    color: var(--muted);
   }
-
-  .album-art-placeholder {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 80px;
-    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-    color: var(--muted, #6b6b8a);
+  .link:hover {
+    color: var(--fg);
+    text-decoration: underline;
   }
-
-  .track-info {
-    text-align: center;
-    margin-bottom: 32px;
-    max-width: 600px;
+  .sep {
+    color: var(--muted);
+    margin: 0 4px;
   }
-
-  .track-title {
-    font-size: clamp(28px, 5vw, 42px);
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    margin-bottom: 8px;
-    background: linear-gradient(135deg, var(--fg, #f0f0f5) 0%, var(--accent, #00d9ff) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-  }
-
-  .track-artist {
-    font-size: clamp(16px, 2.5vw, 20px);
-    color: var(--muted, #6b6b8a);
-    font-weight: 400;
-  }
-
-  .track-album {
-    font-size: 14px;
-    color: var(--muted, #6b6b8a);
-    margin-top: 4px;
-  }
-
-  /* Progress Bar */
-  .progress-section {
-    width: 100%;
-    max-width: 600px;
-    margin-bottom: 24px;
-  }
-
-  .progress-bar {
-    height: 6px;
-    background: var(--border, #2a2a4a);
-    border-radius: 3px;
-    cursor: pointer;
-    position: relative;
-    overflow: hidden;
-  }
-
-  .progress-fill {
-    height: 100%;
-    background: linear-gradient(90deg, var(--accent, #00d9ff), var(--accent2, #ff00aa));
-    border-radius: 3px;
-    transition: width 0.1s linear;
-    position: relative;
-  }
-
-  .progress-fill::after {
-    content: '';
-    position: absolute;
-    right: -6px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 14px;
-    height: 14px;
-    background: var(--accent, #00d9ff);
-    border-radius: 50%;
-    box-shadow: 0 2px 8px rgba(0, 217, 255, 0.5);
-    opacity: 0;
-    transition: opacity 0.15s;
-  }
-
-  .progress-bar:hover .progress-fill::after {
-    opacity: 1;
-  }
-
-  .progress-times {
+  .times {
     display: flex;
     justify-content: space-between;
-    margin-top: 8px;
-    font-size: 12px;
-    color: var(--muted, #6b6b8a);
+    font-size: 0.75em;
+    color: var(--muted);
     font-variant-numeric: tabular-nums;
   }
-
-  /* Controls */
-  .controls {
+  .ctl {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 24px;
-    margin-bottom: 32px;
-    flex-wrap: wrap;
+    gap: 22px;
+    margin-top: 6px;
   }
-
-  .control-btn {
-    width: 56px;
-    height: 56px;
-    border: none;
+  .big {
+    width: 60px;
+    height: 60px;
     border-radius: 50%;
-    background: var(--card, #16162e);
-    color: var(--fg, #f0f0f5);
-    font-size: 22px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.2s ease;
-    border: 1px solid var(--border, #2a2a4a);
+    background: var(--fg);
+    color: var(--bg);
+    display: grid;
+    place-items: center;
   }
-
-  .control-btn:hover {
-    background: var(--border, #2a2a4a);
-    color: var(--accent, #00d9ff);
-    transform: scale(1.05);
+  .lyr {
+    position: relative;
+    min-height: 0;
+    --lyric-sung: var(--fg);
   }
-
-  .control-btn:active {
-    transform: scale(0.95);
+  .src {
+    position: absolute;
+    bottom: 0;
+    right: 8px;
+    font-size: 0.7em;
+    color: var(--muted);
   }
-
-  .control-btn.main {
-    width: 72px;
-    height: 72px;
-    font-size: 28px;
-    background: linear-gradient(135deg, var(--accent, #00d9ff), #0099cc);
-    border: none;
-    color: #000;
-    box-shadow: 0 8px 32px rgba(0, 217, 255, 0.4);
-  }
-
-  .control-btn.main:hover {
-    transform: scale(1.08);
-    box-shadow: 0 12px 40px rgba(0, 217, 255, 0.5);
-  }
-
-  .control-btn.active {
-    color: var(--accent, #00d9ff);
-    border-color: var(--accent, #00d9ff);
-  }
-
-  /* Secondary controls */
-  .secondary-controls {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 16px;
-    margin-bottom: 24px;
-    flex-wrap: wrap;
-  }
-
-  .secondary-btn {
-    width: 40px;
-    height: 40px;
-    border: none;
-    border-radius: 50%;
-    background: var(--card, #16162e);
-    color: var(--muted, #6b6b8a);
-    font-size: 16px;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: all 0.15s;
-    border: 1px solid var(--border, #2a2a4a);
-  }
-
-  .secondary-btn:hover {
-    background: var(--border, #2a2a4a);
-    color: var(--fg, #f0f0f5);
-  }
-
-  .secondary-btn.active {
-    color: var(--accent, #00d9ff);
-    border-color: var(--accent, #00d9ff);
-  }
-
-  /* Volume */
-  .volume-control {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 24px;
-    max-width: 300px;
-    width: 100%;
-  }
-
-  .volume-slider {
-    flex: 1;
-    -webkit-appearance: none;
-    appearance: none;
-    height: 4px;
-    background: var(--border, #2a2a4a);
-    border-radius: 2px;
-    outline: none;
-  }
-
-  .volume-slider::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    width: 14px;
-    height: 14px;
-    background: var(--accent, #00d9ff);
-    border-radius: 50%;
-    cursor: pointer;
-  }
-
-  /* Lyrics Section */
-  .lyrics-section {
-    flex: 1;
-    width: 100%;
-    max-width: 800px;
+  .empty {
+    height: 100%;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
-  }
-
-  .lyrics-toggle {
-    display: flex;
     align-items: center;
     justify-content: center;
-    gap: 8px;
-    padding: 8px 16px;
-    background: var(--card, #16162e);
-    border: 1px solid var(--border, #2a2a4a);
-    border-radius: 20px;
-    color: var(--fg, #f0f0f5);
-    font-size: 13px;
-    cursor: pointer;
-    margin: 0 auto 16px;
-    transition: all 0.15s;
+    color: var(--muted);
+    text-align: center;
+    padding: 24px;
   }
-
-  .lyrics-toggle:hover {
-    border-color: var(--accent, #00d9ff);
-  }
-
-  .queue-toggle {
+  .row {
     display: flex;
-    align-items: center;
     gap: 8px;
-    padding: 8px 16px;
-    background: var(--card, #16162e);
-    border: 1px solid var(--border, #2a2a4a);
-    border-radius: 20px;
-    color: var(--fg, #f0f0f5);
-    font-size: 13px;
-    cursor: pointer;
-    margin: 0 auto 16px;
-    transition: all 0.15s;
+    justify-content: center;
   }
-
-  /* Mobile adjustments */
-  @media (max-width: 600px) {
-    .album-art-container {
-      width: 240px;
-      height: 240px;
+  .editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: 100%;
+    padding: 8px 0;
+  }
+  .hint {
+    color: var(--muted);
+    font-size: 0.85em;
+    margin: 0;
+  }
+  textarea {
+    flex: 1;
+    resize: none;
+    background: color-mix(in srgb, var(--card) 70%, transparent);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    font:
+      14px/1.6 ui-monospace,
+      monospace;
+  }
+  .editor .row {
+    justify-content: flex-end;
+  }
+  @media (max-width: 900px) {
+    .body {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto 1fr;
+      padding: 0 20px 16px;
+      gap: 12px;
     }
-
-    .control-btn {
-      width: 48px;
-      height: 48px;
-      font-size: 20px;
+    .side {
+      flex-direction: row;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px;
     }
-
-    .control-btn.main {
-      width: 64px;
-      height: 64px;
-      font-size: 24px;
+    .side > :global(.cover) {
+      width: 72px !important;
     }
-
-    .secondary-btn {
-      width: 36px;
-      height: 36px;
-      font-size: 14px;
+    .info {
+      flex: 1;
+      min-width: 0;
     }
-
-    .content {
-      padding: 20px 16px;
+    .info h1 {
+      font-size: 1.2em;
+    }
+    .mini {
+      width: 100%;
     }
   }
 </style>
-
-<div class="now-playing" class:fullscreen={isFullscreen}>
-  <!-- Background -->
-  {#if albumArtUrl}
-    <div class="bg-layer" style="background-image: url({albumArtUrl});"></div>
-  {/if}
-  <div class="bg-overlay"></div>
-
-  <!-- Content -->
-  <div class="content">
-    <!-- Album Art -->
-    <div class="album-art-container">
-      {#if albumArtUrl}
-        <img class="album-art" src={albumArtUrl} alt="" />
-      {:else}
-        <div class="album-art-placeholder">🎵</div>
-      {/if}
-    </div>
-
-    <!-- Track Info -->
-    <div class="track-info">
-      <h1 class="track-title">{track?.title ?? 'Unknown Track'}</h1>
-      <p class="track-artist">{track?.artist ?? 'Unknown Artist'}</p>
-      {#if track?.album}
-        <p class="track-album">{track.album}</p>
-      {/if}
-    </div>
-
-    <!-- Progress -->
-    <div class="progress-section">
-      <div class="progress-bar" role="button" tabindex="0" on:click={handleSeek} on:keydown={(e) => { if (e.key === 'Enter' || e.key === ' ') seek(($position / ($duration || 1)) * 100); }}>
-        <div class="progress-fill" style="width: {($position / ($duration || 1)) * 100}%"></div>
-      </div>
-      <div class="progress-times">
-        <span>{formatTime($position)}</span>
-        <span>{formatTime($duration - $position)}</span>
-      </div>
-    </div>
-
-    <!-- Main Controls -->
-    <div class="controls">
-      <button class="control-btn secondary-btn" on:click={toggleShuffle} class:active={$shuffle} title="Shuffle">🔀</button>
-      <button class="control-btn" on:click={prevTrack} title="Previous">⏮</button>
-      <button class="control-btn main" on:click={togglePlayPause} aria-label={$playbackState === 'playing' ? 'Pause' : 'Play'}>
-        {$playbackState === 'playing' ? '⏸' : '▶'}
-      </button>
-      <button class="control-btn" on:click={nextTrack} title="Next">⏭</button>
-      <button class="control-btn secondary-btn" class:active={$repeatMode !== 'off'} on:click={cycleRepeat} title="Repeat">🔁</button>
-    </div>
-
-    <!-- Secondary Controls -->
-    <div class="secondary-controls">
-      <button class="secondary-btn" on:click={stop} title="Stop">⏹</button>
-      <button class="secondary-btn" on:click={toggleMute} class:active={$volume === 0} title="Mute">{$volume === 0 ? '🔇' : '🔊'}</button>
-      <button class="secondary-btn" title="Lyrics">📝</button>
-      <button class="secondary-btn" title="Queue">📋</button>
-    </div>
-
-    <!-- Volume -->
-    <div class="volume-control">
-      <input
-        type="range"
-        class="volume-slider"
-        min="0"
-        max="1"
-        step="0.01"
-        value={$volume}
-        on:input={handleVolumeChange}
-      />
-    </div>
-
-    <!-- Lyrics -->
-    {#if showLyrics && track}
-      <div class="lyrics-section">
-        <button class="lyrics-toggle" on:click={() => showLyrics = !showLyrics}>
-          📝 Lyrics {showLyrics ? '▲' : '▼'}
-        </button>
-        {#if showLyrics}
-          <LyricRenderer trackId={track.id} autoLoad={true} />
-        {/if}
-      </div>
-    {/if}
-  </div>
-</div>

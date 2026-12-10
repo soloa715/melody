@@ -1,0 +1,448 @@
+// The audio player. Playback happens in the webview: an <audio> element routed through
+// a Web Audio graph (EQ bands → gain → analyser), which later powers the equalizer,
+// crossfade and visualizer. Audio comes from the local media server (see api.streamUrl).
+
+import { api, artUrl, onEvent, streamUrl, type Track } from './api';
+
+export type RepeatMode = 'off' | 'all' | 'one';
+
+export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+
+const STORAGE_KEY = 'melody.player';
+
+function shuffled<T>(arr: T[]): T[] {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+class Player {
+  queue = $state<Track[]>([]);
+  index = $state(-1);
+  playing = $state(false);
+  buffering = $state(false);
+  position = $state(0);
+  duration = $state(0);
+  volume = $state(0.8);
+  muted = $state(false);
+  shuffle = $state(false);
+  repeat = $state<RepeatMode>('off');
+  error = $state<string | null>(null);
+
+  current = $derived<Track | null>(this.queue[this.index] ?? null);
+  hasNext = $derived(this.index < this.queue.length - 1 || this.repeat === 'all');
+
+  readonly audio: HTMLAudioElement;
+  private ctx: AudioContext | null = null;
+  private eq: BiquadFilterNode[] = [];
+  private gain: GainNode | null = null;
+  analyser: AnalyserNode | null = null;
+
+  /** Queue order before shuffle was switched on, to restore it when switched off. */
+  private unshuffled: Track[] | null = null;
+  private counted = false;
+  private loadedId: string | null = null;
+  private saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor() {
+    this.audio = document.createElement('audio');
+    this.audio.crossOrigin = 'anonymous';
+    this.audio.preload = 'auto';
+    const a = this.audio;
+    a.addEventListener('play', () => (this.playing = true));
+    a.addEventListener('pause', () => {
+      this.playing = false;
+      this.save();
+    });
+    a.addEventListener('waiting', () => (this.buffering = true));
+    a.addEventListener('playing', () => {
+      this.buffering = false;
+      this.error = null;
+    });
+    a.addEventListener('canplay', () => (this.buffering = false));
+    a.addEventListener('durationchange', () => {
+      this.duration = isFinite(a.duration) ? a.duration : (this.current?.duration ?? 0);
+    });
+    a.addEventListener('timeupdate', () => this.onTime());
+    a.addEventListener('ended', () => this.onEnded());
+    a.addEventListener('error', () => {
+      this.buffering = false;
+      this.playing = false;
+      this.error = `Can't play "${this.current?.title ?? 'track'}"`;
+    });
+    this.setupMediaSession();
+    onEvent<string>('media-key', (k) => {
+      if (k === 'toggle') this.toggle();
+      else if (k === 'next') this.next();
+      else if (k === 'previous') this.prev();
+      else if (k === 'stop') this.pause();
+    });
+  }
+
+  /** Restores the last session. Call once the media server address is known. */
+  init() {
+    this.restore();
+  }
+
+  /** Current time read straight from the element, for smooth animation (timeupdate is ~4 Hz). */
+  now(): number {
+    return this.audio.currentTime;
+  }
+
+  // ---------- Web Audio ----------
+
+  private ensureGraph() {
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      return;
+    }
+    try {
+      const ctx = new AudioContext();
+      const src = ctx.createMediaElementSource(this.audio);
+      this.eq = EQ_FREQUENCIES.map((f, i) => {
+        const b = ctx.createBiquadFilter();
+        b.type = i === 0 ? 'lowshelf' : i === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking';
+        b.frequency.value = f;
+        b.Q.value = 1.1;
+        b.gain.value = 0;
+        return b;
+      });
+      this.gain = ctx.createGain();
+      this.analyser = ctx.createAnalyser();
+      this.analyser.fftSize = 2048;
+      let node: AudioNode = src;
+      for (const b of this.eq) {
+        node.connect(b);
+        node = b;
+      }
+      node.connect(this.gain);
+      this.gain.connect(this.analyser);
+      this.analyser.connect(ctx.destination);
+      this.ctx = ctx;
+    } catch (e) {
+      // Playback still works without the graph, just without EQ/visualizer.
+      console.warn('Web Audio unavailable', e);
+    }
+  }
+
+  setEq(gains: number[]) {
+    gains.forEach((g, i) => {
+      if (this.eq[i]) this.eq[i].gain.value = g;
+    });
+  }
+
+  // ---------- loading ----------
+
+  private load(autoplay: boolean, startAt = 0) {
+    const t = this.current;
+    if (!t) {
+      this.audio.removeAttribute('src');
+      this.audio.load();
+      this.loadedId = null;
+      return;
+    }
+    this.counted = false;
+    this.error = null;
+    this.loadedId = t.id;
+    this.duration = t.duration;
+    this.position = startAt;
+    this.audio.src = streamUrl(t);
+    if (startAt > 0) {
+      const seekOnce = () => {
+        this.audio.currentTime = startAt;
+        this.audio.removeEventListener('loadedmetadata', seekOnce);
+      };
+      this.audio.addEventListener('loadedmetadata', seekOnce);
+    }
+    if (autoplay) this.play();
+    this.updateMediaSession();
+    this.save();
+  }
+
+  // ---------- transport ----------
+
+  async play() {
+    if (!this.current) return;
+    if (this.loadedId !== this.current.id) return this.load(true);
+    this.ensureGraph();
+    try {
+      await this.audio.play();
+    } catch (e) {
+      if ((e as Error).name !== 'AbortError') this.error = String((e as Error).message ?? e);
+    }
+  }
+
+  pause() {
+    this.audio.pause();
+  }
+
+  toggle() {
+    if (this.playing) this.pause();
+    else this.play();
+  }
+
+  seek(t: number) {
+    if (!this.current) return;
+    const d = this.duration || this.current.duration;
+    this.audio.currentTime = Math.max(0, Math.min(t, d ? d - 0.25 : t));
+    this.position = this.audio.currentTime;
+  }
+
+  skip(delta: number) {
+    this.seek(this.audio.currentTime + delta);
+  }
+
+  next(auto = false) {
+    if (!this.queue.length) return;
+    if (this.index < this.queue.length - 1) this.index++;
+    else if (this.repeat === 'all') this.index = 0;
+    else {
+      if (auto) {
+        this.pause();
+        this.seek(0);
+      }
+      return;
+    }
+    this.load(true);
+  }
+
+  prev() {
+    if (this.audio.currentTime > 3 || this.index <= 0) {
+      if (this.index <= 0 && this.repeat === 'all' && this.audio.currentTime <= 3) {
+        this.index = this.queue.length - 1;
+        return this.load(true);
+      }
+      return this.seek(0);
+    }
+    this.index--;
+    this.load(true);
+  }
+
+  jumpTo(i: number) {
+    if (i < 0 || i >= this.queue.length) return;
+    this.index = i;
+    this.load(true);
+  }
+
+  setVolume(v: number) {
+    this.volume = Math.max(0, Math.min(1, v));
+    this.muted = false;
+    this.applyVolume();
+    this.save();
+  }
+
+  toggleMute() {
+    this.muted = !this.muted;
+    this.applyVolume();
+  }
+
+  private applyVolume() {
+    // A perceptual curve feels more natural than linear volume.
+    this.audio.volume = this.muted ? 0 : this.volume ** 2;
+  }
+
+  cycleRepeat() {
+    this.repeat = this.repeat === 'off' ? 'all' : this.repeat === 'all' ? 'one' : 'off';
+    this.save();
+  }
+
+  toggleShuffle() {
+    const cur = this.current;
+    if (!this.shuffle) {
+      this.unshuffled = this.queue.slice();
+      const rest = this.queue.filter((_, i) => i !== this.index);
+      this.queue = cur ? [cur, ...shuffled(rest)] : shuffled(rest);
+      this.index = cur ? 0 : -1;
+    } else if (this.unshuffled) {
+      // Keep tracks added while shuffled, in their order, after the original ones.
+      const ids = new Set(this.queue.map((t) => t.id));
+      const base = this.unshuffled.filter((t) => ids.has(t.id));
+      const baseIds = new Set(base.map((t) => t.id));
+      this.queue = [...base, ...this.queue.filter((t) => !baseIds.has(t.id))];
+      this.index = cur ? this.queue.findIndex((t) => t.id === cur.id) : -1;
+      this.unshuffled = null;
+    }
+    this.shuffle = !this.shuffle;
+    this.save();
+  }
+
+  // ---------- queue ----------
+
+  playTracks(tracks: Track[], start = 0) {
+    if (!tracks.length) return;
+    this.unshuffled = null;
+    if (this.shuffle) {
+      const first = tracks[start];
+      this.unshuffled = tracks.slice();
+      this.queue = [first, ...shuffled(tracks.filter((_, i) => i !== start))];
+      this.index = 0;
+    } else {
+      this.queue = tracks.slice();
+      this.index = start;
+    }
+    this.load(true);
+  }
+
+  playNext(tracks: Track[]) {
+    if (!this.queue.length) return this.playTracks(tracks);
+    this.queue.splice(this.index + 1, 0, ...tracks);
+    this.save();
+  }
+
+  addToQueue(tracks: Track[]) {
+    if (!this.queue.length) return this.playTracks(tracks);
+    this.queue.push(...tracks);
+    this.save();
+  }
+
+  removeAt(i: number) {
+    if (i === this.index) {
+      this.queue.splice(i, 1);
+      if (this.index >= this.queue.length) this.index = this.queue.length - 1;
+      this.load(this.playing);
+      return;
+    }
+    this.queue.splice(i, 1);
+    if (i < this.index) this.index--;
+    this.save();
+  }
+
+  move(from: number, to: number) {
+    if (from === to) return;
+    const [t] = this.queue.splice(from, 1);
+    this.queue.splice(to, 0, t);
+    if (this.index === from) this.index = to;
+    else if (from < this.index && to >= this.index) this.index--;
+    else if (from > this.index && to <= this.index) this.index++;
+    this.save();
+  }
+
+  clearUpcoming() {
+    this.queue.splice(this.index + 1);
+    this.save();
+  }
+
+  /** Keeps queued tracks in sync after a library change (e.g. favourite toggled). */
+  patchTrack(id: string, patch: Partial<Track>) {
+    for (const t of this.queue) if (t.id === id) Object.assign(t, patch);
+  }
+
+  // ---------- events ----------
+
+  private onTime() {
+    this.position = this.audio.currentTime;
+    const t = this.current;
+    if (t && !this.counted) {
+      const d = this.duration || t.duration;
+      // Same rule scrobblers use: half the track or four minutes, whichever comes first.
+      if (d > 0 && this.position >= Math.min(d / 2, 240)) {
+        this.counted = true;
+        api.recordPlay(t.id).catch(() => {});
+      }
+    }
+    if ('mediaSession' in navigator && this.duration > 0 && isFinite(this.duration)) {
+      try {
+        navigator.mediaSession.setPositionState({
+          duration: this.duration,
+          position: Math.min(this.position, this.duration),
+          playbackRate: this.audio.playbackRate,
+        });
+      } catch {
+        /* not supported */
+      }
+    }
+    this.saveSoon();
+  }
+
+  private onEnded() {
+    if (this.repeat === 'one') {
+      this.seek(0);
+      this.counted = false;
+      this.play();
+    } else {
+      this.next(true);
+    }
+  }
+
+  // ---------- OS media controls ----------
+
+  private setupMediaSession() {
+    if (!('mediaSession' in navigator)) return;
+    const ms = navigator.mediaSession;
+    const set = (a: MediaSessionAction, h: MediaSessionActionHandler) => {
+      try {
+        ms.setActionHandler(a, h);
+      } catch {
+        /* unsupported action */
+      }
+    };
+    set('play', () => this.play());
+    set('pause', () => this.pause());
+    set('nexttrack', () => this.next());
+    set('previoustrack', () => this.prev());
+    set('seekto', (d) => d.seekTime !== undefined && this.seek(d.seekTime));
+    set('seekforward', () => this.skip(10));
+    set('seekbackward', () => this.skip(-10));
+  }
+
+  private updateMediaSession() {
+    if (!('mediaSession' in navigator) || !this.current) return;
+    const t = this.current;
+    const art = artUrl(t.art);
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      artwork: art ? [{ src: art, sizes: '512x512' }] : [],
+    });
+  }
+
+  // ---------- persistence ----------
+
+  private saveSoon() {
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null;
+      this.save();
+    }, 5000);
+  }
+
+  private save() {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          queue: $state.snapshot(this.queue),
+          index: this.index,
+          position: this.audio.currentTime,
+          volume: this.volume,
+          shuffle: this.shuffle,
+          repeat: this.repeat,
+        }),
+      );
+    } catch {
+      /* storage full or unavailable */
+    }
+  }
+
+  private restore() {
+    try {
+      const s = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
+      if (!s) return this.applyVolume();
+      this.queue = Array.isArray(s.queue) ? s.queue : [];
+      this.index = Math.min(s.index ?? -1, this.queue.length - 1);
+      this.volume = typeof s.volume === 'number' ? s.volume : 0.8;
+      this.shuffle = !!s.shuffle;
+      this.repeat = ['off', 'all', 'one'].includes(s.repeat) ? s.repeat : 'off';
+      this.applyVolume();
+      if (this.current) this.load(false, s.position ?? 0);
+    } catch {
+      this.applyVolume();
+    }
+  }
+}
+
+export const player = new Player();

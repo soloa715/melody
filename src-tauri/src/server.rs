@@ -1,0 +1,201 @@
+//! A small HTTP server on 127.0.0.1 that feeds audio and artwork to the web player.
+//!
+//! The player runs in the webview (HTML audio + Web Audio for EQ, crossfade and
+//! visualisation). Web Audio only processes media that is served with CORS headers,
+//! so local files and remote streams both go through this server:
+//!
+//! * `/file?path=…&t=…`  – a local audio file, with HTTP Range support for seeking
+//! * `/proxy?url=…&t=…`  – a remote stream (radio, podcasts, media servers), passed through
+//! * `/art/<name>`       – cached cover art
+//!
+//! `t` is a random token created at startup, so other programs and web pages on the
+//! machine can't use the server to read files.
+
+use axum::{
+    body::Body,
+    extract::{Query, Request, State},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::get,
+    Router,
+};
+use futures_util::TryStreamExt;
+use serde::Deserialize;
+use std::path::PathBuf;
+use tower::ServiceExt;
+use tower_http::{cors::CorsLayer, services::ServeDir, services::ServeFile};
+
+#[derive(Clone)]
+struct Ctx {
+    token: String,
+    http: reqwest::Client,
+}
+
+#[derive(Deserialize)]
+struct FileQuery {
+    path: String,
+    t: String,
+}
+
+#[derive(Deserialize)]
+struct ProxyQuery {
+    url: String,
+    t: String,
+}
+
+async fn file(State(ctx): State<Ctx>, Query(q): Query<FileQuery>, req: Request) -> Response {
+    if q.t != ctx.token {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let path = PathBuf::from(&q.path);
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !crate::scanner::AUDIO_EXTENSIONS.contains(&ext.as_str()) {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match ServeFile::new(path).oneshot(req).await {
+        Ok(r) => r.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+const PASS_HEADERS: &[header::HeaderName] = &[
+    header::CONTENT_TYPE,
+    header::CONTENT_LENGTH,
+    header::CONTENT_RANGE,
+    header::ACCEPT_RANGES,
+];
+
+async fn proxy(
+    State(ctx): State<Ctx>,
+    Query(q): Query<ProxyQuery>,
+    headers: HeaderMap,
+) -> Response {
+    if q.t != ctx.token {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let Ok(url) = url::Url::parse(&q.url) else {
+        return StatusCode::BAD_REQUEST.into_response();
+    };
+    if !matches!(url.scheme(), "http" | "https") {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let mut req = ctx.http.get(url);
+    if let Some(range) = headers.get(header::RANGE) {
+        req = req.header(header::RANGE, range);
+    }
+    let upstream = match req.send().await {
+        Ok(r) => r,
+        Err(e) => {
+            log::warn!("proxy request failed: {e}");
+            return StatusCode::BAD_GATEWAY.into_response();
+        }
+    };
+    let status = StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::OK);
+    let mut out = Response::builder().status(status);
+    for h in PASS_HEADERS {
+        if let Some(v) = upstream.headers().get(h.as_str()) {
+            if let Ok(v) = HeaderValue::from_bytes(v.as_bytes()) {
+                out = out.header(h, v);
+            }
+        }
+    }
+    let stream = upstream.bytes_stream().map_err(std::io::Error::other);
+    out.body(Body::from_stream(stream))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// Starts the server on a free port and returns that port.
+pub async fn start(token: String, art_dir: PathBuf, http: reqwest::Client) -> anyhow::Result<u16> {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let port = listener.local_addr()?.port();
+    let app = router(token, art_dir, http);
+    tokio::spawn(async move {
+        if let Err(e) = axum::serve(listener, app).await {
+            log::error!("media server stopped: {e}");
+        }
+    });
+    Ok(port)
+}
+
+fn router(token: String, art_dir: PathBuf, http: reqwest::Client) -> Router {
+    Router::new()
+        .route("/file", get(file))
+        .route("/proxy", get(proxy))
+        .nest_service("/art", ServeDir::new(art_dir))
+        .layer(CorsLayer::permissive().expose_headers([
+            header::CONTENT_RANGE,
+            header::CONTENT_LENGTH,
+            header::ACCEPT_RANGES,
+        ]))
+        .with_state(Ctx { token, http })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn serves_files_with_range_and_rejects_bad_tokens() {
+        let dir = std::env::temp_dir().join(format!("melody-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let song = dir.join("song.mp3");
+        std::fs::write(&song, b"0123456789").unwrap();
+
+        let port = start("tok".into(), dir.clone(), reqwest::Client::new())
+            .await
+            .unwrap();
+        let base = format!("http://127.0.0.1:{port}");
+        let c = reqwest::Client::new();
+        let path = song.to_string_lossy().to_string();
+
+        let r = c
+            .get(format!("{base}/file"))
+            .query(&[("path", path.as_str()), ("t", "tok")])
+            .header("Range", "bytes=2-4")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 206);
+        assert!(r.headers().contains_key("access-control-allow-origin"));
+        assert_eq!(r.bytes().await.unwrap().as_ref(), b"234");
+
+        let r = c
+            .get(format!("{base}/file"))
+            .query(&[("path", path.as_str()), ("t", "nope")])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 403);
+
+        // Only audio files can be read.
+        let secret = dir.join("secret.txt");
+        std::fs::write(&secret, b"x").unwrap();
+        let r = c
+            .get(format!("{base}/file"))
+            .query(&[("path", secret.to_string_lossy().as_ref()), ("t", "tok")])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 403);
+
+        // The proxy passes data and ranges through (proxying the file endpoint itself).
+        let inner = format!(
+            "{base}/file?path={}&t=tok",
+            url::form_urlencoded::byte_serialize(path.as_bytes()).collect::<String>()
+        );
+        let r = c
+            .get(format!("{base}/proxy"))
+            .query(&[("url", inner.as_str()), ("t", "tok")])
+            .header("Range", "bytes=5-")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 206);
+        assert_eq!(r.bytes().await.unwrap().as_ref(), b"56789");
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
