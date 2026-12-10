@@ -22,6 +22,7 @@
     extraMenu,
     actions,
     empty = 'Nothing here yet.',
+    unit = 'song',
   }: {
     kind: string;
     title: string;
@@ -35,6 +36,7 @@
     extraMenu?: (t: Track[], index: number) => MenuItem[];
     actions?: Snippet;
     empty?: string;
+    unit?: string;
   } = $props();
 
   let total = $derived(tracks.reduce((s, t) => s + t.duration, 0));
@@ -47,7 +49,7 @@
       <span class="kind">{kind}</span>
       <h1>{title}</h1>
       <p class="muted">
-        {[subtitle, plural(tracks.length, 'song'), formatTotal(total)].filter(Boolean).join(' · ')}
+        {[subtitle, plural(tracks.length, unit), formatTotal(total)].filter(Boolean).join(' · ')}
       </p>
       <div class="actions">
         <button

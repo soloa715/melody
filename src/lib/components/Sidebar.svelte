@@ -22,6 +22,13 @@
     { route: { name: 'favorites' }, label: 'Favorites', icon: 'heart' },
   ];
 
+  const online: { route: Route; label: string; icon: string }[] = [
+    { route: { name: 'radio' }, label: 'Radio', icon: 'radio' },
+    { route: { name: 'podcasts' }, label: 'Podcasts', icon: 'podcast' },
+    { route: { name: 'audius' }, label: 'Audius', icon: 'wave' },
+    { route: { name: 'archive' }, label: 'Internet Archive', icon: 'archive' },
+  ];
+
   function isActive(r: Route) {
     const cur = nav.route;
     if (r.name === 'albums') return cur.name === 'albums' || cur.name === 'album';
@@ -87,28 +94,62 @@
     {/each}
   </ul>
 
-  <div class="section">
-    <span>Playlists</span>
-    <button class="icon" aria-label="New playlist" title="New playlist" onclick={newPlaylist}>
-      <Icon name="plus" size={16} />
-    </button>
-  </div>
-  <ul class="playlists">
-    {#each library.playlists as p (p.id)}
+  <div class="scroll">
+    <div class="section"><span>Online</span></div>
+    <ul class="online">
+      {#each online as it}
+        <li>
+          <button class:active={isActive(it.route)} onclick={() => nav.go(it.route)}>
+            <Icon name={it.icon} size={18} />
+            <span>{it.label}</span>
+          </button>
+        </li>
+      {/each}
+      {#each library.servers as s (s.id)}
+        <li>
+          <button
+            class:active={nav.route.name === 'server' && nav.route.id === s.id}
+            onclick={() => nav.go({ name: 'server', id: s.id })}
+          >
+            <Icon name="server" size={18} />
+            <span>{s.name}</span>
+          </button>
+        </li>
+      {/each}
       <li>
         <button
-          class:active={nav.route.name === 'playlist' && nav.route.id === p.id}
-          onclick={() => nav.go({ name: 'playlist', id: p.id })}
-          oncontextmenu={(e) => playlistMenu(e, p.id, p.name)}
+          class:active={nav.route.name === 'connect'}
+          onclick={() => nav.go({ name: 'connect' })}
         >
-          <Icon name="playlist" size={16} />
-          <span>{p.name}</span>
+          <Icon name="plus" size={18} />
+          <span>Connect a server</span>
         </button>
       </li>
-    {:else}
-      <li class="none">No playlists yet</li>
-    {/each}
-  </ul>
+    </ul>
+
+    <div class="section">
+      <span>Playlists</span>
+      <button class="icon" aria-label="New playlist" title="New playlist" onclick={newPlaylist}>
+        <Icon name="plus" size={16} />
+      </button>
+    </div>
+    <ul class="playlists">
+      {#each library.playlists as p (p.id)}
+        <li>
+          <button
+            class:active={nav.route.name === 'playlist' && nav.route.id === p.id}
+            onclick={() => nav.go({ name: 'playlist', id: p.id })}
+            oncontextmenu={(e) => playlistMenu(e, p.id, p.name)}
+          >
+            <Icon name="playlist" size={16} />
+            <span>{p.name}</span>
+          </button>
+        </li>
+      {:else}
+        <li class="none">No playlists yet</li>
+      {/each}
+    </ul>
+  </div>
 
   <div class="bottom">
     {#if library.scan && !library.scan.done}
@@ -213,7 +254,7 @@
     letter-spacing: 0.1em;
     color: var(--muted);
   }
-  .playlists {
+  .scroll {
     flex: 1;
     overflow-y: auto;
     min-height: 0;
@@ -239,8 +280,7 @@
     }
     .brand,
     .search,
-    .section,
-    .playlists,
+    .scroll,
     .scan {
       display: none;
     }

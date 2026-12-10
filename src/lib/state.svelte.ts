@@ -5,8 +5,10 @@ import {
   onEvent,
   type Album,
   type Artist,
+  type Item,
   type Playlist,
   type ScanProgress,
+  type Server,
   type Track,
 } from './api';
 import { player } from './player.svelte';
@@ -19,19 +21,25 @@ class Library {
   artists = $state<Artist[]>([]);
   playlists = $state<Playlist[]>([]);
   folders = $state<string[]>([]);
+  servers = $state<Server[]>([]);
+  podcasts = $state<Item[]>([]);
   scan = $state<ScanProgress | null>(null);
   loaded = $state(false);
   /** Bumped after every change so views showing derived data can reload. */
   version = $state(0);
 
   async refresh() {
-    const [tracks, albums, artists, playlists, folders] = await Promise.all([
+    const [tracks, albums, artists, playlists, folders, servers, podcasts] = await Promise.all([
       api.getTracks(),
       api.getAlbums(),
       api.getArtists(),
       api.getPlaylists(),
       api.getFolders(),
+      api.getServers(),
+      api.podcastSubscriptions(),
     ]);
+    this.servers = servers;
+    this.podcasts = podcasts;
     this.tracks = tracks;
     this.albums = albums;
     this.artists = artists;
@@ -76,8 +84,16 @@ class Library {
     await this.refresh();
   }
 
+  async refreshSources() {
+    [this.servers, this.podcasts] = await Promise.all([
+      api.getServers(),
+      api.podcastSubscriptions(),
+    ]);
+  }
+
   async toggleFavorite(t: Track) {
     const fav = !t.favorite;
+    await saveOnline([t]);
     await api.setFavorite(t.id, fav);
     for (const x of this.tracks) if (x.id === t.id) x.favorite = fav;
     t.favorite = fav;
@@ -87,6 +103,12 @@ class Library {
 }
 
 export const library = new Library();
+
+/** Online tracks must be saved before they can be favourited or put in a playlist. */
+export async function saveOnline(tracks: Track[]) {
+  const online = tracks.filter((t) => t.source !== 'local');
+  if (online.length) await api.importTracks($state.snapshot(online) as Track[]);
+}
 
 onEvent<ScanProgress>('scan-progress', (p) => {
   library.scan = p;
@@ -104,7 +126,14 @@ export type Route =
   | { name: 'favorites' }
   | { name: 'playlist'; id: string }
   | { name: 'search'; query: string }
-  | { name: 'settings' };
+  | { name: 'settings' }
+  | { name: 'radio' }
+  | { name: 'podcasts' }
+  | { name: 'audius' }
+  | { name: 'archive' }
+  | { name: 'server'; id: string }
+  | { name: 'item'; source: string; kind: string; id: string; title?: string }
+  | { name: 'connect' };
 
 class Nav {
   route = $state<Route>({ name: 'home' });
@@ -258,6 +287,7 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
             const name = await ask('New playlist', 'Playlist name');
             if (!name) return;
             const p = await api.createPlaylist(name);
+            await saveOnline(tracks);
             await api.addToPlaylist(
               p.id,
               tracks.map((t) => t.id),
@@ -269,6 +299,7 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
         ...library.playlists.map((p) => ({
           label: p.name,
           action: async () => {
+            await saveOnline(tracks);
             await api.addToPlaylist(
               p.id,
               tracks.map((t) => t.id),
@@ -281,11 +312,13 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
     },
   ];
   if (one) {
+    items.push({
+      label: one.favorite ? 'Remove from favorites' : 'Add to favorites',
+      action: () => library.toggleFavorite(one),
+    });
+  }
+  if (one && one.source === 'local') {
     items.push(
-      {
-        label: one.favorite ? 'Remove from favorites' : 'Add to favorites',
-        action: () => library.toggleFavorite(one),
-      },
       { separator: true, label: '' },
       {
         label: 'Go to album',

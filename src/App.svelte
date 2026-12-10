@@ -19,6 +19,13 @@
   import PlaylistView from './lib/views/PlaylistView.svelte';
   import Search from './lib/views/Search.svelte';
   import Settings from './lib/views/Settings.svelte';
+  import Radio from './lib/views/Radio.svelte';
+  import Podcasts from './lib/views/Podcasts.svelte';
+  import Audius from './lib/views/Audius.svelte';
+  import Archive from './lib/views/Archive.svelte';
+  import ServerView from './lib/views/ServerView.svelte';
+  import ItemPage from './lib/views/ItemPage.svelte';
+  import Connect from './lib/views/Connect.svelte';
 
   let main: HTMLElement | undefined = $state();
   let ready = $state(false);
@@ -97,7 +104,7 @@
   <Sidebar />
   <div class="content">
     <main bind:this={main}>
-      {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings'].includes(nav.route.name)}
+      {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'audius', 'archive', 'connect'].includes(nav.route.name)}
         <button class="back icon" aria-label="Back" onclick={() => nav.back()}>
           <Icon name="back" size={22} />
         </button>
@@ -128,6 +135,29 @@
         <Search query={nav.route.query} />
       {:else if nav.route.name === 'settings'}
         <Settings />
+      {:else if nav.route.name === 'radio'}
+        <Radio />
+      {:else if nav.route.name === 'podcasts'}
+        <Podcasts />
+      {:else if nav.route.name === 'audius'}
+        <Audius />
+      {:else if nav.route.name === 'archive'}
+        <Archive />
+      {:else if nav.route.name === 'server'}
+        {#key nav.route.id}
+          <ServerView id={nav.route.id} />
+        {/key}
+      {:else if nav.route.name === 'item'}
+        {#key nav.route.source + nav.route.kind + nav.route.id}
+          <ItemPage
+            source={nav.route.source}
+            kind={nav.route.kind}
+            id={nav.route.id}
+            title={nav.route.title}
+          />
+        {/key}
+      {:else if nav.route.name === 'connect'}
+        <Connect />
       {/if}
     </main>
     {#if nav.nowPlaying}

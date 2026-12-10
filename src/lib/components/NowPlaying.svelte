@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, artUrl } from '../api';
+  import { api, artUrl, isLive, type Track } from '../api';
   import { parseLyrics, type Lyrics } from '../lyrics';
   import { player } from '../player.svelte';
   import { nav, settings, toast } from '../state.svelte';
@@ -17,10 +17,16 @@
   let loadedFor = '';
 
   async function load(id: string, online: boolean) {
-    status = 'loading';
+    const track = player.current;
+    if (!track) return;
     lyrics = null;
+    if (track.source === 'radio' || track.source === 'podcast') {
+      status = 'none';
+      return;
+    }
+    status = 'loading';
     try {
-      const found = await api.getLyrics(id, online);
+      const found = await api.getLyrics($state.snapshot(track) as Track, online);
       if (player.current?.id !== id) return;
       if (!found) status = 'none';
       else if (!found.text.trim()) status = 'instrumental';
@@ -121,16 +127,20 @@
           </button>
         </div>
         <div class="mini">
-          <Seek
-            label="Seek"
-            value={player.position}
-            max={player.duration || t.duration}
-            onchange={(v) => player.seek(v)}
-          />
-          <div class="times">
-            <span>{formatTime(player.position)}</span>
-            <span>{formatTime(player.duration || t.duration)}</span>
-          </div>
+          {#if isLive(t)}
+            <div class="livebar"><span class="dot"></span> LIVE</div>
+          {:else}
+            <Seek
+              label="Seek"
+              value={player.position}
+              max={player.duration || t.duration}
+              onchange={(v) => player.seek(v)}
+            />
+            <div class="times">
+              <span>{formatTime(player.position)}</span>
+              <span>{formatTime(player.duration || t.duration)}</span>
+            </div>
+          {/if}
           <div class="ctl">
             <button
               class="icon"
@@ -188,6 +198,11 @@
               <p>Looking for lyrics…</p>
             {:else if status === 'instrumental'}
               <p>♪ Instrumental ♪</p>
+            {:else if t && isLive(t)}
+              <p class="live"><span class="dot"></span> Live radio</p>
+              <p>{t.title}<br />{t.artist}</p>
+            {:else if t?.source === 'podcast'}
+              <p>{t.album}</p>
             {:else}
               <p>
                 {status === 'error' ? "Couldn't reach the lyrics service." : 'No lyrics found.'}
@@ -307,6 +322,29 @@
     color: var(--bg);
     display: grid;
     place-items: center;
+  }
+  .livebar,
+  .live {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--danger);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    font-size: 0.8em;
+    justify-content: center;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+    animation: blink 1.4s infinite;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.3;
+    }
   }
   .lyr {
     position: relative;

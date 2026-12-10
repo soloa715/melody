@@ -204,16 +204,17 @@ pub async fn add_to_playlist(
 
 // ---------- lyrics ----------
 
-/// Finds lyrics locally, then online when `online` is true.
+/// Finds lyrics locally, then online when `online` is true. Takes the whole track so
+/// online songs (not in the database) work too.
 #[tauri::command]
 pub async fn get_lyrics(
     state: State<'_, AppState>,
-    track_id: String,
+    track: Track,
     online: bool,
 ) -> Res<Option<FoundLyrics>> {
-    let Some(track) = with_db(&state, move |db| db.track(&track_id)).await? else {
+    if matches!(track.source.as_str(), "radio" | "podcast") {
         return Ok(None);
-    };
+    }
     let dir = state.lyrics_dir.clone();
     let t = track.clone();
     let local = tauri::async_runtime::spawn_blocking(move || lyrics::find_local(&t, &dir))

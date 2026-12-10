@@ -24,9 +24,19 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 - ⌨️ **Controls everywhere**: keyboard shortcuts, hardware media keys, and the OS media controls (lock screen, notification area).
 - 🌙 Dark, light or system theme with a custom accent colour, and a phone-friendly layout.
 
+### Online sources
+
+- 📻 **Internet radio**: tens of thousands of stations from [Radio Browser](https://www.radio-browser.info), by genre, country or name. Save favourite stations.
+- 🎙️ **Podcasts**: search the iTunes directory, subscribe, and pick up episodes where you stopped.
+- 🏠 **Your own server**: Navidrome / Subsonic-compatible servers (Airsonic, Gonic, Ampache…) and Jellyfin / Emby. Browse albums, artists and playlists, search, random mixes, server favourites. Plays are reported back to the server. Melody keeps only the login token, never your password.
+- 🌊 **[Audius](https://audius.co)**: trending tracks by genre and search, free from independent artists.
+- 🏛️ **[Internet Archive](https://archive.org/details/audio)**: live concerts, 78 rpm records, old-time radio, netlabels and more.
+
+Online songs work like local ones: queue them, favourite them, add them to playlists.
+
 ### Coming next
 
-Online sources (Jellyfin, Navidrome/Subsonic, Plex, internet radio, podcasts, free music catalogues), equalizer, crossfade, gapless playback, visualizer, scrobbling, smart playlists and signed release builds. See the plan in the project.
+More sources (Plex, network shares, cloud drives, Jamendo), equalizer, crossfade, gapless playback, visualizer, scrobbling, smart playlists and signed release builds. See the plan in the project.
 
 ## 🚀 Quick start
 
@@ -68,6 +78,7 @@ src-tauri/src/           Rust backend
   scanner.rs             folder scanning, tags and cover art (lofty)
   server.rs              local media server: streams files and remote audio to the player
   lyrics.rs              finds lyrics (saved, .lrc, embedded, LRCLIB)
+  sources/               online sources: radio, podcasts, subsonic, jellyfin, audius, archive
   commands.rs            commands the frontend calls
 ```
 

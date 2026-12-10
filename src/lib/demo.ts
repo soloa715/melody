@@ -97,6 +97,7 @@ export function installDemo() {
       play_count: 6 - id,
       last_played: Date.now() / 1000 - id * 500,
       favorite: id === 1,
+      extra: null,
     })),
   );
   const playlists: { id: string; name: string; ids: string[] }[] = [
@@ -111,6 +112,75 @@ export function installDemo() {
       track_count: 3,
       art: tracks.find((t) => t.album === a.album)!.art,
     }));
+
+  // Online sources (fake): radio stations, podcasts, a server and archive recordings.
+  const online = (
+    source: string,
+    n: number,
+    title: string,
+    artist: string,
+    extra: Partial<Track> = {},
+  ): Track => ({
+    ...tracks[n % tracks.length],
+    id: `${source}${n}`,
+    source,
+    title,
+    artist,
+    favorite: false,
+    ...extra,
+  });
+  const stations = [
+    ['Neon Jazz FM', 'Germany · jazz, smooth jazz'],
+    ['Lofi Lounge', 'Netherlands · lofi, chillout'],
+    ['City Talk 24', 'United Kingdom · news, talk'],
+    ['Synth City Radio', 'United States · electronic, synthwave'],
+  ].map(([t, a], i) =>
+    online('radio', i, t, a, { duration: 0, album: 'MP3 128 kbps', art: art(40 + i * 70, '📻') }),
+  );
+  const pods = [
+    {
+      id: 'https://feeds.example/history',
+      kind: 'podcast',
+      title: 'Tiny History',
+      subtitle: 'Demo Network',
+      art: art(20, 'TH'),
+      source: 'podcast',
+    },
+    {
+      id: 'https://feeds.example/code',
+      kind: 'podcast',
+      title: 'Code & Coffee',
+      subtitle: 'Two Devs',
+      art: art(160, 'CC'),
+      source: 'podcast',
+    },
+    {
+      id: 'https://feeds.example/sound',
+      kind: 'podcast',
+      title: 'Sound Design Weekly',
+      subtitle: 'Studio B',
+      art: art(260, 'SD'),
+      source: 'podcast',
+    },
+  ];
+  const subs: typeof pods = [];
+  const servers = [
+    {
+      id: 'sub-demo',
+      kind: 'subsonic',
+      name: 'Home Navidrome',
+      url: 'https://music.example',
+      username: 'kareem',
+    },
+  ];
+  const serverAlbums = albums.map((a, i) => ({
+    id: `al${i}`,
+    kind: 'album',
+    title: a.album,
+    subtitle: a.artist,
+    art: tracks[i * 3].art,
+    source: 'sub-demo',
+  }));
 
   setMock((cmd, args) => {
     const a = args as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -194,6 +264,95 @@ export function installDemo() {
         return null;
       case 'delete_saved_lyrics':
         delete saved[a.trackId];
+        return null;
+      case 'radio_top':
+      case 'radio_search':
+        return stations;
+      case 'podcast_top':
+      case 'podcast_search':
+        return pods;
+      case 'podcast_subscriptions':
+        return subs;
+      case 'podcast_subscribe':
+        subs.push(a.item);
+        return null;
+      case 'podcast_unsubscribe':
+        subs.splice(
+          subs.findIndex((x) => x.id === a.url),
+          1,
+        );
+        return null;
+      case 'get_servers':
+        return servers;
+      case 'server_albums':
+        return serverAlbums;
+      case 'server_artists':
+        return albums.map((x) => ({
+          id: x.artist,
+          kind: 'artist',
+          title: x.artist,
+          subtitle: '1 album',
+          art: null,
+          source: 'sub-demo',
+        }));
+      case 'server_playlists':
+        return [];
+      case 'audius_trending':
+        return tracks.map((t, i) => online('audius', i, `${t.title} (Audius mix)`, `producer${i}`));
+      case 'archive_search':
+        return [
+          {
+            id: 'gd1977',
+            kind: 'album',
+            title: 'Live at Barton Hall',
+            subtitle: 'The Demo Dead · 1977-05-08',
+            art: art(30, '77'),
+            source: 'archive',
+          },
+          {
+            id: 'jazz1959',
+            kind: 'album',
+            title: 'Club Session',
+            subtitle: 'Quartet · 1959-11-02',
+            art: art(200, '59'),
+            source: 'archive',
+          },
+        ];
+      case 'open_item': {
+        if (a.source === 'podcast') {
+          const p = pods.find((x) => x.id === a.id) ?? pods[0];
+          return {
+            item: p,
+            description: 'A short demo show about small moments in history.',
+            items: [],
+            tracks: [1, 2, 3].map((n) =>
+              online(
+                'podcast',
+                n,
+                `Episode ${10 - n}: The ${['Clock', 'Map', 'Bell'][n - 1]}`,
+                p.title,
+                { album: p.title, art: p.art },
+              ),
+            ),
+          };
+        }
+        const item = serverAlbums.find((x) => x.id === a.id) ?? {
+          id: a.id,
+          kind: a.kind,
+          title: 'Live at Barton Hall',
+          subtitle: 'The Demo Dead',
+          art: art(30, '77'),
+          source: a.source,
+        };
+        return {
+          item,
+          description: null,
+          items: [],
+          tracks: tracks.slice(0, 3).map((t, i) => online(a.source, i, t.title, t.artist)),
+        };
+      }
+      case 'import_tracks':
+      case 'record_track_play':
         return null;
       case 'get_folders':
         return ['~/Music (demo)'];
