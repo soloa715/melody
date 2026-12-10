@@ -34,6 +34,8 @@ pub struct Track {
     pub play_count: i64,
     pub last_played: Option<i64>,
     pub favorite: bool,
+    /// Source-specific data (radio station id, podcast feed URL, …).
+    pub extra: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,7 +74,7 @@ pub struct Stats {
 }
 
 const TRACK_COLS: &str = "id, source, uri, title, artist, album, album_artist, duration, \
-    track_number, disc_number, year, genre, art, date_added, play_count, last_played, favorite";
+    track_number, disc_number, year, genre, art, date_added, play_count, last_played, favorite, extra";
 
 fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
     Ok(Track {
@@ -93,6 +95,7 @@ fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
         play_count: r.get(14)?,
         last_played: r.get(15)?,
         favorite: r.get::<_, i64>(16)? != 0,
+        extra: r.get(17)?,
     })
 }
 
@@ -157,8 +160,31 @@ impl Db {
                 played_at INTEGER NOT NULL
             );
             CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS servers (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL,
+                username TEXT NOT NULL,
+                token TEXT NOT NULL,
+                extra TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS podcasts (
+                feed_url TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                author TEXT NOT NULL,
+                art TEXT,
+                added_at INTEGER NOT NULL
+            );
             "#,
         )?;
+        // Columns added after the first release.
+        let has_extra: bool = conn
+            .prepare("SELECT 1 FROM pragma_table_info('tracks') WHERE name = 'extra'")?
+            .exists([])?;
+        if !has_extra {
+            conn.execute("ALTER TABLE tracks ADD COLUMN extra TEXT", [])?;
+        }
         Ok(Self { conn })
     }
 
@@ -209,14 +235,14 @@ impl Db {
     pub fn upsert_track(&self, t: &Track, mtime: i64, size: i64) -> Result<()> {
         self.conn.execute(
             "INSERT INTO tracks (id, source, uri, title, artist, album, album_artist, duration,
-                track_number, disc_number, year, genre, art, mtime, size, date_added)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)
+                track_number, disc_number, year, genre, art, mtime, size, date_added, extra)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)
              ON CONFLICT(uri) DO UPDATE SET
                 title=excluded.title, artist=excluded.artist, album=excluded.album,
                 album_artist=excluded.album_artist, duration=excluded.duration,
                 track_number=excluded.track_number, disc_number=excluded.disc_number,
                 year=excluded.year, genre=excluded.genre, art=excluded.art,
-                mtime=excluded.mtime, size=excluded.size",
+                mtime=excluded.mtime, size=excluded.size, extra=excluded.extra",
             params![
                 t.id,
                 t.source,
@@ -233,7 +259,8 @@ impl Db {
                 t.art,
                 mtime,
                 size,
-                t.date_added
+                t.date_added,
+                t.extra
             ],
         )?;
         Ok(())
@@ -262,7 +289,8 @@ impl Db {
 
     pub fn tracks(&self) -> Result<Vec<Track>> {
         self.query_tracks(
-            "ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, disc_number, track_number, title",
+            "WHERE source NOT IN ('radio', 'podcast')
+             ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, disc_number, track_number, title",
             [],
         )
     }
@@ -274,8 +302,8 @@ impl Db {
     pub fn search(&self, q: &str) -> Result<Vec<Track>> {
         let like = format!("%{}%", q.replace('%', "\\%").replace('_', "\\_"));
         self.query_tracks(
-            "WHERE title LIKE ?1 ESCAPE '\\' OR artist LIKE ?1 ESCAPE '\\'
-                OR album LIKE ?1 ESCAPE '\\' OR genre LIKE ?1 ESCAPE '\\'
+            "WHERE source NOT IN ('radio', 'podcast') AND (title LIKE ?1 ESCAPE '\\' OR artist LIKE ?1 ESCAPE '\\'
+                OR album LIKE ?1 ESCAPE '\\' OR genre LIKE ?1 ESCAPE '\\')
              ORDER BY play_count DESC, title COLLATE NOCASE LIMIT 500",
             [like],
         )
@@ -284,7 +312,7 @@ impl Db {
     pub fn albums(&self) -> Result<Vec<Album>> {
         let mut st = self.conn.prepare(
             "SELECT album, COALESCE(album_artist, artist) AS aa, MAX(year), COUNT(*), MAX(art)
-             FROM tracks GROUP BY album COLLATE NOCASE, aa COLLATE NOCASE
+             FROM tracks WHERE source NOT IN ('radio', 'podcast') GROUP BY album COLLATE NOCASE, aa COLLATE NOCASE
              ORDER BY aa COLLATE NOCASE, MAX(year), album COLLATE NOCASE",
         )?;
         let rows = st.query_map([], |r| {
@@ -310,7 +338,7 @@ impl Db {
     pub fn artists(&self) -> Result<Vec<Artist>> {
         let mut st = self.conn.prepare(
             "SELECT artist, COUNT(DISTINCT album), COUNT(*), MAX(art) FROM tracks
-             GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE NOCASE",
+             WHERE source NOT IN ('radio', 'podcast') GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE NOCASE",
         )?;
         let rows = st.query_map([], |r| {
             Ok(Artist {
@@ -384,7 +412,7 @@ impl Db {
         Ok(self.conn.query_row(
             "SELECT COUNT(*), COUNT(DISTINCT album), COUNT(DISTINCT artist),
                     COALESCE(SUM(duration), 0), (SELECT COUNT(*) FROM plays)
-             FROM tracks",
+             FROM tracks WHERE source NOT IN ('radio', 'podcast')",
             [],
             |r| {
                 Ok(Stats {
@@ -489,6 +517,109 @@ impl Db {
             .collect();
         ids.extend(track_ids.iter().cloned());
         self.set_playlist_tracks(id, &ids)
+    }
+
+    // ---------- online tracks ----------
+
+    /// Saves online tracks (so they can be favourited or added to playlists).
+    pub fn import_tracks(&self, tracks: &[Track]) -> Result<()> {
+        self.conn.execute_batch("BEGIN")?;
+        for t in tracks.iter().filter(|t| t.source != "local") {
+            if let Err(e) = self.upsert_track(t, 0, 0) {
+                self.conn.execute_batch("ROLLBACK")?;
+                return Err(e);
+            }
+        }
+        self.conn.execute_batch("COMMIT")?;
+        Ok(())
+    }
+
+    /// Ids of all favourites, for marking online results.
+    pub fn favorite_ids(&self) -> Result<Vec<String>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id FROM tracks WHERE favorite = 1")?;
+        let rows = st.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn tracks_by_source(&self, source: &str) -> Result<Vec<Track>> {
+        self.query_tracks("WHERE source = ? ORDER BY title COLLATE NOCASE", [source])
+    }
+
+    // ---------- servers ----------
+
+    pub fn servers(&self) -> Result<Vec<crate::sources::Server>> {
+        let mut st = self.conn.prepare(
+            "SELECT id, kind, name, url, username, token, extra FROM servers ORDER BY name",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(crate::sources::Server {
+                id: r.get(0)?,
+                kind: r.get(1)?,
+                name: r.get(2)?,
+                url: r.get(3)?,
+                username: r.get(4)?,
+                token: r.get(5)?,
+                extra: r.get(6)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn server(&self, id: &str) -> Result<Option<crate::sources::Server>> {
+        Ok(self.servers()?.into_iter().find(|s| s.id == id))
+    }
+
+    pub fn save_server(&self, s: &crate::sources::Server) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO servers (id, kind, name, url, username, token, extra)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            params![s.id, s.kind, s.name, s.url, s.username, s.token, s.extra],
+        )?;
+        Ok(())
+    }
+
+    /// Removes a server and the songs saved from it.
+    pub fn delete_server(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM servers WHERE id = ?", [id])?;
+        self.conn
+            .execute("DELETE FROM tracks WHERE source = ?", [id])?;
+        Ok(())
+    }
+
+    // ---------- podcasts ----------
+
+    pub fn podcasts(&self) -> Result<Vec<crate::sources::Item>> {
+        let mut st = self.conn.prepare(
+            "SELECT feed_url, title, author, art FROM podcasts ORDER BY title COLLATE NOCASE",
+        )?;
+        let rows = st.query_map([], |r| {
+            Ok(crate::sources::Item {
+                id: r.get(0)?,
+                kind: "podcast".into(),
+                title: r.get(1)?,
+                subtitle: r.get(2)?,
+                art: r.get(3)?,
+                source: "podcast".into(),
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn subscribe(&self, p: &crate::sources::Item) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO podcasts (feed_url, title, author, art, added_at) VALUES (?, ?, ?, ?, ?)",
+            params![p.id, p.title, p.subtitle, p.art, now()],
+        )?;
+        Ok(())
+    }
+
+    pub fn unsubscribe(&self, feed_url: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM podcasts WHERE feed_url = ?", [feed_url])?;
+        Ok(())
     }
 }
 #[cfg(test)]

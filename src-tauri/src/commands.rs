@@ -157,11 +157,6 @@ pub async fn set_favorite(state: State<'_, AppState>, id: String, favorite: bool
     with_db(&state, move |db| db.set_favorite(&id, favorite)).await
 }
 
-#[tauri::command]
-pub async fn record_play(state: State<'_, AppState>, id: String) -> Res<()> {
-    with_db(&state, move |db| db.record_play(&id)).await
-}
-
 // ---------- playlists ----------
 
 #[tauri::command]
@@ -251,4 +246,275 @@ pub async fn delete_saved_lyrics(state: State<'_, AppState>, track_id: String) -
         std::fs::remove_file(p).map_err(err)?;
     }
     Ok(())
+}
+
+// ---------- online sources ----------
+
+use crate::sources::{
+    self, archive, audius, jellyfin, podcasts, radio, subsonic, Item, Page, SearchResults, Server,
+};
+use std::collections::HashSet;
+
+/// Marks tracks the user favourited in Melody (online results don't know about it).
+async fn mark(state: &State<'_, AppState>, mut tracks: Vec<Track>) -> Res<Vec<Track>> {
+    let favs: HashSet<String> = with_db(state, |db| db.favorite_ids())
+        .await?
+        .into_iter()
+        .collect();
+    for t in &mut tracks {
+        t.favorite = favs.contains(&t.id);
+    }
+    Ok(tracks)
+}
+
+async fn mark_page(state: &State<'_, AppState>, mut p: Page) -> Res<Page> {
+    p.tracks = mark(state, std::mem::take(&mut p.tracks)).await?;
+    Ok(p)
+}
+
+async fn mark_results(state: &State<'_, AppState>, mut r: SearchResults) -> Res<SearchResults> {
+    r.tracks = mark(state, std::mem::take(&mut r.tracks)).await?;
+    Ok(r)
+}
+
+/// Saves online tracks so they can be favourited or put in playlists.
+#[tauri::command]
+pub async fn import_tracks(state: State<'_, AppState>, tracks: Vec<Track>) -> Res<()> {
+    with_db(&state, move |db| db.import_tracks(&tracks)).await
+}
+
+/// Counts a play. Online tracks are saved first so they show up in history, and the
+/// source is told about the play where it keeps its own counts.
+#[tauri::command]
+pub async fn record_track_play(state: State<'_, AppState>, track: Track) -> Res<()> {
+    let t = track.clone();
+    with_db(&state, move |db| {
+        if t.source != "local" {
+            db.import_tracks(std::slice::from_ref(&t))?;
+        }
+        db.record_play(&t.id)
+    })
+    .await?;
+    if let Some((scheme, rest)) = track.uri.split_once("://") {
+        if let Some((sid, id)) = rest.split_once('/') {
+            if let Ok(s) = sources::server(&state.db, sid) {
+                match scheme {
+                    "subsonic" => subsonic::scrobble(&state.http, &s, id).await,
+                    "jellyfin" => jellyfin::report_played(&state.http, &s, id).await,
+                    _ => {}
+                }
+            }
+        }
+    }
+    if track.source == "radio" {
+        if let Some(uuid) = &track.extra {
+            radio::count_click(&state.http, uuid).await;
+        }
+    }
+    Ok(())
+}
+
+// radio
+
+#[tauri::command]
+pub async fn radio_top(state: State<'_, AppState>) -> Res<Vec<Track>> {
+    let t = radio::top(&state.http, 60).await.map_err(err)?;
+    mark(&state, t).await
+}
+
+#[tauri::command]
+pub async fn radio_search(
+    state: State<'_, AppState>,
+    name: String,
+    tag: String,
+    country: String,
+) -> Res<Vec<Track>> {
+    let t = radio::search(&state.http, &name, &tag, &country, 100)
+        .await
+        .map_err(err)?;
+    mark(&state, t).await
+}
+
+// podcasts
+
+#[tauri::command]
+pub async fn podcast_search(state: State<'_, AppState>, term: String) -> Res<Vec<Item>> {
+    podcasts::search(&state.http, &term).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn podcast_top(state: State<'_, AppState>) -> Res<Vec<Item>> {
+    podcasts::top(&state.http).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn podcast_feed(state: State<'_, AppState>, url: String) -> Res<Page> {
+    let p = podcasts::feed(&state.http, &url).await.map_err(err)?;
+    mark_page(&state, p).await
+}
+
+#[tauri::command]
+pub async fn podcast_subscriptions(state: State<'_, AppState>) -> Res<Vec<Item>> {
+    with_db(&state, |db| db.podcasts()).await
+}
+
+#[tauri::command]
+pub async fn podcast_subscribe(state: State<'_, AppState>, item: Item) -> Res<()> {
+    with_db(&state, move |db| db.subscribe(&item)).await
+}
+
+#[tauri::command]
+pub async fn podcast_unsubscribe(state: State<'_, AppState>, url: String) -> Res<()> {
+    with_db(&state, move |db| db.unsubscribe(&url)).await
+}
+
+// personal servers
+
+#[tauri::command]
+pub async fn get_servers(state: State<'_, AppState>) -> Res<Vec<Server>> {
+    with_db(&state, |db| db.servers()).await
+}
+
+#[tauri::command]
+pub async fn connect_server(
+    state: State<'_, AppState>,
+    kind: String,
+    name: String,
+    url: String,
+    username: String,
+    password: String,
+) -> Res<Server> {
+    let url = url.trim().to_string();
+    let url = if url.starts_with("http://") || url.starts_with("https://") {
+        url
+    } else {
+        format!("https://{url}")
+    };
+    let s = match kind.as_str() {
+        "subsonic" => {
+            subsonic::connect(&state.http, name.trim(), &url, username.trim(), &password).await
+        }
+        "jellyfin" => {
+            jellyfin::connect(&state.http, name.trim(), &url, username.trim(), &password).await
+        }
+        _ => return Err(format!("unknown server type {kind}")),
+    }
+    .map_err(err)?;
+    let saved = s.clone();
+    with_db(&state, move |db| db.save_server(&saved)).await?;
+    Ok(s)
+}
+
+#[tauri::command]
+pub async fn remove_server(state: State<'_, AppState>, id: String) -> Res<()> {
+    with_db(&state, move |db| db.delete_server(&id)).await
+}
+
+#[tauri::command]
+pub async fn server_albums(
+    state: State<'_, AppState>,
+    id: String,
+    list: String,
+    offset: u32,
+) -> Res<Vec<Item>> {
+    let s = sources::server(&state.db, &id).map_err(err)?;
+    match s.kind.as_str() {
+        "jellyfin" => jellyfin::albums(&state.http, &s, &list, offset).await,
+        _ => subsonic::albums(&state.http, &s, &list, offset).await,
+    }
+    .map_err(err)
+}
+
+#[tauri::command]
+pub async fn server_artists(state: State<'_, AppState>, id: String) -> Res<Vec<Item>> {
+    let s = sources::server(&state.db, &id).map_err(err)?;
+    match s.kind.as_str() {
+        "jellyfin" => jellyfin::artists(&state.http, &s).await,
+        _ => subsonic::artists(&state.http, &s).await,
+    }
+    .map_err(err)
+}
+
+#[tauri::command]
+pub async fn server_playlists(state: State<'_, AppState>, id: String) -> Res<Vec<Item>> {
+    let s = sources::server(&state.db, &id).map_err(err)?;
+    match s.kind.as_str() {
+        "jellyfin" => jellyfin::playlists(&state.http, &s).await,
+        _ => subsonic::playlists(&state.http, &s).await,
+    }
+    .map_err(err)
+}
+
+#[tauri::command]
+pub async fn server_search(
+    state: State<'_, AppState>,
+    id: String,
+    query: String,
+) -> Res<SearchResults> {
+    let s = sources::server(&state.db, &id).map_err(err)?;
+    let r = match s.kind.as_str() {
+        "jellyfin" => jellyfin::search(&state.http, &s, &query).await,
+        _ => subsonic::search(&state.http, &s, &query).await,
+    }
+    .map_err(err)?;
+    mark_results(&state, r).await
+}
+
+// opening any item (album, artist, playlist, podcast…) from any source
+
+#[tauri::command]
+pub async fn open_item(
+    state: State<'_, AppState>,
+    source: String,
+    kind: String,
+    id: String,
+) -> Res<Page> {
+    let p = match source.as_str() {
+        "podcast" => podcasts::feed(&state.http, &id).await,
+        "archive" => archive::open(&state.http, &id).await,
+        "audius" => audius::playlist(&state.http, &id).await,
+        sid => {
+            let s = sources::server(&state.db, sid).map_err(err)?;
+            match s.kind.as_str() {
+                "jellyfin" => jellyfin::open(&state.http, &s, &kind, &id).await,
+                _ => subsonic::open(&state.http, &s, &kind, &id).await,
+            }
+        }
+    }
+    .map_err(err)?;
+    mark_page(&state, p).await
+}
+
+// Audius
+
+#[tauri::command]
+pub async fn audius_trending(
+    state: State<'_, AppState>,
+    genre: String,
+    time: String,
+) -> Res<Vec<Track>> {
+    let t = audius::trending(&state.http, &genre, &time)
+        .await
+        .map_err(err)?;
+    mark(&state, t).await
+}
+
+#[tauri::command]
+pub async fn audius_search(state: State<'_, AppState>, query: String) -> Res<SearchResults> {
+    let r = audius::search(&state.http, &query).await.map_err(err)?;
+    mark_results(&state, r).await
+}
+
+// Internet Archive
+
+#[tauri::command]
+pub async fn archive_search(
+    state: State<'_, AppState>,
+    query: String,
+    collection: String,
+    page: u32,
+) -> Res<Vec<Item>> {
+    archive::search(&state.http, &query, &collection, page)
+        .await
+        .map_err(err)
 }
