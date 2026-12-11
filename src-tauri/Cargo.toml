@@ -37,6 +37,8 @@ blake3 = "1"
 uuid = { version = "1", features = ["v4"] }
 rand = "0.8"
 md-5 = "0.10"
+sha2 = "0.10"
+base64 = "0.22"
 roxmltree = "0.20"
 futures = "0.3"
 url = "2"

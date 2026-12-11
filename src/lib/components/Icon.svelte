@@ -1,6 +1,11 @@
 <script lang="ts" module>
   // Simple 24×24 stroke/fill icons.
   const PATHS: Record<string, string> = {
+    youtube:
+      '<rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="M10 9v6l5-3z" fill="currentColor" stroke="none"/>',
+    spotify:
+      '<circle cx="12" cy="12" r="9.5"/><path d="M7 9.5c3.5-1 7-.7 10 1M7.5 12.5c3-.8 5.8-.5 8.3.9M8 15.4c2.4-.6 4.6-.4 6.6.7"/>',
+    cloud: '<path d="M7 18h10a4 4 0 00.5-7.97A6 6 0 006.2 9.5 4.3 4.3 0 007 18z"/>',
     mini: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/>',
     play: '<path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/>',
     pause:

@@ -16,8 +16,10 @@ pub mod plex;
 pub mod podcasts;
 pub mod radio;
 pub mod somafm;
+pub mod spotify;
 pub mod subsonic;
 pub mod webdav;
+pub mod youtube;
 
 use crate::db::{Db, Track};
 use serde::{Deserialize, Serialize};

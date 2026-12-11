@@ -1,0 +1,109 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>Melody player</title>
+    <style>
+      html,
+      body,
+      #p,
+      iframe {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: #000;
+        overflow: hidden;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="p"></div>
+    <script>
+      // Hosts YouTube's and SoundCloud's official embedded players for Melody.
+      // It is served from Melody's local http server so the players get a normal web
+      // origin (YouTube refuses embeds without one: "error 153"), and it reports
+      // play/pause/end to the app window with postMessage.
+      const q = new URLSearchParams(location.search);
+      const kind = q.get('kind');
+      const send = (m) => parent.postMessage({ src: 'melody-embed', ...m }, '*');
+      let control = null;
+
+      function script(src) {
+        return new Promise((ok, fail) => {
+          const s = document.createElement('script');
+          s.src = src;
+          s.onload = ok;
+          s.onerror = fail;
+          document.head.appendChild(s);
+        });
+      }
+
+      if (kind === 'yt') {
+        window.onYouTubeIframeAPIReady = () => {
+          const player = new YT.Player('p', {
+            videoId: q.get('v'),
+            playerVars: { autoplay: 1, playsinline: 1, rel: 0, origin: location.origin },
+            events: {
+              onReady: () => send({ type: 'ready' }),
+              onStateChange: (e) => {
+                const s = e.data;
+                if (s === YT.PlayerState.PLAYING) send({ type: 'play' });
+                else if (s === YT.PlayerState.PAUSED) send({ type: 'pause' });
+                else if (s === YT.PlayerState.ENDED) send({ type: 'ended' });
+              },
+              onError: (e) => send({ type: 'error', code: e.data }),
+            },
+          });
+          setInterval(() => {
+            if (player.getCurrentTime)
+              send({ type: 'time', time: player.getCurrentTime(), duration: player.getDuration() });
+          }, 1000);
+          control = {
+            play: () => player.playVideo(),
+            pause: () => player.pauseVideo(),
+            load: (v) => player.loadVideoById(v),
+            seek: (s) => player.seekTo(s, true),
+            volume: (v) => player.setVolume(Math.round(v * 100)),
+          };
+        };
+        script('https://www.youtube.com/iframe_api').catch(() =>
+          send({ type: 'error', code: 'offline' }),
+        );
+      } else if (kind === 'sc') {
+        const url = q.get('url') || '';
+        const f = document.createElement('iframe');
+        f.allow = 'autoplay';
+        f.src =
+          'https://w.soundcloud.com/player/?visual=true&auto_play=true&show_teaser=false&url=' +
+          encodeURIComponent(url);
+        document.getElementById('p').appendChild(f);
+        script('https://w.soundcloud.com/player/api.js')
+          .then(() => {
+            const w = SC.Widget(f);
+            const E = SC.Widget.Events;
+            w.bind(E.READY, () => send({ type: 'ready' }));
+            w.bind(E.PLAY, () => send({ type: 'play' }));
+            w.bind(E.PAUSE, () => send({ type: 'pause' }));
+            w.bind(E.FINISH, () => send({ type: 'ended' }));
+            w.bind(E.ERROR, () => send({ type: 'error', code: 'soundcloud' }));
+            control = {
+              play: () => w.play(),
+              pause: () => w.pause(),
+              load: (u) => w.load(u, { auto_play: true, visual: true }),
+              seek: (s) => w.seekTo(s * 1000),
+              volume: (v) => w.setVolume(Math.round(v * 100)),
+            };
+          })
+          .catch(() => send({ type: 'error', code: 'offline' }));
+      }
+
+      addEventListener('message', (e) => {
+        const m = e.data;
+        if (!m || m.src !== 'melody-app' || !control || !control[m.cmd]) return;
+        control[m.cmd](m.arg);
+      });
+    </script>
+  </body>
+</html>

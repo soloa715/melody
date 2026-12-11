@@ -985,3 +985,323 @@ pub async fn remote_update(state: State<'_, AppState>, now: serde_json::Value) -
     *state.remote_state.lock().unwrap() = now;
     Ok(())
 }
+
+// ---------- YouTube (official embedded player) ----------
+
+use crate::sources::{spotify, youtube};
+
+const YOUTUBE_KEY: &str = "youtube_api_key";
+
+async fn kv(state: &State<'_, AppState>, key: &'static str) -> Res<String> {
+    Ok(with_db(state, move |db| db.kv_get(key))
+        .await?
+        .unwrap_or_default())
+}
+
+async fn set_kv(state: &State<'_, AppState>, key: &'static str, value: String) -> Res<()> {
+    with_db(state, move |db| db.kv_set(key, &value)).await
+}
+
+#[tauri::command]
+pub async fn get_youtube_key(state: State<'_, AppState>) -> Res<String> {
+    kv(&state, YOUTUBE_KEY).await
+}
+
+#[tauri::command]
+pub async fn set_youtube_key(state: State<'_, AppState>, key: String) -> Res<()> {
+    set_kv(&state, YOUTUBE_KEY, key.trim().to_string()).await
+}
+
+#[tauri::command]
+pub async fn youtube_search(state: State<'_, AppState>, query: String) -> Res<Vec<Track>> {
+    let key = kv(&state, YOUTUBE_KEY).await?;
+    youtube::search(&state.http, &key, &query)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn youtube_popular(state: State<'_, AppState>, region: String) -> Res<Vec<Track>> {
+    let key = kv(&state, YOUTUBE_KEY).await?;
+    youtube::popular(&state.http, &key, &region)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn youtube_link(state: State<'_, AppState>, url: String) -> Res<Track> {
+    let key = kv(&state, YOUTUBE_KEY).await?;
+    youtube::by_link(&state.http, &key, &url).await.map_err(err)
+}
+
+// ---------- Spotify (Web API + Spotify Connect remote) ----------
+
+const SPOTIFY_CLIENT: &str = "spotify_client_id";
+const SPOTIFY_TOKENS: &str = "spotify_tokens";
+const SPOTIFY_USER: &str = "spotify_user";
+
+#[derive(Serialize)]
+pub struct SpotifyStatus {
+    pub client_id: String,
+    pub user: Option<String>,
+    pub redirect: String,
+}
+
+#[tauri::command]
+pub async fn spotify_status(state: State<'_, AppState>) -> Res<SpotifyStatus> {
+    let (client_id, user, tokens) = with_db(&state, |db| {
+        Ok((
+            db.kv_get(SPOTIFY_CLIENT)?.unwrap_or_default(),
+            db.kv_get(SPOTIFY_USER)?,
+            db.kv_get(SPOTIFY_TOKENS)?,
+        ))
+    })
+    .await?;
+    Ok(SpotifyStatus {
+        client_id,
+        user: user.filter(|_| tokens.is_some_and(|t| !t.is_empty())),
+        redirect: spotify::REDIRECT.into(),
+    })
+}
+
+async fn save_tokens(state: &State<'_, AppState>, t: &spotify::Tokens) -> Res<()> {
+    set_kv(
+        state,
+        SPOTIFY_TOKENS,
+        serde_json::to_string(t).map_err(err)?,
+    )
+    .await
+}
+
+async fn spotify_token(state: &State<'_, AppState>) -> Res<String> {
+    let raw = kv(state, SPOTIFY_TOKENS).await?;
+    let t: spotify::Tokens = serde_json::from_str(&raw)
+        .map_err(|_| "Sign in to Spotify in Settings first".to_string())?;
+    if t.expires > crate::db::now() {
+        return Ok(t.access);
+    }
+    let client = kv(state, SPOTIFY_CLIENT).await?;
+    let fresh = spotify::refresh(&state.http, &client, &t)
+        .await
+        .map_err(err)?;
+    save_tokens(state, &fresh).await?;
+    Ok(fresh.access)
+}
+
+async fn spotify_call(
+    state: &State<'_, AppState>,
+    method: reqwest::Method,
+    path: &str,
+    body: Option<serde_json::Value>,
+) -> Res<serde_json::Value> {
+    let token = spotify_token(state).await?;
+    spotify::call(&state.http, &token, method, path, body)
+        .await
+        .map_err(err)
+}
+
+#[tauri::command]
+pub async fn spotify_login(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    client_id: String,
+) -> Res<String> {
+    use tauri_plugin_opener::OpenerExt;
+    let client_id = client_id.trim().to_string();
+    set_kv(&state, SPOTIFY_CLIENT, client_id.clone()).await?;
+    let pending = spotify::start_login(&client_id).await.map_err(err)?;
+    app.opener()
+        .open_url(pending.url.clone(), None::<&str>)
+        .map_err(err)?;
+    let tokens = spotify::finish_login(&state.http, pending)
+        .await
+        .map_err(err)?;
+    save_tokens(&state, &tokens).await?;
+    let me = spotify::call(
+        &state.http,
+        &tokens.access,
+        reqwest::Method::GET,
+        "/me",
+        None,
+    )
+    .await
+    .map_err(err)?;
+    let name = me["display_name"]
+        .as_str()
+        .or(me["id"].as_str())
+        .unwrap_or("Spotify user")
+        .to_string();
+    set_kv(&state, SPOTIFY_USER, name.clone()).await?;
+    Ok(name)
+}
+
+#[tauri::command]
+pub async fn spotify_logout(state: State<'_, AppState>) -> Res<()> {
+    set_kv(&state, SPOTIFY_TOKENS, String::new()).await?;
+    set_kv(&state, SPOTIFY_USER, String::new()).await
+}
+
+#[tauri::command]
+pub async fn spotify_playlists(state: State<'_, AppState>) -> Res<Vec<Item>> {
+    let mut out = vec![];
+    let mut next = Some("/me/playlists?limit=50".to_string());
+    while let Some(url) = next.take() {
+        let page = spotify_call(&state, reqwest::Method::GET, &url, None).await?;
+        if let Some(items) = page["items"].as_array() {
+            out.extend(items.iter().filter_map(spotify::to_playlist));
+        }
+        if out.len() >= 500 {
+            break;
+        }
+        next = page["next"].as_str().map(String::from);
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn spotify_playlist_tracks(state: State<'_, AppState>, id: String) -> Res<Vec<Track>> {
+    let token = spotify_token(&state).await?;
+    let id: String = id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    spotify::all_tracks(
+        &state.http,
+        &token,
+        &format!("{}/playlists/{id}/items?limit=50", spotify::API),
+        1000,
+    )
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+pub async fn spotify_liked(state: State<'_, AppState>) -> Res<Vec<Track>> {
+    let token = spotify_token(&state).await?;
+    spotify::all_tracks(
+        &state.http,
+        &token,
+        &format!("{}/me/tracks?limit=50", spotify::API),
+        1000,
+    )
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+pub async fn spotify_search(state: State<'_, AppState>, query: String) -> Res<Vec<Track>> {
+    let q: String = url::form_urlencoded::byte_serialize(query.as_bytes()).collect();
+    // Development-mode apps get at most 10 results per request.
+    let r = spotify_call(
+        &state,
+        reqwest::Method::GET,
+        &format!("/search?type=track&limit=10&q={q}"),
+        None,
+    )
+    .await?;
+    Ok(r["tracks"]["items"]
+        .as_array()
+        .map(|a| a.iter().filter_map(spotify::to_track).collect())
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn spotify_devices(state: State<'_, AppState>) -> Res<Vec<spotify::Device>> {
+    let r = spotify_call(&state, reqwest::Method::GET, "/me/player/devices", None).await?;
+    Ok(r["devices"]
+        .as_array()
+        .map(|a| a.iter().map(spotify::to_device).collect())
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn spotify_state(state: State<'_, AppState>) -> Res<Option<spotify::PlayState>> {
+    let r = spotify_call(&state, reqwest::Method::GET, "/me/player", None).await?;
+    Ok(spotify::to_state(&r))
+}
+
+fn device_query(device: &Option<String>) -> String {
+    match device {
+        Some(d) if !d.is_empty() => format!(
+            "?device_id={}",
+            url::form_urlencoded::byte_serialize(d.as_bytes()).collect::<String>()
+        ),
+        _ => String::new(),
+    }
+}
+
+/// Plays a list of Spotify track URIs on a Spotify app, starting at `offset`.
+#[tauri::command]
+pub async fn spotify_play(
+    state: State<'_, AppState>,
+    uris: Vec<String>,
+    offset: usize,
+    device: Option<String>,
+) -> Res<()> {
+    // The API accepts a limited list, so send a window around the chosen song.
+    let start = offset.saturating_sub(10);
+    let uris: Vec<String> = uris
+        .into_iter()
+        .skip(start)
+        .take(100)
+        .filter(|u| u.starts_with("spotify:track:"))
+        .collect();
+    let body = serde_json::json!({ "uris": uris, "offset": { "position": offset - start } });
+    spotify_call(
+        &state,
+        reqwest::Method::PUT,
+        &format!("/me/player/play{}", device_query(&device)),
+        Some(body),
+    )
+    .await?;
+    Ok(())
+}
+
+/// Simple remote-control commands: pause, resume, next, previous, seek (seconds),
+/// volume (0..1), shuffle (0/1), transfer (to `device`).
+#[tauri::command]
+pub async fn spotify_cmd(
+    state: State<'_, AppState>,
+    cmd: String,
+    value: Option<f64>,
+    device: Option<String>,
+) -> Res<()> {
+    use reqwest::Method;
+    let v = value.unwrap_or(0.0);
+    let dq = device_query(&device);
+    let (method, path, body) = match cmd.as_str() {
+        "pause" => (Method::PUT, format!("/me/player/pause{dq}"), None),
+        "resume" => (Method::PUT, format!("/me/player/play{dq}"), None),
+        "next" => (Method::POST, format!("/me/player/next{dq}"), None),
+        "previous" => (Method::POST, format!("/me/player/previous{dq}"), None),
+        "seek" => (
+            Method::PUT,
+            format!(
+                "/me/player/seek?position_ms={}",
+                (v.max(0.0) * 1000.0) as u64
+            ),
+            None,
+        ),
+        "volume" => (
+            Method::PUT,
+            format!(
+                "/me/player/volume?volume_percent={}",
+                (v.clamp(0.0, 1.0) * 100.0).round() as u64
+            ),
+            None,
+        ),
+        "shuffle" => (
+            Method::PUT,
+            format!("/me/player/shuffle?state={}", v > 0.5),
+            None,
+        ),
+        "transfer" => {
+            let d = device.clone().ok_or("Pick a device")?;
+            (
+                Method::PUT,
+                "/me/player".into(),
+                Some(serde_json::json!({ "device_ids": [d], "play": true })),
+            )
+        }
+        _ => return Err(format!("Unknown command {cmd}")),
+    };
+    spotify_call(&state, method, &path, body).await?;
+    Ok(())
+}

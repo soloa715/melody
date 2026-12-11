@@ -679,7 +679,7 @@ impl Db {
     pub fn auto_dj(&self, seed: &Track, exclude: &[String], count: usize) -> Result<Vec<Track>> {
         let recent = now() - 3600;
         let all = self.query_tracks(
-            "WHERE source NOT IN ('radio', 'podcast') AND COALESCE(last_played, 0) < ?",
+            "WHERE source NOT IN ('radio', 'podcast', 'youtube', 'spotify') AND COALESCE(last_played, 0) < ?",
             [recent],
         )?;
         let ex: std::collections::HashSet<&str> = exclude.iter().map(String::as_str).collect();

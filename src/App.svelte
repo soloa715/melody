@@ -28,6 +28,11 @@
   import ItemPage from './lib/views/ItemPage.svelte';
   import Connect from './lib/views/Connect.svelte';
   import Jamendo from './lib/views/Jamendo.svelte';
+  import YouTube from './lib/views/YouTube.svelte';
+  import Spotify from './lib/views/Spotify.svelte';
+  import SoundCloud from './lib/views/SoundCloud.svelte';
+  import EmbedPlayer from './lib/components/EmbedPlayer.svelte';
+  import './lib/outside.svelte';
   import Import from './lib/views/Import.svelte';
   import SmartView from './lib/views/SmartView.svelte';
   import Duplicates from './lib/views/Duplicates.svelte';
@@ -142,7 +147,7 @@
     <Sidebar />
     <div class="content">
       <main bind:this={main}>
-        {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'audius', 'archive', 'connect', 'jamendo', 'import'].includes(nav.route.name)}
+        {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'audius', 'archive', 'connect', 'jamendo', 'import', 'youtube', 'spotify', 'soundcloud', 'recap'].includes(nav.route.name)}
           <button class="back icon" aria-label="Back" onclick={() => nav.back()}>
             <Icon name="back" size={22} />
           </button>
@@ -196,6 +201,12 @@
           {/key}
         {:else if nav.route.name === 'jamendo'}
           <Jamendo />
+        {:else if nav.route.name === 'youtube'}
+          <YouTube />
+        {:else if nav.route.name === 'spotify'}
+          <Spotify />
+        {:else if nav.route.name === 'soundcloud'}
+          <SoundCloud />
         {:else if nav.route.name === 'import'}
           <Import />
         {:else if nav.route.name === 'smart'}
@@ -222,6 +233,7 @@
     <div class="player"><PlayerBar /></div>
   </div>
 {/if}
+<EmbedPlayer />
 <Overlays />
 <TagEditor />
 
