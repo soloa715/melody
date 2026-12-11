@@ -133,7 +133,9 @@ export type Route =
   | { name: 'archive' }
   | { name: 'server'; id: string }
   | { name: 'item'; source: string; kind: string; id: string; title?: string }
-  | { name: 'connect' };
+  | { name: 'connect' }
+  | { name: 'jamendo' }
+  | { name: 'import' };
 
 class Nav {
   route = $state<Route>({ name: 'home' });

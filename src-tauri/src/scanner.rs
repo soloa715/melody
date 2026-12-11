@@ -29,7 +29,7 @@ pub fn track_id(uri: &str) -> String {
     blake3::hash(uri.as_bytes()).to_hex()[..16].to_string()
 }
 
-fn is_audio(p: &Path) -> bool {
+pub fn is_audio(p: &Path) -> bool {
     p.extension()
         .and_then(|e| e.to_str())
         .map(|e| AUDIO_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()))

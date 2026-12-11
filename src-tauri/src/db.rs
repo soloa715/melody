@@ -547,6 +547,27 @@ impl Db {
         self.query_tracks("WHERE source = ? ORDER BY title COLLATE NOCASE", [source])
     }
 
+    // ---------- settings ----------
+
+    pub fn kv_get(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn
+            .query_row("SELECT value FROM kv WHERE key = ?", [key], |r| r.get(0))
+            .optional()?)
+    }
+
+    pub fn kv_set(&self, key: &str, value: &str) -> Result<()> {
+        if value.is_empty() {
+            self.conn.execute("DELETE FROM kv WHERE key = ?", [key])?;
+        } else {
+            self.conn.execute(
+                "INSERT OR REPLACE INTO kv (key, value) VALUES (?, ?)",
+                params![key, value],
+            )?;
+        }
+        Ok(())
+    }
+
     // ---------- servers ----------
 
     pub fn servers(&self) -> Result<Vec<crate::sources::Server>> {

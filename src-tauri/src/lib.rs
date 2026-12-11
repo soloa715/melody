@@ -2,6 +2,7 @@
 
 mod commands;
 mod db;
+mod import;
 mod lyrics;
 mod scanner;
 mod server;
@@ -177,6 +178,15 @@ pub fn run() {
             commands::audius_trending,
             commands::audius_search,
             commands::archive_search,
+            commands::get_jamendo_key,
+            commands::set_jamendo_key,
+            commands::jamendo_popular,
+            commands::jamendo_search,
+            commands::somafm_channels,
+            commands::open_link,
+            commands::import_playlist_file,
+            commands::import_playlist_text,
+            commands::export_playlist,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Melody");

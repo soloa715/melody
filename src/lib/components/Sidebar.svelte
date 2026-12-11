@@ -2,6 +2,8 @@
   import { api } from '../api';
   import { ask, library, menu, nav, toast, type Route } from '../state.svelte';
   import Icon from './Icon.svelte';
+  import { pickSavePath } from '../api';
+  import { imports } from '../imports.svelte';
 
   let query = $state('');
   let timer: ReturnType<typeof setTimeout>;
@@ -26,7 +28,9 @@
     { route: { name: 'radio' }, label: 'Radio', icon: 'radio' },
     { route: { name: 'podcasts' }, label: 'Podcasts', icon: 'podcast' },
     { route: { name: 'audius' }, label: 'Audius', icon: 'wave' },
+    { route: { name: 'jamendo' }, label: 'Jamendo', icon: 'cc' },
     { route: { name: 'archive' }, label: 'Internet Archive', icon: 'archive' },
+    { route: { name: 'import' }, label: 'Import & links', icon: 'link' },
   ];
 
   function isActive(r: Route) {
@@ -53,6 +57,19 @@
           if (n) {
             await api.renamePlaylist(id, n);
             await library.refreshPlaylists();
+          }
+        },
+      },
+      {
+        label: 'Export as M3U…',
+        action: async () => {
+          const path = await pickSavePath(`${name}.m3u8`);
+          if (!path) return;
+          try {
+            await api.exportPlaylist(id, path);
+            toast(`Saved ${name}`);
+          } catch (e) {
+            toast(String(e), 'error');
           }
         },
       },
@@ -122,16 +139,27 @@
           onclick={() => nav.go({ name: 'connect' })}
         >
           <Icon name="plus" size={18} />
-          <span>Connect a server</span>
+          <span>Connect your music</span>
         </button>
       </li>
     </ul>
 
     <div class="section">
       <span>Playlists</span>
-      <button class="icon" aria-label="New playlist" title="New playlist" onclick={newPlaylist}>
-        <Icon name="plus" size={16} />
-      </button>
+      <span class="tools">
+        <button
+          class="icon"
+          aria-label="Import a playlist"
+          title="Import a playlist file"
+          disabled={imports.busy}
+          onclick={() => imports.file()}
+        >
+          <Icon name="import" size={16} />
+        </button>
+        <button class="icon" aria-label="New playlist" title="New playlist" onclick={newPlaylist}>
+          <Icon name="plus" size={16} />
+        </button>
+      </span>
     </div>
     <ul class="playlists">
       {#each library.playlists as p (p.id)}

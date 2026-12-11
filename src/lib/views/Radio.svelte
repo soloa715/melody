@@ -5,6 +5,7 @@
   import TrackList from '../components/TrackList.svelte';
   import Status from '../components/Status.svelte';
   import Icon from '../components/Icon.svelte';
+  import { playLink } from '../imports.svelte';
 
   const GENRES = [
     'pop',
@@ -51,7 +52,8 @@
   let timer: ReturnType<typeof setTimeout>;
 
   function load() {
-    if (!name.trim() && !tag && !country) stations.run(() => api.radioTop());
+    if (tag === 'somafm') stations.run(() => api.somafm());
+    else if (!name.trim() && !tag && !country) stations.run(() => api.radioTop());
     else stations.run(() => api.radioSearch(name.trim(), tag, country));
   }
   load();
@@ -72,13 +74,16 @@
   <header class="page-head">
     <div>
       <h1>Radio</h1>
-      <p class="muted">Tens of thousands of stations from the Radio Browser directory</p>
+      <p class="muted">Tens of thousands of stations from Radio Browser, plus SomaFM</p>
     </div>
     <div class="actions">
       <label class="searchbox">
         <Icon name="search" size={16} />
         <input placeholder="Search stations" bind:value={name} oninput={typed} />
       </label>
+      <button class="btn" onclick={() => playLink()}
+        ><Icon name="link" size={16} /> Play a link</button
+      >
       <select bind:value={country} onchange={load} aria-label="Country">
         {#each COUNTRIES as [code, label]}<option value={code}>{label}</option>{/each}
       </select>
@@ -86,6 +91,9 @@
   </header>
   <div class="chips">
     <button class="chip" class:on={!tag} onclick={() => ((tag = ''), load())}>Popular</button>
+    <button class="chip" class:on={tag === 'somafm'} onclick={() => ((tag = 'somafm'), load())}
+      >SomaFM</button
+    >
     {#each GENRES as g}
       <button class="chip cap" class:on={tag === g} onclick={() => ((tag = g), load())}>{g}</button>
     {/each}
@@ -97,11 +105,13 @@
   {/if}
 
   <h2>
-    {tag
-      ? `${tag[0].toUpperCase()}${tag.slice(1)} stations`
-      : name
-        ? 'Results'
-        : 'Popular stations'}
+    {tag === 'somafm'
+      ? 'SomaFM channels'
+      : tag
+        ? `${tag[0].toUpperCase()}${tag.slice(1)} stations`
+        : name
+          ? 'Results'
+          : 'Popular stations'}
   </h2>
   <Status
     loading={stations.loading}

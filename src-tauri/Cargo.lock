@@ -2540,6 +2540,7 @@ dependencies = [
  "lofty",
  "log",
  "md-5",
+ "percent-encoding",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "roxmltree",
