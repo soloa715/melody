@@ -34,6 +34,13 @@
     popular();
   }
 
+  let link = $state('');
+  async function pasteLink(e: SubmitEvent) {
+    e.preventDefault();
+    if (await playOutsideLink(link)) link = '';
+    else toast("That isn't a YouTube link", 'error');
+  }
+
   async function search(e: SubmitEvent) {
     e.preventDefault();
     const q = query.trim();
@@ -67,6 +74,19 @@
   </header>
 
   {#if key === ''}
+    <form class="paste" onsubmit={pasteLink}>
+      <h2>Play a YouTube link</h2>
+      <p class="muted">No key needed: paste any YouTube or YouTube Music video link.</p>
+      <div class="row">
+        <input
+          placeholder="https://www.youtube.com/watch?v=…"
+          bind:value={link}
+          aria-label="YouTube link"
+        />
+        <button class="btn primary" type="submit" disabled={!link.trim()}>Play</button>
+      </div>
+    </form>
+    <h2>Search YouTube</h2>
     <form class="setup" onsubmit={saveKey}>
       <p>YouTube search needs a free API key from Google. It takes about two minutes:</p>
       <ol>
@@ -114,6 +134,10 @@
 </div>
 
 <style>
+  .paste {
+    max-width: 600px;
+    margin-bottom: 28px;
+  }
   .setup {
     max-width: 600px;
     display: flex;
