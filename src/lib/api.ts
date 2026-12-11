@@ -158,6 +158,29 @@ export interface Count {
   art: string | null;
 }
 
+export interface SpotifyStatus {
+  client_id: string;
+  user: string | null;
+  redirect: string;
+}
+
+export interface SpotifyDevice {
+  id: string;
+  name: string;
+  kind: string;
+  active: boolean;
+  volume: number | null;
+}
+
+export interface SpotifyState {
+  playing: boolean;
+  position: number;
+  track: Track | null;
+  device: SpotifyDevice | null;
+  shuffle: boolean;
+  repeat: string;
+}
+
 export interface Recap {
   plays: number;
   seconds: number;
@@ -170,6 +193,10 @@ export interface Recap {
   by_hour: number[];
   first_play: number | null;
 }
+
+/** Songs played by an official outside player instead of Melody's audio engine. */
+export const isExternal = (t?: Track | null) =>
+  !!t && (t.source === 'youtube' || t.source === 'spotify');
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -293,6 +320,26 @@ export const api = {
   findDuplicates: () => call<Track[][]>('find_duplicates'),
   removeFromLibrary: (ids: string[]) => call<void>('remove_from_library', { ids }),
   editTags: (ids: string[], edit: TagEdit) => call<Track[]>('edit_tags', { ids, edit }),
+
+  youtubeKey: () => call<string>('get_youtube_key'),
+  setYoutubeKey: (key: string) => call<void>('set_youtube_key', { key }),
+  youtubeSearch: (query: string) => call<Track[]>('youtube_search', { query }),
+  youtubePopular: (region: string) => call<Track[]>('youtube_popular', { region }),
+  youtubeLink: (url: string) => call<Track>('youtube_link', { url }),
+  spotifyStatus: () => call<SpotifyStatus>('spotify_status'),
+  spotifyLogin: (clientId: string) => call<string>('spotify_login', { clientId }),
+  spotifyLogout: () => call<void>('spotify_logout'),
+  spotifyPlaylists: () => call<Item[]>('spotify_playlists'),
+  spotifyPlaylistTracks: (id: string) => call<Track[]>('spotify_playlist_tracks', { id }),
+  spotifyLiked: () => call<Track[]>('spotify_liked'),
+  spotifySearch: (query: string) => call<Track[]>('spotify_search', { query }),
+  spotifyDevices: () => call<SpotifyDevice[]>('spotify_devices'),
+  spotifyState: () => call<SpotifyState | null>('spotify_state'),
+  spotifyPlay: (uris: string[], offset: number, device?: string) =>
+    call<void>('spotify_play', { uris, offset, device }),
+  spotifyCmd: (cmd: string, value?: number, device?: string) =>
+    call<void>('spotify_cmd', { cmd, value, device }),
+  embedUrl: (q: string) => `${base()}/embed?${q}`,
 
   getRecap: (since: number, until: number, utcOffset: number) =>
     call<Recap>('get_recap', { since, until, utcOffset }),

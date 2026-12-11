@@ -31,6 +31,9 @@
     { route: { name: 'audius' }, label: 'Audius', icon: 'wave' },
     { route: { name: 'jamendo' }, label: 'Jamendo', icon: 'cc' },
     { route: { name: 'archive' }, label: 'Internet Archive', icon: 'archive' },
+    { route: { name: 'youtube' }, label: 'YouTube', icon: 'youtube' },
+    { route: { name: 'spotify' }, label: 'Spotify', icon: 'spotify' },
+    { route: { name: 'soundcloud' }, label: 'SoundCloud', icon: 'cloud' },
     { route: { name: 'import' }, label: 'Import & links', icon: 'link' },
   ];
 

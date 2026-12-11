@@ -59,6 +59,10 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 - 🌊 **[Audius](https://audius.co)**: trending tracks by genre and search, free from independent artists.
 - 🏛️ **[Internet Archive](https://archive.org/details/audio)**: live concerts, 78 rpm records, old-time radio, netlabels and more.
 
+- ▶️ **YouTube**: search and popular music videos, played in YouTube's official embedded player (a visible video window; YouTube may show ads). Search needs a free YouTube Data API key (Settings → Online services). YouTube links also work in "Play a link".
+- 🟢 **Spotify**: browse your playlists and liked songs, search, and play them on any Spotify app (this computer, phone or speaker) with Melody as the remote. **Copy to Melody** turns a Spotify playlist into a Melody playlist matched to music Melody can play. Needs Spotify Premium and your own free client id from the Spotify developer dashboard, with redirect URI `http://127.0.0.1:8766/callback`.
+- ☁️ **SoundCloud**: paste a SoundCloud link and it plays in SoundCloud's official player. SoundCloud's API rules don't allow mixing its tracks with other services, so it doesn't join the Melody queue.
+
 - 🔗 **Links**: paste any stream, audio file or M3U/PLS playlist address and play it.
 - 📥 **Playlist import**: bring playlists from Spotify (Exportify CSV), Apple Music/iTunes (text or XML export), YouTube Music/Deezer/Tidal (TuneMyMusic or Soundiiz CSV), M3U/PLS/XSPF, or a pasted "Artist - Title" list. Melody matches each song to your library and connected servers and lists what it couldn't find. Export any playlist as M3U.
 

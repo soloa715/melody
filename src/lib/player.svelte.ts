@@ -4,7 +4,7 @@
 //   deck → ReplayGain → fade → preamp → 10 EQ bands → analyser (visualizer) → speakers.
 // Audio comes from the local media server (see api.streamUrl).
 
-import { api, artUrl, isLive, onEvent, streamUrl, type Track } from './api';
+import { api, artUrl, isExternal, isLive, onEvent, streamUrl, type Track } from './api';
 import {
   EQ_FREQUENCIES,
   EQ_PRESETS,
@@ -583,8 +583,19 @@ class Player {
 
   // ---------- queue ----------
 
+  /** Plays songs that can't go through Melody's own audio (YouTube, Spotify); set by
+   *  extras.  Returns true when it took the songs. */
+  external: ((tracks: Track[], start: number) => boolean) | null = null;
+
   playTracks(tracks: Track[], start = 0) {
     if (!tracks.length) return;
+    if (isExternal(tracks[start]) && this.external?.(tracks, start)) return;
+    if (tracks.some(isExternal)) {
+      const keep = tracks[start];
+      tracks = tracks.filter((t) => !isExternal(t));
+      start = Math.max(0, tracks.indexOf(keep));
+      if (!tracks.length) return;
+    }
     this.unshuffled = null;
     if (this.shuffle) {
       const first = tracks[start];
@@ -599,12 +610,16 @@ class Player {
   }
 
   playNext(tracks: Track[]) {
+    tracks = tracks.filter((t) => !isExternal(t));
+    if (!tracks.length) return;
     if (!this.queue.length) return this.playTracks(tracks);
     this.queue.splice(this.index + 1, 0, ...tracks);
     this.save();
   }
 
   addToQueue(tracks: Track[]) {
+    tracks = tracks.filter((t) => !isExternal(t));
+    if (!tracks.length) return;
     if (!this.queue.length) return this.playTracks(tracks);
     this.queue.push(...tracks);
     this.save();

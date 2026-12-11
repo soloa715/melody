@@ -3,6 +3,7 @@
 import { plural } from './format';
 import { api, onEvent, pickPlaylistFile, type ImportProgress, type ImportResult } from './api';
 import { player } from './player.svelte';
+import { playOutsideLink } from './outside.svelte';
 import { ask, library, nav, toast } from './state.svelte';
 
 class Imports {
@@ -55,6 +56,7 @@ onEvent<ImportProgress>('import-progress', (p) => {
 export async function playLink(url?: string) {
   const link = url ?? (await ask('Play a link', 'https://… stream, MP3 or .m3u/.pls playlist'));
   if (!link) return;
+  if (await playOutsideLink(link)) return;
   try {
     const tracks = await api.openLink(link.trim());
     player.playTracks(tracks);

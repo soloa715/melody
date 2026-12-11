@@ -153,6 +153,19 @@ pub async fn start(
     Ok(port)
 }
 
+/// The page that hosts YouTube's and SoundCloud's official players (see embed.html).
+/// It holds no secrets, so it needs no token.
+async fn embed() -> Response {
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::REFERRER_POLICY, "strict-origin-when-cross-origin"),
+        ],
+        include_str!("embed.html"),
+    )
+        .into_response()
+}
+
 fn router(
     token: String,
     art_dir: PathBuf,
@@ -164,6 +177,7 @@ fn router(
         .route("/proxy", get(proxy))
         .route("/stream", get(stream))
         .route("/img", get(stream))
+        .route("/embed", get(embed))
         .nest_service("/art", ServeDir::new(art_dir))
         .layer(CorsLayer::permissive().expose_headers([
             header::CONTENT_RANGE,
@@ -215,6 +229,19 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.status(), 403);
+
+        // The embedded-player page is served with a referrer policy YouTube accepts.
+        let r = c
+            .get(format!("{base}/embed?kind=yt&v=x"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 200);
+        assert_eq!(
+            r.headers()["referrer-policy"],
+            "strict-origin-when-cross-origin"
+        );
+        assert!(r.text().await.unwrap().contains("melody-embed"));
 
         // Only audio files can be read.
         let secret = dir.join("secret.txt");

@@ -53,6 +53,12 @@
 
   let jamendo = $state('');
   api.jamendoKey().then((k) => (jamendo = k));
+  let youtube = $state('');
+  api.youtubeKey().then((k) => (youtube = k));
+  async function saveYoutube() {
+    await api.setYoutubeKey(youtube);
+    toast(youtube.trim() ? 'YouTube API key saved' : 'YouTube API key removed');
+  }
   async function saveJamendo() {
     await api.setJamendoKey(jamendo);
     toast(jamendo.trim() ? 'Jamendo client id saved' : 'Jamendo client id removed');
@@ -206,6 +212,21 @@
       >
       <input bind:value={jamendo} onchange={saveJamendo} placeholder="Client ID" />
     </label>
+    <label class="field">
+      <span
+        >YouTube API key (free from <a
+          href="https://console.cloud.google.com/apis/credentials"
+          target="_blank"
+          rel="noreferrer">Google Cloud</a
+        >, with the YouTube Data API enabled)</span
+      >
+      <input bind:value={youtube} onchange={saveYoutube} placeholder="API key" />
+    </label>
+    <p class="muted small">
+      Spotify is set up on the <button class="linkish" onclick={() => nav.go({ name: 'spotify' })}
+        >Spotify page</button
+      >.
+    </p>
   </section>
 
   <section>
@@ -309,6 +330,10 @@
   }
   .field.check {
     justify-content: flex-start;
+  }
+  .linkish {
+    color: var(--accent);
+    text-decoration: underline;
   }
   .url {
     user-select: text;

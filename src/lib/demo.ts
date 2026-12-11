@@ -169,6 +169,29 @@ export function installDemo() {
   ];
   const subs: typeof pods = [];
   let remoteUrl: string | null = null;
+  const ytVideos = [
+    ['jNQXAC9IVRw', 'Me at the zoo', 'jawed', 19],
+    ['aqz-KE-bpKQ', 'Big Buck Bunny', 'Blender', 635],
+    ['eRsGyueVLvQ', 'Sintel', 'Blender', 888],
+    ['R6MlUcmOul8', 'Tears of Steel', 'Blender', 734],
+  ].map(([id, title, artist, duration]) => ({
+    ...tracks[0],
+    id: `yt-${id}`,
+    source: 'youtube',
+    uri: `youtube:${id}`,
+    title: title as string,
+    artist: artist as string,
+    album: 'YouTube',
+    favorite: false,
+    duration: duration as number,
+    art: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+  }));
+  const spTracks = tracks.slice(0, 8).map((t, i) => ({
+    ...t,
+    id: `sp-${i}`,
+    source: 'spotify',
+    uri: `spotify:track:demo${i}`,
+  }));
   const servers = [
     {
       id: 'sub-demo',
@@ -432,6 +455,52 @@ export function installDemo() {
         remoteUrl = null;
         return null;
       case 'remote_update':
+        return null;
+      case 'get_youtube_key':
+        return 'demo-key';
+      case 'set_youtube_key':
+        return null;
+      case 'youtube_popular':
+      case 'youtube_search':
+        return ytVideos;
+      case 'youtube_link':
+        return ytVideos[0];
+      case 'spotify_status':
+        return {
+          client_id: 'demo',
+          user: 'Kareem',
+          redirect: 'http://127.0.0.1:8766/callback',
+        };
+      case 'spotify_playlists':
+        return albums.map((_, i) => ({
+          id: `sp${i}`,
+          kind: 'playlist',
+          title: ['Morning Run', 'Focus', 'Road Trip'][i % 3],
+          subtitle: `Kareem · ${12 + i * 7} songs`,
+          art: tracks[i * 3].art,
+          source: 'spotify',
+        }));
+      case 'spotify_playlist_tracks':
+      case 'spotify_liked':
+      case 'spotify_search':
+        return spTracks;
+      case 'spotify_devices':
+        return [
+          { id: 'pc', name: 'DESKTOP-PC', kind: 'Computer', active: true, volume: 70 },
+          { id: 'ph', name: 'Pixel 8', kind: 'Smartphone', active: false, volume: 50 },
+        ];
+      case 'spotify_state':
+        return {
+          playing: true,
+          position: 14,
+          track: spTracks[1],
+          device: { id: 'pc', name: 'DESKTOP-PC', kind: 'Computer', active: true, volume: 70 },
+          shuffle: false,
+          repeat: 'off',
+        };
+      case 'spotify_play':
+      case 'spotify_cmd':
+      case 'spotify_logout':
         return null;
       case 'find_duplicates':
         return [[tracks[0], { ...tracks[0], id: 'dup', uri: 'demo-copy.flac' }]];

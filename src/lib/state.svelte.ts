@@ -152,7 +152,10 @@ export type Route =
   | { name: 'import' }
   | { name: 'smart'; id: string }
   | { name: 'duplicates' }
-  | { name: 'recap' };
+  | { name: 'recap' }
+  | { name: 'youtube' }
+  | { name: 'spotify' }
+  | { name: 'soundcloud' };
 
 class Nav {
   route = $state<Route>({ name: 'home' });
