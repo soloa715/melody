@@ -50,13 +50,17 @@ pub async fn get_folders(state: State<'_, AppState>) -> Res<Vec<String>> {
 }
 
 #[tauri::command]
-pub async fn add_folder(state: State<'_, AppState>, path: String) -> Res<()> {
-    with_db(&state, move |db| db.add_folder(&path)).await
+pub async fn add_folder(app: AppHandle, state: State<'_, AppState>, path: String) -> Res<()> {
+    with_db(&state, move |db| db.add_folder(&path)).await?;
+    crate::watcher::restart(&app);
+    Ok(())
 }
 
 #[tauri::command]
-pub async fn remove_folder(state: State<'_, AppState>, path: String) -> Res<()> {
-    with_db(&state, move |db| db.remove_folder(&path)).await
+pub async fn remove_folder(app: AppHandle, state: State<'_, AppState>, path: String) -> Res<()> {
+    with_db(&state, move |db| db.remove_folder(&path)).await?;
+    crate::watcher::restart(&app);
+    Ok(())
 }
 
 /// Rescans every folder, emitting `scan-progress` events along the way.
@@ -313,6 +317,8 @@ pub async fn record_track_play(state: State<'_, AppState>, track: Track) -> Res<
             }
         }
     }
+    let lb = listenbrainz_token(&state).await?;
+    sources::listenbrainz::submit(&state.http, &lb, &track, Some(crate::db::now())).await;
     if track.source == "radio" {
         if let Some(uuid) = &track.extra {
             radio::count_click(&state.http, uuid).await;
@@ -788,4 +794,135 @@ pub async fn export_playlist(state: State<'_, AppState>, id: String, path: Strin
         ));
     }
     std::fs::write(path, out).map_err(err)
+}
+
+// ListenBrainz
+
+const LB_TOKEN: &str = "listenbrainz_token";
+const LB_USER: &str = "listenbrainz_user";
+
+async fn listenbrainz_token(state: &State<'_, AppState>) -> Res<String> {
+    Ok(with_db(state, |db| db.kv_get(LB_TOKEN))
+        .await?
+        .unwrap_or_default())
+}
+
+/// The connected ListenBrainz account name, or an empty string.
+#[tauri::command]
+pub async fn listenbrainz_user(state: State<'_, AppState>) -> Res<String> {
+    Ok(with_db(&state, |db| db.kv_get(LB_USER))
+        .await?
+        .unwrap_or_default())
+}
+
+/// Checks and saves a token (an empty token disconnects). Returns the account name.
+#[tauri::command]
+pub async fn set_listenbrainz_token(state: State<'_, AppState>, token: String) -> Res<String> {
+    let token = token.trim().to_string();
+    let user = if token.is_empty() {
+        String::new()
+    } else {
+        sources::listenbrainz::validate(&state.http, &token)
+            .await
+            .map_err(err)?
+    };
+    let u = user.clone();
+    with_db(&state, move |db| {
+        db.kv_set(LB_TOKEN, &token)?;
+        db.kv_set(LB_USER, &u)
+    })
+    .await?;
+    Ok(user)
+}
+
+/// Tells ListenBrainz what's playing now (shown on the user's profile).
+#[tauri::command]
+pub async fn now_playing(state: State<'_, AppState>, track: Track) -> Res<()> {
+    let lb = listenbrainz_token(&state).await?;
+    sources::listenbrainz::submit(&state.http, &lb, &track, None).await;
+    Ok(())
+}
+
+// Smart playlists
+
+use crate::smart::{Rules, SmartPlaylist};
+
+#[tauri::command]
+pub async fn get_smart_playlists(state: State<'_, AppState>) -> Res<Vec<SmartPlaylist>> {
+    with_db(&state, |db| db.smart_playlists()).await
+}
+
+#[tauri::command]
+pub async fn save_smart_playlist(
+    state: State<'_, AppState>,
+    playlist: SmartPlaylist,
+) -> Res<SmartPlaylist> {
+    let mut p = playlist;
+    if p.id.is_empty() {
+        p.id = uuid::Uuid::new_v4().to_string();
+    }
+    if p.name.trim().is_empty() {
+        p.name = "Smart playlist".into();
+    }
+    let saved = p.clone();
+    with_db(&state, move |db| db.save_smart_playlist(&saved)).await?;
+    Ok(p)
+}
+
+#[tauri::command]
+pub async fn delete_smart_playlist(state: State<'_, AppState>, id: String) -> Res<()> {
+    with_db(&state, move |db| db.delete_smart_playlist(&id)).await
+}
+
+/// The songs matching a set of rules (used for saved playlists and live previews).
+#[tauri::command]
+pub async fn smart_tracks(state: State<'_, AppState>, rules: Rules) -> Res<Vec<Track>> {
+    with_db(&state, move |db| db.smart_tracks(&rules)).await
+}
+
+// Library tools
+
+#[tauri::command]
+pub async fn find_duplicates(state: State<'_, AppState>) -> Res<Vec<Vec<Track>>> {
+    with_db(&state, |db| db.duplicates()).await
+}
+
+/// Removes songs from the library without touching the files.
+#[tauri::command]
+pub async fn remove_from_library(state: State<'_, AppState>, ids: Vec<String>) -> Res<()> {
+    with_db(&state, move |db| db.remove_tracks(&ids)).await
+}
+
+/// Writes tag changes into local files and refreshes them in the library.
+/// Returns the updated songs.
+#[tauri::command]
+pub async fn edit_tags(
+    state: State<'_, AppState>,
+    ids: Vec<String>,
+    edit: scanner::TagEdit,
+) -> Res<Vec<Track>> {
+    let art_dir = state.art_dir.clone();
+    with_db(&state, move |db| {
+        let mut out = Vec::new();
+        for id in &ids {
+            let Some(t) = db.track(id)? else { continue };
+            if t.source != "local" {
+                anyhow::bail!(
+                    "\"{}\" isn't a file on this computer, so its tags can't be changed",
+                    t.title
+                );
+            }
+            let path = std::path::Path::new(&t.uri);
+            scanner::write_tags(path, &edit)
+                .map_err(|e| anyhow::anyhow!("Couldn't save \"{}\": {e}", t.title))?;
+            let fresh = scanner::read_track(path, &art_dir)?;
+            let (mtime, size) = scanner::stamp(path);
+            db.upsert_track(&fresh, mtime, size)?;
+            if let Some(u) = db.track(id)? {
+                out.push(u);
+            }
+        }
+        Ok(out)
+    })
+    .await
 }

@@ -71,7 +71,7 @@ export function installDemo() {
   const tracks: Track[] = albums.flatMap((a, ai) =>
     titles[ai].map((title, ti) => ({
       id: `d${++id}`,
-      source: 'demo',
+      source: 'local',
       uri: tune(
         30,
         scales[ai].map((n) => n + ti * 2),
@@ -105,6 +105,9 @@ export function installDemo() {
   ];
   const saved: Record<string, string> = {};
   let jamendoKey = '';
+  let lbUser = '';
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const smart: any[] = [];
   const albumList = () =>
     albums.map((a) => ({
       name: a.album,
@@ -355,6 +358,44 @@ export function installDemo() {
       case 'import_tracks':
       case 'record_track_play':
         return null;
+      case 'get_smart_playlists':
+        return smart;
+      case 'save_smart_playlist': {
+        const p = { ...a.playlist, id: a.playlist.id || `s${smart.length + 1}` };
+        const i = smart.findIndex((x) => x.id === p.id);
+        if (i >= 0) smart[i] = p;
+        else smart.push(p);
+        return p;
+      }
+      case 'delete_smart_playlist':
+        smart.splice(
+          smart.findIndex((x) => x.id === a.id),
+          1,
+        );
+        return null;
+      case 'smart_tracks': {
+        const rules = a.rules.rules as { field: string; op: string; value: string }[];
+        return tracks.filter((t) =>
+          rules.every((r) => {
+            const v = String(
+              (t as unknown as Record<string, unknown>)[r.field] ?? '',
+            ).toLowerCase();
+            return r.op === 'contains' ? v.includes(r.value.toLowerCase()) : true;
+          }),
+        );
+      }
+      case 'find_duplicates':
+        return [[tracks[0], { ...tracks[0], id: 'dup', uri: 'demo-copy.flac' }]];
+      case 'remove_from_library':
+      case 'now_playing':
+        return null;
+      case 'edit_tags':
+        return tracks.filter((t) => a.ids.includes(t.id)).map((t) => ({ ...t, ...a.edit }));
+      case 'listenbrainz_user':
+        return lbUser;
+      case 'set_listenbrainz_token':
+        lbUser = a.token ? 'demo-listener' : '';
+        return lbUser;
       case 'get_jamendo_key':
         return jamendoKey;
       case 'set_jamendo_key':

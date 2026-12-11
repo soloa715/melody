@@ -156,6 +156,14 @@
         >
           <Icon name="import" size={16} />
         </button>
+        <button
+          class="icon"
+          aria-label="New smart playlist"
+          title="New smart playlist"
+          onclick={() => nav.go({ name: 'smart', id: 'new' })}
+        >
+          <Icon name="sparkle" size={16} />
+        </button>
         <button class="icon" aria-label="New playlist" title="New playlist" onclick={newPlaylist}>
           <Icon name="plus" size={16} />
         </button>
@@ -173,9 +181,21 @@
             <span>{p.name}</span>
           </button>
         </li>
-      {:else}
-        <li class="none">No playlists yet</li>
       {/each}
+      {#each library.smart as p (p.id)}
+        <li>
+          <button
+            class:active={nav.route.name === 'smart' && nav.route.id === p.id}
+            onclick={() => nav.go({ name: 'smart', id: p.id })}
+          >
+            <Icon name="sparkle" size={16} />
+            <span>{p.name}</span>
+          </button>
+        </li>
+      {/each}
+      {#if !library.playlists.length && !library.smart.length}
+        <li class="none">No playlists yet</li>
+      {/if}
     </ul>
   </div>
 

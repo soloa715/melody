@@ -33,6 +33,14 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 - 🌙 **Sleep timer**: after a number of minutes or at the end of the song, with a gentle fade-out.
 - 📊 **Visualizer** on the Now Playing screen: bars, waveform or ring.
 
+### Library tools
+
+- ✨ **Smart playlists** from rules (genre, artist, year, plays, added or played in the last N days, favourites…), with any/all matching, order and limit. They update by themselves.
+- 🏷️ **Tag editor**: right-click songs → Edit info… to fix title, artist, album, year, genre and track numbers in the files, for one song or many at once.
+- 👯 **Duplicate finder** (Settings → Library tools).
+- 👀 **Folder watching**: songs copied into or deleted from your music folders show up without a rescan.
+- 📈 **ListenBrainz scrobbling** with "playing now", using the token from your ListenBrainz settings.
+
 ### Online sources
 
 - 📻 **Internet radio**: tens of thousands of stations from [Radio Browser](https://www.radio-browser.info), by genre, country or name, plus all [SomaFM](https://somafm.com) channels. Save favourite stations.
@@ -50,7 +58,7 @@ Online songs work like local ones: queue them, favourite them, add them to playl
 
 ### Coming next
 
-More sources (cloud drives, MusicBrainz artwork, previews), scrobbling, smart playlists and signed release builds. See the plan in the project.
+More sources (cloud drives, MusicBrainz artwork, previews), Last.fm, Auto DJ, mini player, casting and signed release builds. See the plan in the project.
 
 ## 🚀 Quick start
 

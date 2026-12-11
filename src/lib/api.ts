@@ -120,6 +120,37 @@ export interface ImportProgress {
   total: number;
 }
 
+export interface SmartRule {
+  field: string;
+  op: string;
+  value: string;
+}
+
+export interface SmartRules {
+  mode: 'all' | 'any';
+  rules: SmartRule[];
+  sort: string;
+  limit: number;
+}
+
+export interface SmartPlaylist {
+  id: string;
+  name: string;
+  rules: SmartRules;
+}
+
+/** Tag changes: a missing field is left alone, an empty string clears it. */
+export interface TagEdit {
+  title?: string;
+  artist?: string;
+  album?: string;
+  album_artist?: string;
+  genre?: string;
+  year?: string;
+  track_number?: string;
+  disc_number?: string;
+}
+
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 let mock: ((cmd: string, args: Record<string, unknown>) => unknown) | null = null;
@@ -231,6 +262,18 @@ export const api = {
     call<ImportResult>('import_playlist_text', { name, text }),
   exportPlaylist: (id: string, path: string) => call<void>('export_playlist', { id, path }),
 
+  listenbrainzUser: () => call<string>('listenbrainz_user'),
+  setListenbrainzToken: (token: string) => call<string>('set_listenbrainz_token', { token }),
+  nowPlaying: (track: Track) => call<void>('now_playing', { track }),
+  getSmartPlaylists: () => call<SmartPlaylist[]>('get_smart_playlists'),
+  saveSmartPlaylist: (playlist: SmartPlaylist) =>
+    call<SmartPlaylist>('save_smart_playlist', { playlist }),
+  deleteSmartPlaylist: (id: string) => call<void>('delete_smart_playlist', { id }),
+  smartTracks: (rules: SmartRules) => call<Track[]>('smart_tracks', { rules }),
+  findDuplicates: () => call<Track[][]>('find_duplicates'),
+  removeFromLibrary: (ids: string[]) => call<void>('remove_from_library', { ids }),
+  editTags: (ids: string[], edit: TagEdit) => call<Track[]>('edit_tags', { ids, edit }),
+
   getPlaylists: () => call<Playlist[]>('get_playlists'),
   createPlaylist: (name: string) => call<Playlist>('create_playlist', { name }),
   renamePlaylist: (id: string, name: string) => call<void>('rename_playlist', { id, name }),
@@ -274,4 +317,11 @@ export async function pickSavePath(defaultPath: string): Promise<string | null> 
   if (!isTauri) return null;
   const { save } = await import('@tauri-apps/plugin-dialog');
   return save({ defaultPath, filters: [{ name: 'M3U playlist', extensions: ['m3u8'] }] });
+}
+
+/** Opens the system file manager with the file selected. */
+export async function revealFile(path: string) {
+  if (!isTauri) return;
+  const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
+  await revealItemInDir(path);
 }

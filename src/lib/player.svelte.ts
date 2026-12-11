@@ -365,6 +365,7 @@ class Player {
     }
     // Gapless: the old deck plays its last fraction of a second and stops by itself.
     now.audio.play().catch(() => {});
+    this.announce(t);
     this.playing = true;
     this.updateMediaSession();
     this.save();
@@ -425,7 +426,10 @@ class Player {
       };
       this.audio.addEventListener('loadedmetadata', seekOnce);
     }
-    if (autoplay) this.play();
+    if (autoplay) {
+      this.play();
+      this.announce(t);
+    }
     this.updateMediaSession();
     this.save();
   }
@@ -642,6 +646,11 @@ class Player {
     } else {
       this.next(true);
     }
+  }
+
+  /** Tells scrobbling services what's playing now. */
+  private announce(t: Track) {
+    api.nowPlaying($state.snapshot(t) as Track).catch(() => {});
   }
 
   // ---------- OS media controls ----------

@@ -29,6 +29,9 @@
   import Connect from './lib/views/Connect.svelte';
   import Jamendo from './lib/views/Jamendo.svelte';
   import Import from './lib/views/Import.svelte';
+  import SmartView from './lib/views/SmartView.svelte';
+  import Duplicates from './lib/views/Duplicates.svelte';
+  import TagEditor from './lib/components/TagEditor.svelte';
 
   let main: HTMLElement | undefined = $state();
   let ready = $state(false);
@@ -180,6 +183,12 @@
         <Jamendo />
       {:else if nav.route.name === 'import'}
         <Import />
+      {:else if nav.route.name === 'smart'}
+        {#key nav.route.id}
+          <SmartView id={nav.route.id} />
+        {/key}
+      {:else if nav.route.name === 'duplicates'}
+        <Duplicates />
       {:else if nav.route.name === 'connect'}
         <Connect />
       {/if}
@@ -196,6 +205,7 @@
   <div class="player"><PlayerBar /></div>
 </div>
 <Overlays />
+<TagEditor />
 
 <style>
   .app {
