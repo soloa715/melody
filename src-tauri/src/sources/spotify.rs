@@ -222,29 +222,37 @@ pub async fn call(
     let status = r.status();
     let text = r.text().await.unwrap_or_default();
     if !status.is_success() {
-        let msg = serde_json::from_str::<Value>(&text)
-            .ok()
-            .and_then(|v| v["error"]["message"].as_str().map(String::from))
-            .unwrap_or_default();
-        if status == reqwest::StatusCode::NOT_FOUND && msg.to_lowercase().contains("device") {
-            bail!("No Spotify app is open. Open Spotify on this computer or your phone first.");
-        }
-        if status == reqwest::StatusCode::FORBIDDEN && msg.to_lowercase().contains("premium") {
-            bail!("Controlling playback needs Spotify Premium.");
-        }
-        bail!(
-            "Spotify answered {status}{}",
-            if msg.is_empty() {
-                String::new()
-            } else {
-                format!(": {msg}")
-            }
-        );
+        bail!("{}", explain_error(status.as_u16(), &text));
     }
     if text.trim().is_empty() {
         return Ok(Value::Null);
     }
     Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+}
+
+/// Turns a failed Web API answer into a message that says what to do.
+pub fn explain_error(status: u16, body: &str) -> String {
+    let msg = serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|v| v["error"]["message"].as_str().map(String::from))
+        // Some refusals come back as plain text instead of JSON.
+        .unwrap_or_else(|| body.trim().chars().take(200).collect());
+    let low = msg.to_lowercase();
+    match status {
+        404 if low.contains("device") => {
+            "No Spotify app is open. Open Spotify on this computer or your phone first.".into()
+        }
+        403 if low.contains("premium") => "This needs Spotify Premium.".into(),
+        403 if low.contains("registered") || low.contains("user management") || msg.is_empty() => {
+            "Spotify refused this account. In the Spotify developer dashboard, add your account \
+             under your app's User Management, and check that the app owner has Premium."
+                .into()
+        }
+        401 => "Spotify sign-in expired. Sign out and connect again.".into(),
+        429 => "Spotify says too many requests. Wait a minute and try again.".into(),
+        _ if msg.is_empty() => format!("Spotify answered {status}"),
+        _ => format!("Spotify answered {status}: {msg}"),
+    }
 }
 
 fn s(v: &Value) -> String {
@@ -418,6 +426,26 @@ mod tests {
             challenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"),
             "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
         );
+    }
+
+    #[test]
+    fn explains_errors() {
+        let e = explain_error(
+            403,
+            "Check settings on developer.spotify.com/dashboard, the user may not be registered.",
+        );
+        assert!(e.contains("User Management"));
+        assert!(explain_error(403, "").contains("User Management"));
+        assert!(explain_error(
+            403,
+            r#"{"error":{"status":403,"message":"Player command failed: Premium required"}}"#
+        )
+        .contains("Premium"));
+        assert!(
+            explain_error(404, r#"{"error":{"message":"No active device found"}}"#)
+                .contains("No Spotify app")
+        );
+        assert_eq!(explain_error(500, ""), "Spotify answered 500");
     }
 
     #[test]
