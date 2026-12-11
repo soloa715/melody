@@ -24,6 +24,15 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 - ⌨️ **Controls everywhere**: keyboard shortcuts, hardware media keys, and the OS media controls (lock screen, notification area).
 - 🌙 Dark, light or system theme with a custom accent colour, and a phone-friendly layout.
 
+### Sound
+
+- 🎚️ **10-band equalizer** with 14 presets (Rock, Vocal, Bass boost, Late night…) and a preamp.
+- 🔀 **Crossfade** up to 12 seconds, or **gapless** playback with no silence between songs.
+- 📏 **ReplayGain** volume levelling by track or album, from file tags and from Navidrome/Jellyfin.
+- ⏩ **Speed** from 0.5× to 2× (pitch kept), and an **A-B loop** for practising.
+- 🌙 **Sleep timer**: after a number of minutes or at the end of the song, with a gentle fade-out.
+- 📊 **Visualizer** on the Now Playing screen: bars, waveform or ring.
+
 ### Online sources
 
 - 📻 **Internet radio**: tens of thousands of stations from [Radio Browser](https://www.radio-browser.info), by genre, country or name, plus all [SomaFM](https://somafm.com) channels. Save favourite stations.
@@ -41,7 +50,7 @@ Online songs work like local ones: queue them, favourite them, add them to playl
 
 ### Coming next
 
-More sources (cloud drives, MusicBrainz artwork, previews), equalizer, crossfade, gapless playback, visualizer, scrobbling, smart playlists and signed release builds. See the plan in the project.
+More sources (cloud drives, MusicBrainz artwork, previews), scrobbling, smart playlists and signed release builds. See the plan in the project.
 
 ## 🚀 Quick start
 

@@ -110,6 +110,15 @@ struct Song {
     genre: Option<String>,
     cover_art: Option<String>,
     starred: Option<String>,
+    /// OpenSubsonic extension (Navidrome and others).
+    replay_gain: Option<ReplayGain>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct ReplayGain {
+    track_gain: Option<f64>,
+    album_gain: Option<f64>,
 }
 
 fn song(s: &Server, x: Song) -> Track {
@@ -127,6 +136,10 @@ fn song(s: &Server, x: Song) -> Track {
     t.genre = x.genre;
     t.art = x.cover_art.map(|c| format!("subsonic://{}/art/{c}", s.id));
     t.favorite = x.starred.is_some();
+    if let Some(g) = x.replay_gain {
+        t.track_gain = g.track_gain;
+        t.album_gain = g.album_gain;
+    }
     t
 }
 

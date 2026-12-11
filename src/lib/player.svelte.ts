@@ -1,12 +1,30 @@
-// The audio player. Playback happens in the webview: an <audio> element routed through
-// a Web Audio graph (EQ bands → gain → analyser), which later powers the equalizer,
-// crossfade and visualizer. Audio comes from the local media server (see api.streamUrl).
+// The audio player. Playback happens in the webview with two <audio> "decks", so the next
+// song can start before the current one ends (crossfade and gapless playback). Each deck
+// has its own ReplayGain and fade gain; both feed one Web Audio chain:
+//   deck → ReplayGain → fade → preamp → 10 EQ bands → analyser (visualizer) → speakers.
+// Audio comes from the local media server (see api.streamUrl).
 
 import { api, artUrl, isLive, onEvent, streamUrl, type Track } from './api';
+import {
+  EQ_FREQUENCIES,
+  EQ_PRESETS,
+  dbToGain,
+  loadAudio,
+  replayGainFactor,
+  saveAudio,
+  transitionLead,
+  type AudioSettings,
+} from './audio';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
-export const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
+export { EQ_FREQUENCIES };
+
+interface Deck {
+  audio: HTMLAudioElement;
+  rg: GainNode | null;
+  fade: GainNode | null;
+}
 
 const STORAGE_KEY = 'melody.player';
 
@@ -32,14 +50,37 @@ class Player {
   repeat = $state<RepeatMode>('off');
   error = $state<string | null>(null);
 
+  /** Equalizer, crossfade, ReplayGain, speed and visualizer settings. */
+  fx = $state<AudioSettings>(loadAudio());
+  /** A-B loop points in seconds. */
+  loopA = $state<number | null>(null);
+  loopB = $state<number | null>(null);
+  /** Sleep timer: when to stop (ms timestamp), or stop at the end of the current song. */
+  sleepAt = $state<number | null>(null);
+  sleepEndOfTrack = $state(false);
+
   current = $derived<Track | null>(this.queue[this.index] ?? null);
   hasNext = $derived(this.index < this.queue.length - 1 || this.repeat === 'all');
 
-  readonly audio: HTMLAudioElement;
+  private decks: [Deck, Deck];
+  private active = 0;
   private ctx: AudioContext | null = null;
   private eq: BiquadFilterNode[] = [];
-  private gain: GainNode | null = null;
+  private preamp: GainNode | null = null;
   analyser: AnalyserNode | null = null;
+  /** Track id already loading on the idle deck, ready for the transition. */
+  private preloadedId: string | null = null;
+  private fadeTimer: ReturnType<typeof setTimeout> | null = null;
+  private sleepFactor = 1;
+
+  /** The deck that is playing now. */
+  get audio(): HTMLAudioElement {
+    return this.decks[this.active].audio;
+  }
+
+  private get idle(): Deck {
+    return this.decks[1 - this.active];
+  }
 
   /** Queue order before shuffle was switched on, to restore it when switched off. */
   private unshuffled: Track[] | null = null;
@@ -48,31 +89,40 @@ class Player {
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor() {
-    this.audio = document.createElement('audio');
-    this.audio.crossOrigin = 'anonymous';
-    this.audio.preload = 'auto';
-    const a = this.audio;
-    a.addEventListener('play', () => (this.playing = true));
-    a.addEventListener('pause', () => {
-      this.playing = false;
-      this.save();
-    });
-    a.addEventListener('waiting', () => (this.buffering = true));
-    a.addEventListener('playing', () => {
-      this.buffering = false;
-      this.error = null;
-    });
-    a.addEventListener('canplay', () => (this.buffering = false));
-    a.addEventListener('durationchange', () => {
-      this.duration = isFinite(a.duration) ? a.duration : (this.current?.duration ?? 0);
-    });
-    a.addEventListener('timeupdate', () => this.onTime());
-    a.addEventListener('ended', () => this.onEnded());
-    a.addEventListener('error', () => {
-      this.buffering = false;
-      this.playing = false;
-      this.error = `Can't play "${this.current?.title ?? 'track'}"`;
-    });
+    const make = (): Deck => {
+      const a = document.createElement('audio');
+      a.crossOrigin = 'anonymous';
+      a.preload = 'auto';
+      // Events from the idle deck (a preloading or fading-out song) are ignored.
+      const on = (name: string, fn: () => void) =>
+        a.addEventListener(name, () => {
+          if (a === this.audio) fn();
+        });
+      on('play', () => (this.playing = true));
+      on('pause', () => {
+        this.playing = false;
+        this.save();
+      });
+      on('waiting', () => (this.buffering = true));
+      on('playing', () => {
+        this.buffering = false;
+        this.error = null;
+      });
+      on('canplay', () => (this.buffering = false));
+      on('durationchange', () => {
+        this.duration = isFinite(a.duration) ? a.duration : (this.current?.duration ?? 0);
+      });
+      on('timeupdate', () => this.onTime());
+      on('ended', () => this.onEnded());
+      on('error', () => {
+        this.buffering = false;
+        this.playing = false;
+        this.error = `Can't play "${this.current?.title ?? 'track'}"`;
+      });
+      return { audio: a, rg: null, fade: null };
+    };
+    this.decks = [make(), make()];
+    setInterval(() => this.tick(), 100);
     this.setupMediaSession();
     onEvent<string>('media-key', (k) => {
       if (k === 'toggle') this.toggle();
@@ -101,7 +151,7 @@ class Player {
     }
     try {
       const ctx = new AudioContext();
-      const src = ctx.createMediaElementSource(this.audio);
+      this.preamp = ctx.createGain();
       this.eq = EQ_FREQUENCIES.map((f, i) => {
         const b = ctx.createBiquadFilter();
         b.type = i === 0 ? 'lowshelf' : i === EQ_FREQUENCIES.length - 1 ? 'highshelf' : 'peaking';
@@ -110,34 +160,249 @@ class Player {
         b.gain.value = 0;
         return b;
       });
-      this.gain = ctx.createGain();
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 2048;
-      let node: AudioNode = src;
+      this.analyser.smoothingTimeConstant = 0.75;
+      for (const d of this.decks) {
+        const src = ctx.createMediaElementSource(d.audio);
+        d.rg = ctx.createGain();
+        d.fade = ctx.createGain();
+        src.connect(d.rg);
+        d.rg.connect(d.fade);
+        d.fade.connect(this.preamp);
+      }
+      let node: AudioNode = this.preamp;
       for (const b of this.eq) {
         node.connect(b);
         node = b;
       }
-      node.connect(this.gain);
-      this.gain.connect(this.analyser);
+      node.connect(this.analyser);
       this.analyser.connect(ctx.destination);
       this.ctx = ctx;
+      this.applyEq();
+      this.applyReplayGain(this.decks[this.active], this.current);
     } catch (e) {
-      // Playback still works without the graph, just without EQ/visualizer.
+      // Playback still works without the graph, just without EQ, crossfade and visualizer.
       console.warn('Web Audio unavailable', e);
     }
   }
 
-  setEq(gains: number[]) {
-    gains.forEach((g, i) => {
-      if (this.eq[i]) this.eq[i].gain.value = g;
-    });
+  // ---------- effects ----------
+
+  private saveFx() {
+    saveAudio($state.snapshot(this.fx) as AudioSettings);
+  }
+
+  private applyEq() {
+    const on = this.fx.eqOn;
+    this.eq.forEach((b, i) => (b.gain.value = on ? (this.fx.eq[i] ?? 0) : 0));
+    if (this.preamp) this.preamp.gain.value = on ? dbToGain(this.fx.preamp) : 1;
+  }
+
+  setEqOn(on: boolean) {
+    this.fx.eqOn = on;
+    this.applyEq();
+    this.saveFx();
+  }
+
+  setEqBand(i: number, db: number) {
+    this.fx.eq[i] = db;
+    this.fx.preset = 'Custom';
+    this.fx.eqOn = true;
+    this.applyEq();
+    this.saveFx();
+  }
+
+  setPreset(name: string) {
+    const g = EQ_PRESETS[name];
+    if (!g) return;
+    this.fx.eq = g.slice();
+    this.fx.preset = name;
+    this.fx.eqOn = name !== 'Flat' || this.fx.eqOn;
+    this.applyEq();
+    this.saveFx();
+  }
+
+  setPreampDb(db: number) {
+    this.fx.preamp = db;
+    this.applyEq();
+    this.saveFx();
+  }
+
+  private applyReplayGain(d: Deck, t: Track | null) {
+    if (!d.rg) return;
+    d.rg.gain.value = t ? replayGainFactor(t, this.fx.replayGain, this.fx.rgPreamp) : 1;
+  }
+
+  setReplayGain(mode: AudioSettings['replayGain'], preamp = this.fx.rgPreamp) {
+    this.fx.replayGain = mode;
+    this.fx.rgPreamp = preamp;
+    this.applyReplayGain(this.decks[this.active], this.current);
+    this.saveFx();
+  }
+
+  setCrossfade(seconds: number) {
+    this.fx.crossfade = Math.max(0, Math.min(12, seconds));
+    this.saveFx();
+  }
+
+  setGapless(on: boolean) {
+    this.fx.gapless = on;
+    this.saveFx();
+  }
+
+  setSpeed(rate: number) {
+    this.fx.speed = Math.max(0.5, Math.min(2, Math.round(rate * 100) / 100));
+    for (const d of this.decks) d.audio.playbackRate = this.fx.speed;
+    this.saveFx();
+  }
+
+  setVisualizer(mode: AudioSettings['visualizer']) {
+    this.fx.visualizer = mode;
+    this.saveFx();
+  }
+
+  /** First press sets A, second sets B, third clears the loop. */
+  cycleLoop() {
+    const now = this.audio.currentTime;
+    if (this.loopA === null) this.loopA = now;
+    else if (this.loopB === null && now > this.loopA + 0.5) this.loopB = now;
+    else this.clearLoop();
+  }
+
+  clearLoop() {
+    this.loopA = null;
+    this.loopB = null;
+  }
+
+  /** Stops playback after `minutes`, or at the end of the song when minutes is "track". */
+  setSleep(minutes: number | 'track' | null) {
+    this.sleepFactor = 1;
+    this.applyVolume();
+    this.sleepEndOfTrack = minutes === 'track';
+    this.sleepAt = typeof minutes === 'number' ? Date.now() + minutes * 60000 : null;
+  }
+
+  private sleepNow() {
+    this.setSleep(null);
+    this.pause();
+  }
+
+  // ---------- transitions ----------
+
+  private nextIndex(): number {
+    if (this.repeat === 'one') return -1;
+    if (this.index < this.queue.length - 1) return this.index + 1;
+    return this.repeat === 'all' && this.queue.length ? 0 : -1;
+  }
+
+  /** Runs ten times a second: A-B loop, sleep timer, preloading and crossfades. */
+  private tick() {
+    const a = this.audio;
+    if (this.sleepAt !== null) {
+      const left = this.sleepAt - Date.now();
+      if (left <= 0) this.sleepNow();
+      else if (left < 10000 && this.playing) {
+        // Fade out over the last ten seconds.
+        this.sleepFactor = left / 10000;
+        this.applyVolume();
+      }
+    }
+    if (!this.playing || a.paused) return;
+    if (this.loopA !== null && this.loopB !== null && a.currentTime >= this.loopB) {
+      a.currentTime = this.loopA;
+      return;
+    }
+    const t = this.current;
+    if (!t || isLive(t) || this.sleepEndOfTrack || this.loopB !== null) return;
+    const d = a.duration;
+    if (!isFinite(d) || d <= 0) return;
+    const ni = this.nextIndex();
+    if (ni < 0) return;
+    const lead = transitionLead(this.fx, !!this.ctx);
+    if (lead < 0) return;
+    const left = (d - a.currentTime) / (a.playbackRate || 1);
+    const next = this.queue[ni];
+    if (left <= lead + 15 && this.preloadedId !== next.id && !isLive(next)) {
+      this.preloadedId = next.id;
+      const idle = this.idle;
+      if (this.fadeTimer) this.finishFade();
+      idle.audio.src = streamUrl(next);
+      idle.audio.load();
+    }
+    if (left <= lead && this.preloadedId === next.id) this.advance(ni, lead > 0.5 ? lead : 0);
+  }
+
+  /** Switches to the preloaded deck, fading the old one out over `fade` seconds. */
+  private advance(ni: number, fade: number) {
+    const old = this.decks[this.active];
+    this.active = 1 - this.active;
+    const now = this.decks[this.active];
+    this.index = ni;
+    this.preloadedId = null;
+    this.counted = false;
+    this.error = null;
+    this.clearLoop();
+    const t = this.current!;
+    this.loadedId = t.id;
+    this.duration = t.duration;
+    this.position = 0;
+    now.audio.playbackRate = this.fx.speed;
+    this.applyReplayGain(now, t);
+    this.applyVolume();
+    const ctxTime = this.ctx?.currentTime ?? 0;
+    if (fade > 0 && now.fade && old.fade) {
+      now.fade.gain.cancelScheduledValues(ctxTime);
+      now.fade.gain.setValueAtTime(0, ctxTime);
+      now.fade.gain.linearRampToValueAtTime(1, ctxTime + fade);
+      old.fade.gain.cancelScheduledValues(ctxTime);
+      old.fade.gain.setValueAtTime(old.fade.gain.value, ctxTime);
+      old.fade.gain.linearRampToValueAtTime(0, ctxTime + fade);
+      this.fadeTimer = setTimeout(() => this.finishFade(), fade * 1000 + 150);
+    } else if (now.fade) {
+      now.fade.gain.cancelScheduledValues(ctxTime);
+      now.fade.gain.value = 1;
+    }
+    // Gapless: the old deck plays its last fraction of a second and stops by itself.
+    now.audio.play().catch(() => {});
+    this.playing = true;
+    this.updateMediaSession();
+    this.save();
+  }
+
+  /** Ends a crossfade: silences and resets the deck that faded out. */
+  private finishFade() {
+    if (this.fadeTimer) clearTimeout(this.fadeTimer);
+    this.fadeTimer = null;
+    const old = this.idle;
+    old.audio.pause();
+    if (old.fade && this.ctx) {
+      old.fade.gain.cancelScheduledValues(this.ctx.currentTime);
+      old.fade.gain.value = 1;
+    }
+  }
+
+  /** Stops whatever the idle deck is doing (a fade-out or a preload). */
+  private resetIdle() {
+    this.finishFade();
+    if (this.preloadedId) {
+      this.idle.audio.removeAttribute('src');
+      this.idle.audio.load();
+      this.preloadedId = null;
+    }
   }
 
   // ---------- loading ----------
 
   private load(autoplay: boolean, startAt = 0) {
     const t = this.current;
+    this.resetIdle();
+    this.clearLoop();
+    const deck = this.decks[this.active];
+    if (deck.fade && this.ctx) {
+      deck.fade.gain.cancelScheduledValues(this.ctx.currentTime);
+      deck.fade.gain.value = 1;
+    }
     if (!t) {
       this.audio.removeAttribute('src');
       this.audio.load();
@@ -151,6 +416,8 @@ class Player {
     this.duration = t.duration;
     this.position = startAt;
     this.audio.src = streamUrl(t);
+    this.audio.playbackRate = this.fx.speed;
+    this.applyReplayGain(deck, t);
     if (startAt > 0) {
       const seekOnce = () => {
         this.audio.currentTime = startAt;
@@ -242,7 +509,8 @@ class Player {
 
   private applyVolume() {
     // A perceptual curve feels more natural than linear volume.
-    this.audio.volume = this.muted ? 0 : this.volume ** 2;
+    const v = this.muted ? 0 : this.volume ** 2 * this.sleepFactor;
+    for (const d of this.decks) d.audio.volume = v;
   }
 
   cycleRepeat() {
@@ -362,6 +630,11 @@ class Player {
 
   private onEnded() {
     if (this.current?.source === 'podcast') this.savePodcastPosition(this.current.id, 0, 0);
+    if (this.sleepEndOfTrack) {
+      this.setSleep(null);
+      this.seek(0);
+      return;
+    }
     if (this.repeat === 'one') {
       this.seek(0);
       this.counted = false;

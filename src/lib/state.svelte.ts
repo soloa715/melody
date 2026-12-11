@@ -142,6 +142,7 @@ class Nav {
   history: Route[] = [];
   nowPlaying = $state(false);
   queueOpen = $state(false);
+  soundOpen = $state(false);
 
   go(r: Route) {
     this.history.push(this.route);

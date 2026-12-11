@@ -36,6 +36,11 @@ pub struct Track {
     pub favorite: bool,
     /// Source-specific data (radio station id, podcast feed URL, …).
     pub extra: Option<String>,
+    /// ReplayGain adjustments in dB, from tags or the server.
+    #[serde(default)]
+    pub track_gain: Option<f64>,
+    #[serde(default)]
+    pub album_gain: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -74,7 +79,8 @@ pub struct Stats {
 }
 
 const TRACK_COLS: &str = "id, source, uri, title, artist, album, album_artist, duration, \
-    track_number, disc_number, year, genre, art, date_added, play_count, last_played, favorite, extra";
+    track_number, disc_number, year, genre, art, date_added, play_count, last_played, favorite, extra, \
+    track_gain, album_gain";
 
 fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
     Ok(Track {
@@ -96,6 +102,8 @@ fn track_from_row(r: &Row) -> rusqlite::Result<Track> {
         last_played: r.get(15)?,
         favorite: r.get::<_, i64>(16)? != 0,
         extra: r.get(17)?,
+        track_gain: r.get(18)?,
+        album_gain: r.get(19)?,
     })
 }
 
@@ -179,11 +187,21 @@ impl Db {
             "#,
         )?;
         // Columns added after the first release.
-        let has_extra: bool = conn
-            .prepare("SELECT 1 FROM pragma_table_info('tracks') WHERE name = 'extra'")?
-            .exists([])?;
-        if !has_extra {
+        let has = |col: &str| -> Result<bool> {
+            Ok(conn
+                .prepare("SELECT 1 FROM pragma_table_info('tracks') WHERE name = ?")?
+                .exists([col])?)
+        };
+        if !has("extra")? {
             conn.execute("ALTER TABLE tracks ADD COLUMN extra TEXT", [])?;
+        }
+        if !has("track_gain")? {
+            conn.execute_batch(
+                "ALTER TABLE tracks ADD COLUMN track_gain REAL;
+                 ALTER TABLE tracks ADD COLUMN album_gain REAL;
+                 -- Re-read local files on the next scan to pick up ReplayGain tags.
+                 UPDATE tracks SET mtime = 0 WHERE source = 'local';",
+            )?;
         }
         Ok(Self { conn })
     }
@@ -235,14 +253,16 @@ impl Db {
     pub fn upsert_track(&self, t: &Track, mtime: i64, size: i64) -> Result<()> {
         self.conn.execute(
             "INSERT INTO tracks (id, source, uri, title, artist, album, album_artist, duration,
-                track_number, disc_number, year, genre, art, mtime, size, date_added, extra)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)
+                track_number, disc_number, year, genre, art, mtime, size, date_added, extra,
+                track_gain, album_gain)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19)
              ON CONFLICT(uri) DO UPDATE SET
                 title=excluded.title, artist=excluded.artist, album=excluded.album,
                 album_artist=excluded.album_artist, duration=excluded.duration,
                 track_number=excluded.track_number, disc_number=excluded.disc_number,
                 year=excluded.year, genre=excluded.genre, art=excluded.art,
-                mtime=excluded.mtime, size=excluded.size, extra=excluded.extra",
+                mtime=excluded.mtime, size=excluded.size, extra=excluded.extra,
+                track_gain=excluded.track_gain, album_gain=excluded.album_gain",
             params![
                 t.id,
                 t.source,
@@ -260,7 +280,9 @@ impl Db {
                 mtime,
                 size,
                 t.date_added,
-                t.extra
+                t.extra,
+                t.track_gain,
+                t.album_gain
             ],
         )?;
         Ok(())

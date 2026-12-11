@@ -103,9 +103,24 @@
       class:on={nav.queueOpen}
       aria-label="Queue"
       title="Queue (Q)"
-      onclick={() => (nav.queueOpen = !nav.queueOpen)}
+      onclick={() => ((nav.queueOpen = !nav.queueOpen), (nav.soundOpen = false))}
     >
       <Icon name="queue" size={18} />
+    </button>
+    <button
+      class="icon small"
+      class:on={nav.soundOpen ||
+        player.fx.eqOn ||
+        player.sleepAt !== null ||
+        player.sleepEndOfTrack}
+      aria-label="Sound"
+      title="Equalizer, crossfade, speed, sleep timer (E)"
+      onclick={() => ((nav.soundOpen = !nav.soundOpen), (nav.queueOpen = false))}
+    >
+      <Icon
+        name={player.sleepAt !== null || player.sleepEndOfTrack ? 'moon' : 'sliders'}
+        size={18}
+      />
     </button>
     <button class="icon small" aria-label="Mute" onclick={() => player.toggleMute()}>
       <Icon name={volIcon} size={18} />

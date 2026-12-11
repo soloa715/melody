@@ -132,6 +132,8 @@ fn to_track(s: &Server, v: &Value) -> Option<Track> {
     t.genre = v["Genres"][0].as_str().map(String::from);
     t.art = art(s, v);
     t.favorite = v["UserData"]["IsFavorite"].as_bool().unwrap_or(false);
+    // Jellyfin 10.9+ computes a loudness normalisation gain per track.
+    t.track_gain = v["NormalizationGain"].as_f64();
     Some(t)
 }
 

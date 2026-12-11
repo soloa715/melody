@@ -22,6 +22,8 @@ export interface Track {
   last_played: number | null;
   favorite: boolean;
   extra: string | null;
+  track_gain?: number | null;
+  album_gain?: number | null;
 }
 
 /** Something that opens into more tracks: album, artist, playlist, podcast. */
