@@ -11,6 +11,7 @@ pub mod audius;
 pub mod jamendo;
 pub mod jellyfin;
 pub mod links;
+pub mod listenbrainz;
 pub mod plex;
 pub mod podcasts;
 pub mod radio;

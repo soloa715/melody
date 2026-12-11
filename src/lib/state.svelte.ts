@@ -9,6 +9,7 @@ import {
   type Playlist,
   type ScanProgress,
   type Server,
+  type SmartPlaylist,
   type Track,
 } from './api';
 import { player } from './player.svelte';
@@ -23,21 +24,25 @@ class Library {
   folders = $state<string[]>([]);
   servers = $state<Server[]>([]);
   podcasts = $state<Item[]>([]);
+  smart = $state<SmartPlaylist[]>([]);
   scan = $state<ScanProgress | null>(null);
   loaded = $state(false);
   /** Bumped after every change so views showing derived data can reload. */
   version = $state(0);
 
   async refresh() {
-    const [tracks, albums, artists, playlists, folders, servers, podcasts] = await Promise.all([
-      api.getTracks(),
-      api.getAlbums(),
-      api.getArtists(),
-      api.getPlaylists(),
-      api.getFolders(),
-      api.getServers(),
-      api.podcastSubscriptions(),
-    ]);
+    const [tracks, albums, artists, playlists, folders, servers, podcasts, smart] =
+      await Promise.all([
+        api.getTracks(),
+        api.getAlbums(),
+        api.getArtists(),
+        api.getPlaylists(),
+        api.getFolders(),
+        api.getServers(),
+        api.podcastSubscriptions(),
+        api.getSmartPlaylists(),
+      ]);
+    this.smart = smart;
     this.servers = servers;
     this.podcasts = podcasts;
     this.tracks = tracks;
@@ -50,7 +55,7 @@ class Library {
   }
 
   async refreshPlaylists() {
-    this.playlists = await api.getPlaylists();
+    [this.playlists, this.smart] = await Promise.all([api.getPlaylists(), api.getSmartPlaylists()]);
     this.version++;
   }
 
@@ -114,6 +119,15 @@ onEvent<ScanProgress>('scan-progress', (p) => {
   library.scan = p;
 });
 
+// Files changed in a watched folder and the backend already rescanned.
+onEvent<ScanProgress>('library-changed', async (p) => {
+  await library.refresh();
+  const parts = [];
+  if (p.added) parts.push(`${p.added} added`);
+  if (p.removed) parts.push(`${p.removed} removed`);
+  if (parts.length) toast(`Folder change picked up: ${parts.join(', ')}`);
+});
+
 // ---------- navigation ----------
 
 export type Route =
@@ -135,7 +149,9 @@ export type Route =
   | { name: 'item'; source: string; kind: string; id: string; title?: string }
   | { name: 'connect' }
   | { name: 'jamendo' }
-  | { name: 'import' };
+  | { name: 'import' }
+  | { name: 'smart'; id: string }
+  | { name: 'duplicates' };
 
 class Nav {
   route = $state<Route>({ name: 'home' });
@@ -320,6 +336,13 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
       action: () => library.toggleFavorite(one),
     });
   }
+  const local = tracks.filter((t) => t.source === 'local');
+  if (local.length) {
+    items.push({
+      label: local.length > 1 ? `Edit info for ${local.length} songs…` : 'Edit info…',
+      action: () => tagEditor.open(local),
+    });
+  }
   if (one && one.source === 'local') {
     items.push(
       { separator: true, label: '' },
@@ -334,3 +357,17 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
   if (extra.length) items.push({ separator: true, label: '' }, ...extra);
   return items;
 }
+
+// ---------- tag editor ----------
+
+class TagEditorState {
+  tracks = $state<Track[]>([]);
+  open(tracks: Track[]) {
+    this.tracks = tracks.slice();
+  }
+  close() {
+    this.tracks = [];
+  }
+}
+
+export const tagEditor = new TagEditorState();

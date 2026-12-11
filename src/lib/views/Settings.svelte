@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, isTauri, pickFolder } from '../api';
-  import { library, saveSettings, settings, toast } from '../state.svelte';
+  import { library, nav, saveSettings, settings, toast } from '../state.svelte';
   import Icon from '../components/Icon.svelte';
 
   const ACCENTS = [
@@ -17,6 +17,24 @@
   async function add() {
     const p = await pickFolder();
     if (p) await library.addFolder(p);
+  }
+
+  let lbUser = $state('');
+  let lbToken = $state('');
+  api.listenbrainzUser().then((u) => (lbUser = u));
+  async function connectLb(e: SubmitEvent) {
+    e.preventDefault();
+    try {
+      lbUser = await api.setListenbrainzToken(lbToken);
+      lbToken = '';
+      toast(`Scrobbling to ListenBrainz as ${lbUser}`);
+    } catch (err) {
+      toast(String(err), 'error');
+    }
+  }
+  async function disconnectLb() {
+    await api.setListenbrainzToken('');
+    lbUser = '';
   }
 
   let jamendo = $state('');
@@ -103,6 +121,37 @@
       <input type="checkbox" bind:checked={settings.blurBackground} />
       <span>Blurred album art behind Now Playing</span>
     </label>
+  </section>
+
+  <section>
+    <h2>Library tools</h2>
+    <p class="muted small">
+      Melody watches your music folders and picks up added or removed songs on its own. Right-click
+      songs and choose <b>Edit info…</b> to change their tags.
+    </p>
+    <button class="btn" onclick={() => nav.go({ name: 'duplicates' })}>Find duplicates</button>
+  </section>
+
+  <section>
+    <h2>Scrobbling</h2>
+    {#if lbUser}
+      <p>Sending what you play to ListenBrainz as <b>{lbUser}</b>.</p>
+      <button class="btn" onclick={disconnectLb}>Disconnect</button>
+    {:else}
+      <form class="lb" onsubmit={connectLb}>
+        <label class="field">
+          <span
+            >ListenBrainz user token (from <a
+              href="https://listenbrainz.org/settings/"
+              target="_blank"
+              rel="noreferrer">listenbrainz.org/settings</a
+            >)</span
+          >
+          <input bind:value={lbToken} placeholder="Token" />
+        </label>
+        <button class="btn" type="submit" disabled={!lbToken.trim()}>Connect</button>
+      </form>
+    {/if}
   </section>
 
   <section>

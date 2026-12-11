@@ -6,7 +6,9 @@ mod import;
 mod lyrics;
 mod scanner;
 mod server;
+mod smart;
 mod sources;
+mod watcher;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -21,6 +23,7 @@ pub struct AppState {
     pub port: u16,
     pub token: String,
     pub scanning: Arc<AtomicBool>,
+    pub watcher: Mutex<Option<watcher::Handle>>,
 }
 
 fn random_token() -> String {
@@ -64,6 +67,7 @@ fn init_state(app: &tauri::App) -> anyhow::Result<AppState> {
         port,
         token,
         scanning: Arc::new(AtomicBool::new(false)),
+        watcher: Mutex::new(None),
     })
 }
 
@@ -128,6 +132,8 @@ pub fn run() {
             let state = init_state(app).map_err(|e| e.to_string())?;
             app.manage(state);
             #[cfg(desktop)]
+            watcher::restart(app.handle());
+            #[cfg(desktop)]
             register_media_keys(app);
             Ok(())
         })
@@ -187,6 +193,16 @@ pub fn run() {
             commands::import_playlist_file,
             commands::import_playlist_text,
             commands::export_playlist,
+            commands::listenbrainz_user,
+            commands::set_listenbrainz_token,
+            commands::now_playing,
+            commands::get_smart_playlists,
+            commands::save_smart_playlist,
+            commands::delete_smart_playlist,
+            commands::smart_tracks,
+            commands::find_duplicates,
+            commands::remove_from_library,
+            commands::edit_tags,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Melody");

@@ -66,6 +66,97 @@ fn folder_cover(dir: &Path, art_dir: &Path) -> Option<String> {
     None
 }
 
+/// Changes to a song's tags. `None` leaves a field alone; an empty string clears it.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct TagEdit {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub album_artist: Option<String>,
+    pub genre: Option<String>,
+    pub year: Option<String>,
+    pub track_number: Option<String>,
+    pub disc_number: Option<String>,
+}
+
+/// Writes tag changes into an audio file (creating a tag if the file has none).
+pub fn write_tags(path: &Path, e: &TagEdit) -> Result<()> {
+    use lofty::config::WriteOptions;
+    use lofty::tag::Tag;
+    let mut file = lofty::read_from_path(path)?;
+    if file.primary_tag().is_none() {
+        let kind = file.primary_tag_type();
+        file.insert_tag(Tag::new(kind));
+    }
+    let tag = file
+        .primary_tag_mut()
+        .ok_or_else(|| anyhow::anyhow!("this file type can't hold tags"))?;
+    fn text(v: &Option<String>) -> Option<Option<String>> {
+        v.as_ref().map(|s| {
+            let s = s.trim();
+            (!s.is_empty()).then(|| s.to_string())
+        })
+    }
+    fn number(v: &Option<String>, what: &str) -> Result<Option<Option<u32>>> {
+        match text(v) {
+            None => Ok(None),
+            Some(None) => Ok(Some(None)),
+            Some(Some(s)) => s
+                .split('/')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .parse()
+                .map(|n| Some(Some(n)))
+                .map_err(|_| anyhow::anyhow!("{what} must be a number")),
+        }
+    }
+    match text(&e.title) {
+        Some(Some(v)) => tag.set_title(v),
+        Some(None) => tag.remove_title(),
+        None => {}
+    }
+    match text(&e.artist) {
+        Some(Some(v)) => tag.set_artist(v),
+        Some(None) => tag.remove_artist(),
+        None => {}
+    }
+    match text(&e.album) {
+        Some(Some(v)) => tag.set_album(v),
+        Some(None) => tag.remove_album(),
+        None => {}
+    }
+    match text(&e.genre) {
+        Some(Some(v)) => tag.set_genre(v),
+        Some(None) => tag.remove_genre(),
+        None => {}
+    }
+    match text(&e.album_artist) {
+        Some(Some(v)) => {
+            tag.insert_text(ItemKey::AlbumArtist, v);
+        }
+        Some(None) => tag.remove_key(&ItemKey::AlbumArtist),
+        None => {}
+    }
+    match number(&e.year, "Year")? {
+        Some(Some(n)) => tag.set_year(n),
+        Some(None) => tag.remove_year(),
+        None => {}
+    }
+    match number(&e.track_number, "Track number")? {
+        Some(Some(n)) => tag.set_track(n),
+        Some(None) => tag.remove_track(),
+        None => {}
+    }
+    match number(&e.disc_number, "Disc number")? {
+        Some(Some(n)) => tag.set_disk(n),
+        Some(None) => tag.remove_disk(),
+        None => {}
+    }
+    file.save_to_path(path, WriteOptions::default())?;
+    Ok(())
+}
+
 /// Reads a ReplayGain value such as "-6.54 dB" or "+1.2".
 pub fn parse_gain(s: &str) -> Option<f64> {
     let n: String = s
@@ -162,7 +253,7 @@ pub fn embedded_lyrics(path: &Path) -> Option<String> {
     })
 }
 
-fn stamp(path: &Path) -> (i64, i64) {
+pub fn stamp(path: &Path) -> (i64, i64) {
     std::fs::metadata(path)
         .map(|m| {
             let mtime = m
@@ -302,5 +393,47 @@ mod tests {
         assert_eq!(parse_gain("+1.20 dB"), Some(1.2));
         assert_eq!(parse_gain("0.5"), Some(0.5));
         assert_eq!(parse_gain("loud"), None);
+    }
+
+    #[test]
+    fn writes_tags_into_files() {
+        let dir = std::env::temp_dir().join(format!("melody-tags-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("t.wav");
+        write_wav(&f);
+        let edit = TagEdit {
+            title: Some("New Title".into()),
+            artist: Some("Band".into()),
+            year: Some("1999".into()),
+            track_number: Some("3/12".into()),
+            ..Default::default()
+        };
+        write_tags(&f, &edit).unwrap();
+        let t = read_track(&f, &dir).unwrap();
+        assert_eq!(t.title, "New Title");
+        assert_eq!(t.artist, "Band");
+        assert_eq!(t.year, Some(1999));
+        assert_eq!(t.track_number, Some(3));
+        // Clearing a field and leaving others alone.
+        write_tags(
+            &f,
+            &TagEdit {
+                artist: Some(String::new()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let t = read_track(&f, &dir).unwrap();
+        assert_eq!(t.artist, "Unknown Artist");
+        assert_eq!(t.title, "New Title");
+        assert!(write_tags(
+            &f,
+            &TagEdit {
+                year: Some("soon".into()),
+                ..Default::default()
+            }
+        )
+        .is_err());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -177,6 +177,11 @@ impl Db {
                 token TEXT NOT NULL,
                 extra TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS smart_playlists (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                rules TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS podcasts (
                 feed_url TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
@@ -569,6 +574,95 @@ impl Db {
         self.query_tracks("WHERE source = ? ORDER BY title COLLATE NOCASE", [source])
     }
 
+    // ---------- smart playlists ----------
+
+    pub fn smart_playlists(&self) -> Result<Vec<crate::smart::SmartPlaylist>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id, name, rules FROM smart_playlists ORDER BY name COLLATE NOCASE")?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, name, rules) = row?;
+            if let Ok(rules) = serde_json::from_str(&rules) {
+                out.push(crate::smart::SmartPlaylist { id, name, rules });
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn save_smart_playlist(&self, p: &crate::smart::SmartPlaylist) -> Result<()> {
+        // Reject rules that don't build before saving them.
+        crate::smart::to_sql(&p.rules, now())?;
+        self.conn.execute(
+            "INSERT OR REPLACE INTO smart_playlists (id, name, rules) VALUES (?, ?, ?)",
+            params![p.id, p.name, serde_json::to_string(&p.rules)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_smart_playlist(&self, id: &str) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM smart_playlists WHERE id = ?", [id])?;
+        Ok(())
+    }
+
+    pub fn smart_tracks(&self, rules: &crate::smart::Rules) -> Result<Vec<Track>> {
+        let (tail, p) = crate::smart::to_sql(rules, now())?;
+        self.query_tracks(&tail, rusqlite::params_from_iter(p))
+    }
+
+    /// Groups of songs that look like the same recording: same title and artist
+    /// (ignoring case) and lengths within two seconds.
+    pub fn duplicates(&self) -> Result<Vec<Vec<Track>>> {
+        let all = self.query_tracks(
+            "WHERE source NOT IN ('radio', 'podcast')
+             ORDER BY lower(trim(artist)), lower(trim(title)), duration",
+            [],
+        )?;
+        let key = |t: &Track| {
+            (
+                t.artist.trim().to_lowercase(),
+                t.title.trim().to_lowercase(),
+            )
+        };
+        let mut groups: Vec<Vec<Track>> = Vec::new();
+        let mut cur: Vec<Track> = Vec::new();
+        for t in all {
+            let same = cur.last().is_some_and(|p: &Track| {
+                key(p) == key(&t) && (p.duration - t.duration).abs() <= 2.0
+            });
+            if !same {
+                if cur.len() > 1 {
+                    groups.push(std::mem::take(&mut cur));
+                }
+                cur.clear();
+            }
+            cur.push(t);
+        }
+        if cur.len() > 1 {
+            groups.push(cur);
+        }
+        Ok(groups)
+    }
+
+    /// Removes songs from the library (files are left alone).
+    pub fn remove_tracks(&mut self, ids: &[String]) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        for id in ids {
+            tx.execute("DELETE FROM playlist_tracks WHERE track_id = ?", [id])?;
+            tx.execute("DELETE FROM tracks WHERE id = ?", [id])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     // ---------- settings ----------
 
     pub fn kv_get(&self, key: &str) -> Result<Option<String>> {
@@ -713,5 +807,55 @@ mod tests {
         db.remove_folder("/m").unwrap();
         assert!(db.tracks().unwrap().is_empty());
         assert!(db.playlist_tracks(&p.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn smart_playlists_and_duplicates() {
+        use crate::smart::{Rule, Rules, SmartPlaylist};
+        let mut db = Db::memory().unwrap();
+        let mut a = track("a", "/m/a.mp3", "X");
+        a.genre = Some("Jazz".into());
+        a.year = Some(1959);
+        let mut b = track("b", "/m/b.flac", "X");
+        b.title = "song a".into(); // duplicate of a (case differs), same length
+        let mut c = track("c", "/m/c.mp3", "Y");
+        c.genre = Some("Rock".into());
+        c.year = Some(2001);
+        for t in [&a, &b, &c] {
+            db.upsert_track(t, 1, 1).unwrap();
+        }
+        let p = SmartPlaylist {
+            id: "s1".into(),
+            name: "Old jazz".into(),
+            rules: Rules {
+                mode: "all".into(),
+                rules: vec![
+                    Rule {
+                        field: "genre".into(),
+                        op: "contains".into(),
+                        value: "jaz".into(),
+                    },
+                    Rule {
+                        field: "year".into(),
+                        op: "lt".into(),
+                        value: "1970".into(),
+                    },
+                ],
+                sort: "title".into(),
+                limit: 0,
+            },
+        };
+        db.save_smart_playlist(&p).unwrap();
+        let saved = db.smart_playlists().unwrap();
+        assert_eq!(saved[0].name, "Old jazz");
+        let hits = db.smart_tracks(&saved[0].rules).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].id, "a");
+
+        let dups = db.duplicates().unwrap();
+        assert_eq!(dups.len(), 1);
+        assert_eq!(dups[0].len(), 2);
+        db.remove_tracks(&["b".into()]).unwrap();
+        assert!(db.duplicates().unwrap().is_empty());
     }
 }
