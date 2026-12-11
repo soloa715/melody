@@ -151,7 +151,8 @@ export type Route =
   | { name: 'jamendo' }
   | { name: 'import' }
   | { name: 'smart'; id: string }
-  | { name: 'duplicates' };
+  | { name: 'duplicates' }
+  | { name: 'recap' };
 
 class Nav {
   route = $state<Route>({ name: 'home' });
@@ -159,6 +160,8 @@ class Nav {
   nowPlaying = $state(false);
   queueOpen = $state(false);
   soundOpen = $state(false);
+  /** Compact always-on-top window. */
+  mini = $state(false);
 
   go(r: Route) {
     this.history.push(this.route);
@@ -184,6 +187,8 @@ export interface Settings {
   lyricSize: number;
   lyricAnimations: boolean;
   blurBackground: boolean;
+  /** Take the accent colour from the playing song's cover. */
+  artTheme: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -193,6 +198,7 @@ const DEFAULTS: Settings = {
   lyricSize: 1,
   lyricAnimations: true,
   blurBackground: true,
+  artTheme: false,
 };
 
 function loadSettings(): Settings {

@@ -926,3 +926,62 @@ pub async fn edit_tags(
     })
     .await
 }
+
+// Recap & Auto DJ
+
+#[tauri::command]
+pub async fn get_recap(
+    state: State<'_, AppState>,
+    since: i64,
+    until: i64,
+    utc_offset: i64,
+) -> Res<crate::db::Recap> {
+    with_db(&state, move |db| db.recap(since, until, utc_offset)).await
+}
+
+/// More songs like `seed` for when the queue runs out.
+#[tauri::command]
+pub async fn auto_dj(
+    state: State<'_, AppState>,
+    seed: Track,
+    exclude: Vec<String>,
+) -> Res<Vec<Track>> {
+    with_db(&state, move |db| db.auto_dj(&seed, &exclude, 10)).await
+}
+
+// Web remote
+
+/// Starts the phone remote and returns its link.
+#[tauri::command]
+pub async fn remote_start(app: AppHandle, state: State<'_, AppState>) -> Res<String> {
+    if let Some(r) = state.remote.lock().unwrap().as_ref() {
+        return Ok(r.url.clone());
+    }
+    let r = crate::remote::start(app, state.remote_state.clone())
+        .await
+        .map_err(err)?;
+    let url = r.url.clone();
+    *state.remote.lock().unwrap() = Some(r);
+    Ok(url)
+}
+
+#[tauri::command]
+pub async fn remote_stop(state: State<'_, AppState>) -> Res<()> {
+    if let Some(r) = state.remote.lock().unwrap().take() {
+        r.stop();
+    }
+    Ok(())
+}
+
+/// The remote's link while it's running.
+#[tauri::command]
+pub async fn remote_status(state: State<'_, AppState>) -> Res<Option<String>> {
+    Ok(state.remote.lock().unwrap().as_ref().map(|r| r.url.clone()))
+}
+
+/// What the remote page should show (title, artist, position, playing, volume…).
+#[tauri::command]
+pub async fn remote_update(state: State<'_, AppState>, now: serde_json::Value) -> Res<()> {
+    *state.remote_state.lock().unwrap() = now;
+    Ok(())
+}

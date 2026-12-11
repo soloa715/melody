@@ -22,6 +22,7 @@
     { route: { name: 'albums' }, label: 'Albums', icon: 'album' },
     { route: { name: 'artists' }, label: 'Artists', icon: 'artist' },
     { route: { name: 'favorites' }, label: 'Favorites', icon: 'heart' },
+    { route: { name: 'recap' }, label: 'Recap', icon: 'sparkle' },
   ];
 
   const online: { route: Route; label: string; icon: string }[] = [

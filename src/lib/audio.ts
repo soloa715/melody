@@ -38,6 +38,8 @@ export interface AudioSettings {
   rgPreamp: number;
   speed: number;
   visualizer: VisualizerMode;
+  /** Keep playing similar songs from the library when the queue ends. */
+  autoDj: boolean;
 }
 
 export const DEFAULT_AUDIO: AudioSettings = {
@@ -51,6 +53,7 @@ export const DEFAULT_AUDIO: AudioSettings = {
   rgPreamp: 0,
   speed: 1,
   visualizer: 'bars',
+  autoDj: false,
 };
 
 const KEY = 'melody.audio';

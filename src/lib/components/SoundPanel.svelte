@@ -98,6 +98,14 @@
         />
         <span>Gapless playback (no silence between songs)</span>
       </label>
+      <label class="check">
+        <input
+          type="checkbox"
+          checked={fx.autoDj}
+          onchange={(e) => player.setAutoDj(e.currentTarget.checked)}
+        />
+        <span>Auto DJ (keep playing similar songs when the queue ends)</span>
+      </label>
     </section>
 
     <section>

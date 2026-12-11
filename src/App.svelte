@@ -32,6 +32,9 @@
   import SmartView from './lib/views/SmartView.svelte';
   import Duplicates from './lib/views/Duplicates.svelte';
   import TagEditor from './lib/components/TagEditor.svelte';
+  import Recap from './lib/views/Recap.svelte';
+  import MiniPlayer from './lib/components/MiniPlayer.svelte';
+  import { remote, setMini, theme, updateArtAccent } from './lib/extras.svelte';
 
   let main: HTMLElement | undefined = $state();
   let ready = $state(false);
@@ -45,6 +48,7 @@
       }
       await initServer();
       player.init();
+      remote.init();
       await library.refresh();
       // Pick up songs added or removed while Melody was closed.
       if (isTauri && library.folders.length) library.rescan(true);
@@ -61,7 +65,14 @@
       settings.theme === 'dark' ||
       (settings.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
     root.dataset.theme = dark ? 'dark' : 'light';
-    root.style.setProperty('--accent', settings.accent);
+    root.style.setProperty('--accent', theme.artAccent ?? settings.accent);
+  });
+
+  // Album-art colours follow the playing song.
+  $effect(() => {
+    void player.current?.art;
+    void settings.artTheme;
+    updateArtAccent();
   });
 
   // Scroll to top on navigation.
@@ -116,6 +127,7 @@
     else if (k === '[') player.setSpeed(player.fx.speed - 0.05);
     else if (k === ']') player.setSpeed(player.fx.speed + 0.05);
     else if (k === '\\') player.cycleLoop();
+    else if (k === 'p') setMini(!nav.mini);
     else if (k === 'Escape') nav.nowPlaying = false;
     else if (k === 'Backspace') nav.back();
   }
@@ -123,87 +135,93 @@
 
 <svelte:window onkeydown={onKey} onclick={onClick} />
 
-<div class="app">
-  <Sidebar />
-  <div class="content">
-    <main bind:this={main}>
-      {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'audius', 'archive', 'connect', 'jamendo', 'import'].includes(nav.route.name)}
-        <button class="back icon" aria-label="Back" onclick={() => nav.back()}>
-          <Icon name="back" size={22} />
-        </button>
+{#if nav.mini}
+  <MiniPlayer />
+{:else}
+  <div class="app">
+    <Sidebar />
+    <div class="content">
+      <main bind:this={main}>
+        {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'audius', 'archive', 'connect', 'jamendo', 'import'].includes(nav.route.name)}
+          <button class="back icon" aria-label="Back" onclick={() => nav.back()}>
+            <Icon name="back" size={22} />
+          </button>
+        {/if}
+        {#if !ready}
+          <div class="loading">Loading your library…</div>
+        {:else if nav.route.name === 'home'}
+          <Home />
+        {:else if nav.route.name === 'songs'}
+          <Songs />
+        {:else if nav.route.name === 'albums'}
+          <Albums />
+        {:else if nav.route.name === 'album'}
+          {#key nav.route.album + nav.route.artist}
+            <AlbumView album={nav.route.album} artist={nav.route.artist} />
+          {/key}
+        {:else if nav.route.name === 'artists'}
+          <Artists />
+        {:else if nav.route.name === 'artist'}
+          {#key nav.route.artist}
+            <ArtistView artist={nav.route.artist} />
+          {/key}
+        {:else if nav.route.name === 'favorites'}
+          <Favorites />
+        {:else if nav.route.name === 'playlist'}
+          <PlaylistView id={nav.route.id} />
+        {:else if nav.route.name === 'search'}
+          <Search query={nav.route.query} />
+        {:else if nav.route.name === 'settings'}
+          <Settings />
+        {:else if nav.route.name === 'radio'}
+          <Radio />
+        {:else if nav.route.name === 'podcasts'}
+          <Podcasts />
+        {:else if nav.route.name === 'audius'}
+          <Audius />
+        {:else if nav.route.name === 'archive'}
+          <Archive />
+        {:else if nav.route.name === 'server'}
+          {#key nav.route.id}
+            <ServerView id={nav.route.id} />
+          {/key}
+        {:else if nav.route.name === 'item'}
+          {#key nav.route.source + nav.route.kind + nav.route.id}
+            <ItemPage
+              source={nav.route.source}
+              kind={nav.route.kind}
+              id={nav.route.id}
+              title={nav.route.title}
+            />
+          {/key}
+        {:else if nav.route.name === 'jamendo'}
+          <Jamendo />
+        {:else if nav.route.name === 'import'}
+          <Import />
+        {:else if nav.route.name === 'smart'}
+          {#key nav.route.id}
+            <SmartView id={nav.route.id} />
+          {/key}
+        {:else if nav.route.name === 'duplicates'}
+          <Duplicates />
+        {:else if nav.route.name === 'recap'}
+          <Recap />
+        {:else if nav.route.name === 'connect'}
+          <Connect />
+        {/if}
+      </main>
+      {#if nav.nowPlaying}
+        <NowPlaying />
       {/if}
-      {#if !ready}
-        <div class="loading">Loading your library…</div>
-      {:else if nav.route.name === 'home'}
-        <Home />
-      {:else if nav.route.name === 'songs'}
-        <Songs />
-      {:else if nav.route.name === 'albums'}
-        <Albums />
-      {:else if nav.route.name === 'album'}
-        {#key nav.route.album + nav.route.artist}
-          <AlbumView album={nav.route.album} artist={nav.route.artist} />
-        {/key}
-      {:else if nav.route.name === 'artists'}
-        <Artists />
-      {:else if nav.route.name === 'artist'}
-        {#key nav.route.artist}
-          <ArtistView artist={nav.route.artist} />
-        {/key}
-      {:else if nav.route.name === 'favorites'}
-        <Favorites />
-      {:else if nav.route.name === 'playlist'}
-        <PlaylistView id={nav.route.id} />
-      {:else if nav.route.name === 'search'}
-        <Search query={nav.route.query} />
-      {:else if nav.route.name === 'settings'}
-        <Settings />
-      {:else if nav.route.name === 'radio'}
-        <Radio />
-      {:else if nav.route.name === 'podcasts'}
-        <Podcasts />
-      {:else if nav.route.name === 'audius'}
-        <Audius />
-      {:else if nav.route.name === 'archive'}
-        <Archive />
-      {:else if nav.route.name === 'server'}
-        {#key nav.route.id}
-          <ServerView id={nav.route.id} />
-        {/key}
-      {:else if nav.route.name === 'item'}
-        {#key nav.route.source + nav.route.kind + nav.route.id}
-          <ItemPage
-            source={nav.route.source}
-            kind={nav.route.kind}
-            id={nav.route.id}
-            title={nav.route.title}
-          />
-        {/key}
-      {:else if nav.route.name === 'jamendo'}
-        <Jamendo />
-      {:else if nav.route.name === 'import'}
-        <Import />
-      {:else if nav.route.name === 'smart'}
-        {#key nav.route.id}
-          <SmartView id={nav.route.id} />
-        {/key}
-      {:else if nav.route.name === 'duplicates'}
-        <Duplicates />
-      {:else if nav.route.name === 'connect'}
-        <Connect />
-      {/if}
-    </main>
-    {#if nav.nowPlaying}
-      <NowPlaying />
+    </div>
+    {#if nav.queueOpen}
+      <QueuePanel />
+    {:else if nav.soundOpen}
+      <SoundPanel />
     {/if}
+    <div class="player"><PlayerBar /></div>
   </div>
-  {#if nav.queueOpen}
-    <QueuePanel />
-  {:else if nav.soundOpen}
-    <SoundPanel />
-  {/if}
-  <div class="player"><PlayerBar /></div>
-</div>
+{/if}
 <Overlays />
 <TagEditor />
 

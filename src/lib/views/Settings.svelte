@@ -2,6 +2,7 @@
   import { api, isTauri, pickFolder } from '../api';
   import { library, nav, saveSettings, settings, toast } from '../state.svelte';
   import Icon from '../components/Icon.svelte';
+  import { remote } from '../extras.svelte';
 
   const ACCENTS = [
     '#00d9ff',
@@ -21,6 +22,19 @@
 
   let lbUser = $state('');
   let lbToken = $state('');
+  async function startRemote() {
+    try {
+      await remote.start();
+    } catch (e) {
+      toast(`Could not start the remote: ${e}`);
+    }
+  }
+  async function copyRemote() {
+    if (!remote.url) return;
+    await navigator.clipboard.writeText(remote.url).catch(() => {});
+    toast('Link copied');
+  }
+
   api.listenbrainzUser().then((u) => (lbUser = u));
   async function connectLb(e: SubmitEvent) {
     e.preventDefault();
@@ -121,6 +135,10 @@
       <input type="checkbox" bind:checked={settings.blurBackground} />
       <span>Blurred album art behind Now Playing</span>
     </label>
+    <label class="field check">
+      <input type="checkbox" bind:checked={settings.artTheme} />
+      <span>Take the accent color from the album art of the playing song</span>
+    </label>
   </section>
 
   <section>
@@ -151,6 +169,28 @@
         </label>
         <button class="btn" type="submit" disabled={!lbToken.trim()}>Connect</button>
       </form>
+    {/if}
+  </section>
+
+  <section>
+    <h2>Phone remote</h2>
+    {#if !isTauri}
+      <p class="muted small">The phone remote works in the desktop app.</p>
+    {:else if remote.url}
+      <p>
+        Open this address on a phone or tablet on the same Wi-Fi to control Melody:
+        <br /><b class="url">{remote.url}</b>
+      </p>
+      <div class="row-btns">
+        <button class="btn" onclick={copyRemote}>Copy link</button>
+        <button class="btn" onclick={() => remote.stop()}>Turn off</button>
+      </div>
+    {:else}
+      <p class="muted small">
+        Control playback from any phone on your network with a web page. No app to install; the link
+        has a secret key so only people you share it with can use it.
+      </p>
+      <button class="btn" onclick={startRemote}>Turn on</button>
     {/if}
   </section>
 
@@ -214,6 +254,8 @@
       <dd>Slower / faster</dd>
       <dt>\</dt>
       <dd>A-B loop: set start, set end, clear</dd>
+      <dt>P</dt>
+      <dd>Mini player</dd>
       <dt>Ctrl + F</dt>
       <dd>Search</dd>
     </dl>
@@ -267,6 +309,14 @@
   }
   .field.check {
     justify-content: flex-start;
+  }
+  .url {
+    user-select: text;
+    word-break: break-all;
+  }
+  .row-btns {
+    display: flex;
+    gap: 8px;
   }
   .field input[type='checkbox'] {
     width: 18px;
