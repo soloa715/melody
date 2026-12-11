@@ -41,6 +41,14 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 - 👀 **Folder watching**: songs copied into or deleted from your music folders show up without a rescan.
 - 📈 **ListenBrainz scrobbling** with "playing now", using the token from your ListenBrainz settings.
 
+### Listening extras
+
+- 🎧 **Auto DJ** (Sound panel): when the queue runs out, Melody keeps going with similar songs from your library, by artist, genre and era, skipping what you just heard.
+- 📊 **Recap**: hours listened, top songs, artists, albums and genres, and when in the day you listen, for the last 7 or 30 days, this year or all time.
+- 🪟 **Mini player** (P, or the button next to the volume): a small always-on-top window with cover, controls and seek bar.
+- 📱 **Phone remote** (Settings → Phone remote): open a link on any phone on the same Wi-Fi to play, pause, skip, seek and change volume. The link carries a random key; nothing to install.
+- 🎨 **Album-art colours** (Settings → Appearance): the accent colour follows the cover of the song that's playing.
+
 ### Online sources
 
 - 📻 **Internet radio**: tens of thousands of stations from [Radio Browser](https://www.radio-browser.info), by genre, country or name, plus all [SomaFM](https://somafm.com) channels. Save favourite stations.
@@ -58,7 +66,7 @@ Online songs work like local ones: queue them, favourite them, add them to playl
 
 ### Coming next
 
-More sources (cloud drives, MusicBrainz artwork, previews), Last.fm, Auto DJ, mini player, casting and signed release builds. See the plan in the project.
+More sources (cloud drives, MusicBrainz artwork, previews), Last.fm, Discord status, casting and signed release builds. See the plan in the project.
 
 ## 🚀 Quick start
 

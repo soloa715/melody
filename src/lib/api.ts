@@ -151,6 +151,26 @@ export interface TagEdit {
   disc_number?: string;
 }
 
+export interface Count {
+  name: string;
+  detail: string;
+  plays: number;
+  art: string | null;
+}
+
+export interface Recap {
+  plays: number;
+  seconds: number;
+  tracks: number;
+  artists: number;
+  top_tracks: [Track, number][];
+  top_artists: Count[];
+  top_albums: Count[];
+  top_genres: Count[];
+  by_hour: number[];
+  first_play: number | null;
+}
+
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
 let mock: ((cmd: string, args: Record<string, unknown>) => unknown) | null = null;
@@ -273,6 +293,14 @@ export const api = {
   findDuplicates: () => call<Track[][]>('find_duplicates'),
   removeFromLibrary: (ids: string[]) => call<void>('remove_from_library', { ids }),
   editTags: (ids: string[], edit: TagEdit) => call<Track[]>('edit_tags', { ids, edit }),
+
+  getRecap: (since: number, until: number, utcOffset: number) =>
+    call<Recap>('get_recap', { since, until, utcOffset }),
+  autoDj: (seed: Track, exclude: string[]) => call<Track[]>('auto_dj', { seed, exclude }),
+  remoteStart: () => call<string>('remote_start'),
+  remoteStop: () => call<void>('remote_stop'),
+  remoteStatus: () => call<string | null>('remote_status'),
+  remoteUpdate: (now: Record<string, unknown>) => call<void>('remote_update', { now }),
 
   getPlaylists: () => call<Playlist[]>('get_playlists'),
   createPlaylist: (name: string) => call<Playlist>('create_playlist', { name }),

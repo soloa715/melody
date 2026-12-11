@@ -4,6 +4,7 @@ mod commands;
 mod db;
 mod import;
 mod lyrics;
+mod remote;
 mod scanner;
 mod server;
 mod smart;
@@ -24,6 +25,8 @@ pub struct AppState {
     pub token: String,
     pub scanning: Arc<AtomicBool>,
     pub watcher: Mutex<Option<watcher::Handle>>,
+    pub remote: Mutex<Option<remote::Remote>>,
+    pub remote_state: remote::Shared,
 }
 
 fn random_token() -> String {
@@ -68,6 +71,8 @@ fn init_state(app: &tauri::App) -> anyhow::Result<AppState> {
         token,
         scanning: Arc::new(AtomicBool::new(false)),
         watcher: Mutex::new(None),
+        remote: Mutex::new(None),
+        remote_state: Default::default(),
     })
 }
 
@@ -203,6 +208,12 @@ pub fn run() {
             commands::find_duplicates,
             commands::remove_from_library,
             commands::edit_tags,
+            commands::get_recap,
+            commands::auto_dj,
+            commands::remote_start,
+            commands::remote_stop,
+            commands::remote_status,
+            commands::remote_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Melody");

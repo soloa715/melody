@@ -69,6 +69,31 @@ pub struct Playlist {
     pub track_count: i64,
 }
 
+/// A name with a play count, for recap charts.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Count {
+    pub name: String,
+    pub detail: String,
+    pub plays: i64,
+    pub art: Option<String>,
+}
+
+/// Listening summary for a period.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+pub struct Recap {
+    pub plays: i64,
+    pub seconds: f64,
+    pub tracks: i64,
+    pub artists: i64,
+    pub top_tracks: Vec<(Track, i64)>,
+    pub top_artists: Vec<Count>,
+    pub top_albums: Vec<Count>,
+    pub top_genres: Vec<Count>,
+    /// Plays per hour of the day (local time is applied by the frontend via `utc_offset`).
+    pub by_hour: Vec<i64>,
+    pub first_play: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Stats {
     pub tracks: i64,
@@ -574,6 +599,139 @@ impl Db {
         self.query_tracks("WHERE source = ? ORDER BY title COLLATE NOCASE", [source])
     }
 
+    // ---------- recap & auto DJ ----------
+
+    /// Listening summary between two unix times. `utc_offset` (seconds) shifts the
+    /// hour-of-day chart into the user's time zone.
+    pub fn recap(&self, since: i64, until: i64, utc_offset: i64) -> Result<Recap> {
+        let mut r = Recap::default();
+        let (plays, seconds, tracks, artists, first): (i64, f64, i64, i64, Option<i64>) =
+            self.conn.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(t.duration), 0), COUNT(DISTINCT t.id),
+                        COUNT(DISTINCT lower(t.artist)), MIN(p.played_at)
+                 FROM plays p JOIN tracks t ON t.id = p.track_id
+                 WHERE p.played_at >= ?1 AND p.played_at < ?2",
+                params![since, until],
+                |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?, x.get(4)?)),
+            )?;
+        r.plays = plays;
+        r.seconds = seconds;
+        r.tracks = tracks;
+        r.artists = artists;
+        r.first_play = first;
+
+        let cols = TRACK_COLS
+            .split(',')
+            .map(|c| format!("t.{}", c.trim()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let mut st = self.conn.prepare(&format!(
+            "SELECT {cols}, COUNT(*) AS n FROM plays p JOIN tracks t ON t.id = p.track_id
+             WHERE p.played_at >= ?1 AND p.played_at < ?2
+             GROUP BY t.id ORDER BY n DESC, MAX(p.played_at) DESC LIMIT 10"
+        ))?;
+        r.top_tracks = st
+            .query_map(params![since, until], |x| {
+                Ok((track_from_row(x)?, x.get(20)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+
+        let counts = |group: &str, detail: &str| -> Result<Vec<Count>> {
+            let mut st = self.conn.prepare(&format!(
+                "SELECT {group}, {detail}, COUNT(*) AS n, MAX(t.art) FROM plays p
+                 JOIN tracks t ON t.id = p.track_id
+                 WHERE p.played_at >= ?1 AND p.played_at < ?2 AND COALESCE({group}, '') <> ''
+                 GROUP BY lower({group}) ORDER BY n DESC LIMIT 10"
+            ))?;
+            let rows = st.query_map(params![since, until], |x| {
+                Ok(Count {
+                    name: x.get(0)?,
+                    detail: x.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    plays: x.get(2)?,
+                    art: x.get(3)?,
+                })
+            })?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        };
+        r.top_artists = counts("t.artist", "''")?;
+        r.top_albums = counts("t.album", "COALESCE(t.album_artist, t.artist)")?;
+        r.top_genres = counts("t.genre", "''")?;
+
+        r.by_hour = vec![0; 24];
+        let mut st = self.conn.prepare(
+            "SELECT ((played_at + ?3) / 3600) % 24 AS h, COUNT(*) FROM plays
+             WHERE played_at >= ?1 AND played_at < ?2 GROUP BY h",
+        )?;
+        for row in st.query_map(params![since, until, utc_offset], |x| {
+            Ok((x.get::<_, i64>(0)?, x.get::<_, i64>(1)?))
+        })? {
+            let (h, n) = row?;
+            if (0..24).contains(&h) {
+                r.by_hour[h as usize] = n;
+            }
+        }
+        Ok(r)
+    }
+
+    /// Songs to play after `seed` when the queue runs out: the same artist, album artist
+    /// or genre first, favourites and often-played songs weighted up, nothing played in
+    /// the last hour and nothing in `exclude`.
+    pub fn auto_dj(&self, seed: &Track, exclude: &[String], count: usize) -> Result<Vec<Track>> {
+        let recent = now() - 3600;
+        let all = self.query_tracks(
+            "WHERE source NOT IN ('radio', 'podcast') AND COALESCE(last_played, 0) < ?",
+            [recent],
+        )?;
+        let ex: std::collections::HashSet<&str> = exclude.iter().map(String::as_str).collect();
+        let low = |s: &str| s.trim().to_lowercase();
+        let artist = low(&seed.artist);
+        let album_artist = low(seed.album_artist.as_deref().unwrap_or(&seed.artist));
+        let genre = low(seed.genre.as_deref().unwrap_or(""));
+        let decade = seed.year.map(|y| y / 10);
+        let mut scored: Vec<(f64, Track)> = all
+            .into_iter()
+            .filter(|t| t.id != seed.id && !ex.contains(t.id.as_str()))
+            .map(|t| {
+                let mut s = 0.0;
+                if low(&t.artist) == artist {
+                    s += 3.0;
+                }
+                if low(t.album_artist.as_deref().unwrap_or(&t.artist)) == album_artist {
+                    s += 1.5;
+                }
+                if !genre.is_empty() && low(t.genre.as_deref().unwrap_or("")) == genre {
+                    s += 2.0;
+                }
+                if decade.is_some() && t.year.map(|y| y / 10) == decade {
+                    s += 0.5;
+                }
+                if t.favorite {
+                    s += 1.0;
+                }
+                s += (t.play_count as f64).ln_1p() * 0.3;
+                // A little randomness so the same seed doesn't always give the same mix.
+                s += rand::random::<f64>() * 1.5;
+                (s, t)
+            })
+            .collect();
+        scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+        // Avoid long runs of one artist.
+        let mut out: Vec<Track> = Vec::new();
+        let mut per_artist: std::collections::HashMap<String, usize> = Default::default();
+        for (_, t) in scored {
+            let n = per_artist.entry(low(&t.artist)).or_default();
+            if *n >= 2 {
+                continue;
+            }
+            *n += 1;
+            out.push(t);
+            if out.len() >= count {
+                break;
+            }
+        }
+        Ok(out)
+    }
+
     // ---------- smart playlists ----------
 
     pub fn smart_playlists(&self) -> Result<Vec<crate::smart::SmartPlaylist>> {
@@ -857,5 +1015,36 @@ mod tests {
         assert_eq!(dups[0].len(), 2);
         db.remove_tracks(&["b".into()]).unwrap();
         assert!(db.duplicates().unwrap().is_empty());
+    }
+
+    #[test]
+    fn recap_and_auto_dj() {
+        let db = Db::memory().unwrap();
+        let mut a = track("a", "/m/a.mp3", "X");
+        a.genre = Some("Jazz".into());
+        let mut b = track("b", "/m/b.mp3", "X");
+        b.genre = Some("Jazz".into());
+        b.artist = "Other".into();
+        let mut c = track("c", "/m/c.mp3", "Y");
+        c.genre = Some("Metal".into());
+        c.artist = "Loud".into();
+        for t in [&a, &b, &c] {
+            db.upsert_track(t, 1, 1).unwrap();
+        }
+        db.record_play("a").unwrap();
+        db.record_play("a").unwrap();
+        db.record_play("c").unwrap();
+        let r = db.recap(0, now() + 10, 0).unwrap();
+        assert_eq!(r.plays, 3);
+        assert_eq!(r.tracks, 2);
+        assert_eq!(r.top_tracks[0].0.id, "a");
+        assert_eq!(r.top_tracks[0].1, 2);
+        assert_eq!(r.top_genres[0].name, "Jazz");
+        assert_eq!(r.by_hour.iter().sum::<i64>(), 3);
+        // a and c were just played, so only b can come next; b shares a's genre.
+        let next = db.auto_dj(&a, &[], 5).unwrap();
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].id, "b");
+        assert!(db.auto_dj(&a, &["b".into()], 5).unwrap().is_empty());
     }
 }

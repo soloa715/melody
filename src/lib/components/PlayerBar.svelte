@@ -6,6 +6,7 @@
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Seek from './Seek.svelte';
+  import { setMini } from '../extras.svelte';
 
   let t = $derived(player.current);
   let volIcon = $derived(
@@ -121,6 +122,14 @@
         name={player.sleepAt !== null || player.sleepEndOfTrack ? 'moon' : 'sliders'}
         size={18}
       />
+    </button>
+    <button
+      class="icon small"
+      aria-label="Mini player"
+      title="Mini player (P)"
+      onclick={() => setMini(true)}
+    >
+      <Icon name="mini" size={18} />
     </button>
     <button class="icon small" aria-label="Mute" onclick={() => player.toggleMute()}>
       <Icon name={volIcon} size={18} />

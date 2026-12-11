@@ -1,6 +1,7 @@
 <script lang="ts" module>
   // Simple 24×24 stroke/fill icons.
   const PATHS: Record<string, string> = {
+    mini: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1" fill="currentColor" stroke="none"/>',
     play: '<path d="M7 4.5v15l13-7.5z" fill="currentColor" stroke="none"/>',
     pause:
       '<rect x="6" y="4.5" width="4" height="15" rx="1" fill="currentColor" stroke="none"/><rect x="14" y="4.5" width="4" height="15" rx="1" fill="currentColor" stroke="none"/>',

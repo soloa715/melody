@@ -168,6 +168,7 @@ export function installDemo() {
     },
   ];
   const subs: typeof pods = [];
+  let remoteUrl: string | null = null;
   const servers = [
     {
       id: 'sub-demo',
@@ -384,6 +385,54 @@ export function installDemo() {
           }),
         );
       }
+      case 'get_recap': {
+        const top = tracks.slice(0, 8).map((t, i) => [t, 24 - i * 3] as const);
+        const counts = (key: 'artist' | 'album') => {
+          const m = new Map<
+            string,
+            { name: string; detail: string; plays: number; art: string | null }
+          >();
+          for (const [t, n] of top) {
+            const c = m.get(t[key]) ?? {
+              name: t[key],
+              detail: key === 'album' ? t.artist : '',
+              plays: 0,
+              art: t.art,
+            };
+            c.plays += n;
+            m.set(t[key], c);
+          }
+          return [...m.values()].sort((x, y) => y.plays - x.plays);
+        };
+        return {
+          plays: 132,
+          seconds: 132 * 214,
+          tracks: 41,
+          artists: 9,
+          top_tracks: top,
+          top_artists: counts('artist'),
+          top_albums: counts('album'),
+          top_genres: [
+            { name: 'electronic', detail: '', plays: 70, art: null },
+            { name: 'jazz', detail: '', plays: 38, art: null },
+            { name: 'ambient', detail: '', plays: 24, art: null },
+          ],
+          by_hour: [1, 0, 0, 0, 0, 0, 1, 3, 6, 8, 7, 5, 6, 7, 6, 5, 6, 8, 11, 14, 13, 10, 6, 3],
+          first_play: Math.floor(Date.now() / 1000) - 86400 * 28,
+        };
+      }
+      case 'auto_dj':
+        return tracks.filter((t) => !a.exclude.includes(t.id)).slice(0, 5);
+      case 'remote_status':
+        return remoteUrl;
+      case 'remote_start':
+        remoteUrl = 'http://192.168.1.20:8765/?k=demo-key-1234';
+        return remoteUrl;
+      case 'remote_stop':
+        remoteUrl = null;
+        return null;
+      case 'remote_update':
+        return null;
       case 'find_duplicates':
         return [[tracks[0], { ...tracks[0], id: 'dup', uri: 'demo-copy.flac' }]];
       case 'remove_from_library':

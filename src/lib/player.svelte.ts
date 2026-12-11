@@ -257,6 +257,33 @@ class Player {
     this.saveFx();
   }
 
+  setAutoDj(on: boolean) {
+    this.fx.autoDj = on;
+    this.saveFx();
+  }
+
+  private djBusy = false;
+  /** Appends songs like the current one; resolves true if any were added. */
+  private async refill(): Promise<boolean> {
+    const seed = this.current;
+    if (!seed || this.djBusy || isLive(seed)) return false;
+    this.djBusy = true;
+    try {
+      const more = await api.autoDj(
+        $state.snapshot(seed) as Track,
+        this.queue.slice(-200).map((t) => t.id),
+      );
+      if (!more.length) return false;
+      this.queue.push(...more);
+      this.save();
+      return true;
+    } catch {
+      return false;
+    } finally {
+      this.djBusy = false;
+    }
+  }
+
   setVisualizer(mode: AudioSettings['visualizer']) {
     this.fx.visualizer = mode;
     this.saveFx();
@@ -318,7 +345,11 @@ class Player {
     const d = a.duration;
     if (!isFinite(d) || d <= 0) return;
     const ni = this.nextIndex();
-    if (ni < 0) return;
+    if (ni < 0) {
+      // Auto DJ tops the queue up shortly before the last song ends.
+      if (this.fx.autoDj && this.repeat === 'off' && d - a.currentTime < 30) this.refill();
+      return;
+    }
     const lead = transitionLead(this.fx, !!this.ctx);
     if (lead < 0) return;
     const left = (d - a.currentTime) / (a.playbackRate || 1);
@@ -472,7 +503,15 @@ class Player {
     if (this.index < this.queue.length - 1) this.index++;
     else if (this.repeat === 'all') this.index = 0;
     else {
-      if (auto) {
+      if (auto && this.fx.autoDj) {
+        this.refill().then((added) => {
+          if (added) this.next(true);
+          else {
+            this.pause();
+            this.seek(0);
+          }
+        });
+      } else if (auto) {
         this.pause();
         this.seek(0);
       }
