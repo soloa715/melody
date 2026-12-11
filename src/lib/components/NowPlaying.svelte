@@ -8,6 +8,7 @@
   import Icon from './Icon.svelte';
   import LyricView from './LyricView.svelte';
   import Seek from './Seek.svelte';
+  import Visualizer from './Visualizer.svelte';
 
   let t = $derived(player.current);
   let lyrics = $state<Lyrics | null>(null);
@@ -85,6 +86,9 @@
 <section class="np" class:blur={settings.blurBackground}>
   {#if bg && settings.blurBackground}
     <div class="bg" style:background-image="url({bg})"></div>
+  {/if}
+  {#if t && player.fx.visualizer !== 'off'}
+    <Visualizer mode={player.fx.visualizer} />
   {/if}
   <header>
     <button class="icon" aria-label="Close" onclick={() => (nav.nowPlaying = false)}>
@@ -276,6 +280,11 @@
     gap: 40px;
     padding: 0 48px 24px;
     min-height: 0;
+  }
+  header,
+  .body {
+    position: relative;
+    z-index: 1;
   }
   .side {
     display: flex;

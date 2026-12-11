@@ -7,6 +7,7 @@
   import PlayerBar from './lib/components/PlayerBar.svelte';
   import NowPlaying from './lib/components/NowPlaying.svelte';
   import QueuePanel from './lib/components/QueuePanel.svelte';
+  import SoundPanel from './lib/components/SoundPanel.svelte';
   import Overlays from './lib/components/Overlays.svelte';
   import Icon from './lib/components/Icon.svelte';
   import Home from './lib/views/Home.svelte';
@@ -34,7 +35,11 @@
 
   onMount(async () => {
     try {
-      if (!isTauri) (await import('./lib/demo')).installDemo();
+      if (!isTauri) {
+        (await import('./lib/demo')).installDemo();
+        // Handy for poking at the player from the browser console in demo mode.
+        if (import.meta.env.DEV) (window as unknown as { player: unknown }).player = player;
+      }
       await initServer();
       player.init();
       await library.refresh();
@@ -103,7 +108,11 @@
     else if (k === 's') player.toggleShuffle();
     else if (k === 'r') player.cycleRepeat();
     else if (k === 'l') nav.nowPlaying = !nav.nowPlaying;
-    else if (k === 'q') nav.queueOpen = !nav.queueOpen;
+    else if (k === 'q') ((nav.queueOpen = !nav.queueOpen), (nav.soundOpen = false));
+    else if (k === 'e') ((nav.soundOpen = !nav.soundOpen), (nav.queueOpen = false));
+    else if (k === '[') player.setSpeed(player.fx.speed - 0.05);
+    else if (k === ']') player.setSpeed(player.fx.speed + 0.05);
+    else if (k === '\\') player.cycleLoop();
     else if (k === 'Escape') nav.nowPlaying = false;
     else if (k === 'Backspace') nav.back();
   }
@@ -181,6 +190,8 @@
   </div>
   {#if nav.queueOpen}
     <QueuePanel />
+  {:else if nav.soundOpen}
+    <SoundPanel />
   {/if}
   <div class="player"><PlayerBar /></div>
 </div>

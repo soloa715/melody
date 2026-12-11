@@ -66,6 +66,18 @@ fn folder_cover(dir: &Path, art_dir: &Path) -> Option<String> {
     None
 }
 
+/// Reads a ReplayGain value such as "-6.54 dB" or "+1.2".
+pub fn parse_gain(s: &str) -> Option<f64> {
+    let n: String = s
+        .trim()
+        .trim_end_matches(|c: char| c.is_alphabetic() || c.is_whitespace())
+        .trim_start_matches('+')
+        .to_string();
+    n.parse::<f64>()
+        .ok()
+        .filter(|g| g.is_finite() && g.abs() < 60.0)
+}
+
 pub fn read_track(path: &Path, art_dir: &Path) -> Result<Track> {
     let uri = path.to_string_lossy().to_string();
     let stem = path
@@ -111,6 +123,12 @@ pub fn read_track(path: &Path, art_dir: &Path) -> Result<Track> {
                 .and_then(|d| d.get(..4))
                 .and_then(|y| y.parse().ok())
         });
+        t.track_gain = tag
+            .get_string(&ItemKey::ReplayGainTrackGain)
+            .and_then(parse_gain);
+        t.album_gain = tag
+            .get_string(&ItemKey::ReplayGainAlbumGain)
+            .and_then(parse_gain);
         let pic = tag
             .pictures()
             .iter()
@@ -276,5 +294,13 @@ mod tests {
         assert_eq!(p.removed, 1);
         assert_eq!(db.lock().unwrap().tracks().unwrap().len(), 1);
         std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn parses_replaygain_values() {
+        assert_eq!(parse_gain("-6.54 dB"), Some(-6.54));
+        assert_eq!(parse_gain("+1.20 dB"), Some(1.2));
+        assert_eq!(parse_gain("0.5"), Some(0.5));
+        assert_eq!(parse_gain("loud"), None);
     }
 }

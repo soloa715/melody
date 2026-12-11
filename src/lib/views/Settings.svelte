@@ -159,6 +159,12 @@
       <dd>Now playing & lyrics</dd>
       <dt>Q</dt>
       <dd>Queue</dd>
+      <dt>E</dt>
+      <dd>Sound: equalizer, crossfade, speed, sleep timer</dd>
+      <dt>[ / ]</dt>
+      <dd>Slower / faster</dd>
+      <dt>\</dt>
+      <dd>A-B loop: set start, set end, clear</dd>
       <dt>Ctrl + F</dt>
       <dd>Search</dd>
     </dl>
