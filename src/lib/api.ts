@@ -21,6 +21,37 @@ export interface Track {
   play_count: number;
   last_played: number | null;
   favorite: boolean;
+  extra: string | null;
+}
+
+/** Something that opens into more tracks: album, artist, playlist, podcast. */
+export interface Item {
+  id: string;
+  kind: string;
+  title: string;
+  subtitle: string;
+  art: string | null;
+  source: string;
+}
+
+export interface Page {
+  item: Item;
+  tracks: Track[];
+  items: Item[];
+  description: string | null;
+}
+
+export interface SearchResults {
+  tracks: Track[];
+  items: Item[];
+}
+
+export interface Server {
+  id: string;
+  kind: 'subsonic' | 'jellyfin';
+  name: string;
+  url: string;
+  username: string;
 }
 
 export interface Album {
@@ -101,21 +132,29 @@ export async function initServer() {
   if (isTauri) server = await call<{ port: number; token: string }>('server_info');
 }
 
+const base = () => `http://127.0.0.1:${server.port}`;
+
 /** The URL the audio element should play for a track. */
 export function streamUrl(t: Track): string {
   if (!isTauri) return t.uri;
-  const base = `http://127.0.0.1:${server.port}`;
-  if (t.source === 'local') {
-    return `${base}/file?path=${encodeURIComponent(t.uri)}&t=${server.token}`;
-  }
-  return `${base}/proxy?url=${encodeURIComponent(t.uri)}&t=${server.token}`;
+  const tok = `&t=${server.token}`;
+  if (t.source === 'local') return `${base()}/file?path=${encodeURIComponent(t.uri)}${tok}`;
+  // Plain web URLs go through the proxy (for CORS); logical ones (subsonic://…) get resolved.
+  const route = /^https?:/.test(t.uri) ? 'proxy?url' : 'stream?uri';
+  return `${base()}/${route}=${encodeURIComponent(t.uri)}${tok}`;
 }
 
 export function artUrl(art: string | null | undefined): string | null {
   if (!art) return null;
-  if (/^(https?:|data:)/.test(art)) return art;
-  return isTauri ? `http://127.0.0.1:${server.port}/art/${encodeURIComponent(art)}` : null;
+  if (/^(https:|data:|blob:)/.test(art)) return art;
+  if (!isTauri) return null;
+  if (art.startsWith('http:'))
+    return `${base()}/proxy?url=${encodeURIComponent(art)}&t=${server.token}`;
+  if (art.includes('://')) return `${base()}/img?uri=${encodeURIComponent(art)}&t=${server.token}`;
+  return `${base()}/art/${encodeURIComponent(art)}`;
 }
+
+export const isLive = (t: Track | null | undefined) => t?.source === 'radio';
 
 export const api = {
   getFolders: () => call<string[]>('get_folders'),
@@ -134,7 +173,38 @@ export const api = {
   getHome: () => call<Home>('get_home'),
   getFavorites: () => call<Track[]>('get_favorites'),
   setFavorite: (id: string, favorite: boolean) => call<void>('set_favorite', { id, favorite }),
-  recordPlay: (id: string) => call<void>('record_play', { id }),
+  recordPlay: (track: Track) => call<void>('record_track_play', { track }),
+  importTracks: (tracks: Track[]) => call<void>('import_tracks', { tracks }),
+
+  radioTop: () => call<Track[]>('radio_top'),
+  radioSearch: (name: string, tag: string, country: string) =>
+    call<Track[]>('radio_search', { name, tag, country }),
+
+  podcastSearch: (term: string) => call<Item[]>('podcast_search', { term }),
+  podcastTop: () => call<Item[]>('podcast_top'),
+  podcastSubscriptions: () => call<Item[]>('podcast_subscriptions'),
+  podcastSubscribe: (item: Item) => call<void>('podcast_subscribe', { item }),
+  podcastUnsubscribe: (url: string) => call<void>('podcast_unsubscribe', { url }),
+
+  getServers: () => call<Server[]>('get_servers'),
+  connectServer: (kind: string, name: string, url: string, username: string, password: string) =>
+    call<Server>('connect_server', { kind, name, url, username, password }),
+  removeServer: (id: string) => call<void>('remove_server', { id }),
+  serverAlbums: (id: string, list: string, offset = 0) =>
+    call<Item[]>('server_albums', { id, list, offset }),
+  serverArtists: (id: string) => call<Item[]>('server_artists', { id }),
+  serverPlaylists: (id: string) => call<Item[]>('server_playlists', { id }),
+  serverSearch: (id: string, query: string) => call<SearchResults>('server_search', { id, query }),
+
+  openItem: (source: string, kind: string, id: string) =>
+    call<Page>('open_item', { source, kind, id }),
+
+  audiusTrending: (genre: string, time: string) =>
+    call<Track[]>('audius_trending', { genre, time }),
+  audiusSearch: (query: string) => call<SearchResults>('audius_search', { query }),
+
+  archiveSearch: (query: string, collection: string, page = 1) =>
+    call<Item[]>('archive_search', { query, collection, page }),
 
   getPlaylists: () => call<Playlist[]>('get_playlists'),
   createPlaylist: (name: string) => call<Playlist>('create_playlist', { name }),
@@ -146,8 +216,8 @@ export const api = {
   addToPlaylist: (id: string, trackIds: string[]) =>
     call<void>('add_to_playlist', { id, trackIds }),
 
-  getLyrics: (trackId: string, online: boolean) =>
-    call<FoundLyrics | null>('get_lyrics', { trackId, online }),
+  getLyrics: (track: Track, online: boolean) =>
+    call<FoundLyrics | null>('get_lyrics', { track, online }),
   saveLyrics: (trackId: string, text: string) => call<void>('save_lyrics', { trackId, text }),
   deleteSavedLyrics: (trackId: string) => call<void>('delete_saved_lyrics', { trackId }),
 };

@@ -105,7 +105,11 @@
       >
         <Icon name={t.favorite ? 'heart-fill' : 'heart'} size={16} />
       </button>
-      <div class="dur">{formatTime(t.duration)}</div>
+      <div class="dur">
+        {#if t.source === 'radio'}<span class="live">LIVE</span>{:else if t.duration}{formatTime(
+            t.duration,
+          )}{/if}
+      </div>
       <button class="more" aria-label="More" onclick={(e) => context(e, i)}>
         <Icon name="more" size={18} />
       </button>
@@ -192,6 +196,12 @@
     color: var(--muted);
     font-variant-numeric: tabular-nums;
     font-size: 0.9em;
+  }
+  .live {
+    font-size: 0.72em;
+    font-weight: 700;
+    color: var(--danger);
+    letter-spacing: 0.1em;
   }
   .fav,
   .more {

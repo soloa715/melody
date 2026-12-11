@@ -12,6 +12,7 @@ export function formatTime(seconds: number): string {
 export function formatTotal(seconds: number): string {
   const h = Math.floor(seconds / 3600);
   const m = Math.round((seconds % 3600) / 60);
+  if (seconds > 0 && seconds < 60) return `${Math.round(seconds)} sec`;
   if (h >= 24) return `${Math.floor(h / 24)} days ${h % 24} hr`;
   return h ? `${h} hr ${m} min` : `${m} min`;
 }

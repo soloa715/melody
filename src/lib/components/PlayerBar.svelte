@@ -2,6 +2,7 @@
   import { player } from '../player.svelte';
   import { library, nav } from '../state.svelte';
   import { formatTime } from '../format';
+  import { isLive } from '../api';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Seek from './Seek.svelte';
@@ -73,13 +74,17 @@
     </div>
     <div class="progress">
       <span class="time">{formatTime(player.position)}</span>
-      <Seek
-        label="Seek"
-        value={player.position}
-        max={player.duration || t?.duration || 0}
-        onchange={(v) => player.seek(v)}
-      />
-      <span class="time">{formatTime(player.duration || t?.duration || 0)}</span>
+      {#if isLive(t)}
+        <div class="live">LIVE</div>
+      {:else}
+        <Seek
+          label="Seek"
+          value={player.position}
+          max={player.duration || t?.duration || 0}
+          onchange={(v) => player.seek(v)}
+        />
+      {/if}
+      <span class="time">{isLive(t) ? '' : formatTime(player.duration || t?.duration || 0)}</span>
     </div>
   </div>
 
@@ -207,6 +212,16 @@
     font-variant-numeric: tabular-nums;
     min-width: 38px;
     text-align: center;
+  }
+  .live {
+    flex: 1;
+    text-align: center;
+    font-size: 0.72em;
+    font-weight: 700;
+    letter-spacing: 0.15em;
+    color: var(--danger);
+    border-top: 2px solid var(--danger);
+    padding-top: 2px;
   }
   .right {
     display: flex;

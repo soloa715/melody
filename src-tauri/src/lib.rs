@@ -5,6 +5,7 @@ mod db;
 mod lyrics;
 mod scanner;
 mod server;
+mod sources;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -38,7 +39,7 @@ fn init_state(app: &tauri::App) -> anyhow::Result<AppState> {
     for d in [&data, &art_dir, &lyrics_dir] {
         std::fs::create_dir_all(d)?;
     }
-    let db = db::Db::open(&data.join("library.db"))?;
+    let db = Arc::new(Mutex::new(db::Db::open(&data.join("library.db"))?));
     let http = reqwest::Client::builder()
         .user_agent(concat!(
             "Melody/",
@@ -51,10 +52,11 @@ fn init_state(app: &tauri::App) -> anyhow::Result<AppState> {
         token.clone(),
         art_dir.clone(),
         http.clone(),
+        db.clone(),
     ))?;
     log::info!("media server on 127.0.0.1:{port}");
     Ok(AppState {
-        db: Arc::new(Mutex::new(db)),
+        db,
         art_dir,
         lyrics_dir,
         http,
@@ -144,7 +146,6 @@ pub fn run() {
             commands::get_home,
             commands::get_favorites,
             commands::set_favorite,
-            commands::record_play,
             commands::get_playlists,
             commands::create_playlist,
             commands::rename_playlist,
@@ -155,6 +156,27 @@ pub fn run() {
             commands::get_lyrics,
             commands::save_lyrics,
             commands::delete_saved_lyrics,
+            commands::import_tracks,
+            commands::record_track_play,
+            commands::radio_top,
+            commands::radio_search,
+            commands::podcast_search,
+            commands::podcast_top,
+            commands::podcast_feed,
+            commands::podcast_subscriptions,
+            commands::podcast_subscribe,
+            commands::podcast_unsubscribe,
+            commands::get_servers,
+            commands::connect_server,
+            commands::remove_server,
+            commands::server_albums,
+            commands::server_artists,
+            commands::server_playlists,
+            commands::server_search,
+            commands::open_item,
+            commands::audius_trending,
+            commands::audius_search,
+            commands::archive_search,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Melody");

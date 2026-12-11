@@ -2,7 +2,7 @@
 // a Web Audio graph (EQ bands → gain → analyser), which later powers the equalizer,
 // crossfade and visualizer. Audio comes from the local media server (see api.streamUrl).
 
-import { api, artUrl, onEvent, streamUrl, type Track } from './api';
+import { api, artUrl, isLive, onEvent, streamUrl, type Track } from './api';
 
 export type RepeatMode = 'off' | 'all' | 'one';
 
@@ -147,6 +147,7 @@ class Player {
     this.counted = false;
     this.error = null;
     this.loadedId = t.id;
+    if (startAt === 0 && t.source === 'podcast') startAt = this.podcastPosition(t.id);
     this.duration = t.duration;
     this.position = startAt;
     this.audio.src = streamUrl(t);
@@ -336,13 +337,15 @@ class Player {
     this.position = this.audio.currentTime;
     const t = this.current;
     if (t && !this.counted) {
-      const d = this.duration || t.duration;
+      const d = isFinite(this.duration) ? this.duration || t.duration : 0;
       // Same rule scrobblers use: half the track or four minutes, whichever comes first.
-      if (d > 0 && this.position >= Math.min(d / 2, 240)) {
+      const threshold = isLive(t) ? 30 : d > 0 ? Math.min(d / 2, 240) : Infinity;
+      if (this.position >= threshold) {
         this.counted = true;
-        api.recordPlay(t.id).catch(() => {});
+        api.recordPlay($state.snapshot(t) as Track).catch(() => {});
       }
     }
+    if (t?.source === 'podcast') this.savePodcastPosition(t.id, this.position, this.duration);
     if ('mediaSession' in navigator && this.duration > 0 && isFinite(this.duration)) {
       try {
         navigator.mediaSession.setPositionState({
@@ -358,6 +361,7 @@ class Player {
   }
 
   private onEnded() {
+    if (this.current?.source === 'podcast') this.savePodcastPosition(this.current.id, 0, 0);
     if (this.repeat === 'one') {
       this.seek(0);
       this.counted = false;
@@ -398,6 +402,32 @@ class Player {
       album: t.album,
       artwork: art ? [{ src: art, sizes: '512x512' }] : [],
     });
+  }
+
+  // ---------- podcast resume ----------
+
+  private podcastPositions(): Record<string, number> {
+    try {
+      return JSON.parse(localStorage.getItem('melody.podcastPositions') ?? '{}');
+    } catch {
+      return {};
+    }
+  }
+
+  /** Where the user stopped in an episode (0 if new or finished). */
+  podcastPosition(id: string): number {
+    return this.podcastPositions()[id] ?? 0;
+  }
+
+  private lastPodcastSave = 0;
+  private savePodcastPosition(id: string, pos: number, dur: number) {
+    if (pos !== 0 && Date.now() - this.lastPodcastSave < 5000) return;
+    this.lastPodcastSave = Date.now();
+    const all = this.podcastPositions();
+    // Treat the last minute as finished.
+    if (pos < 15 || (dur > 0 && pos > dur - 60)) delete all[id];
+    else all[id] = Math.floor(pos);
+    localStorage.setItem('melody.podcastPositions', JSON.stringify(all));
   }
 
   // ---------- persistence ----------

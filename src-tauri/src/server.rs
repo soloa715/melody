@@ -6,6 +6,9 @@
 //!
 //! * `/file?path=…&t=…`  – a local audio file, with HTTP Range support for seeking
 //! * `/proxy?url=…&t=…`  – a remote stream (radio, podcasts, media servers), passed through
+//! * `/stream?uri=…&t=…` – an online track by its logical URI (`subsonic://…`), resolved
+//!   to an authenticated URL here so credentials never reach the webview
+//! * `/img?uri=…&t=…`    – artwork from a source that needs credentials
 //! * `/art/<name>`       – cached cover art
 //!
 //! `t` is a random token created at startup, so other programs and web pages on the
@@ -29,6 +32,13 @@ use tower_http::{cors::CorsLayer, services::ServeDir, services::ServeFile};
 struct Ctx {
     token: String,
     http: reqwest::Client,
+    db: crate::sources::SharedDb,
+}
+
+#[derive(Deserialize)]
+struct UriQuery {
+    uri: String,
+    t: String,
 }
 
 #[derive(Deserialize)]
@@ -77,13 +87,30 @@ async fn proxy(
     if q.t != ctx.token {
         return StatusCode::FORBIDDEN.into_response();
     }
-    let Ok(url) = url::Url::parse(&q.url) else {
+    forward(&ctx.http, &q.url, &headers).await
+}
+
+async fn stream(State(ctx): State<Ctx>, Query(q): Query<UriQuery>, headers: HeaderMap) -> Response {
+    if q.t != ctx.token {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    match crate::sources::resolve(&ctx.db, &ctx.http, &q.uri).await {
+        Ok(url) => forward(&ctx.http, &url, &headers).await,
+        Err(e) => {
+            log::warn!("can't resolve {}: {e}", q.uri);
+            StatusCode::NOT_FOUND.into_response()
+        }
+    }
+}
+
+async fn forward(http: &reqwest::Client, url: &str, headers: &HeaderMap) -> Response {
+    let Ok(url) = url::Url::parse(url) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
     if !matches!(url.scheme(), "http" | "https") {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    let mut req = ctx.http.get(url);
+    let mut req = http.get(url);
     if let Some(range) = headers.get(header::RANGE) {
         req = req.header(header::RANGE, range);
     }
@@ -109,10 +136,15 @@ async fn proxy(
 }
 
 /// Starts the server on a free port and returns that port.
-pub async fn start(token: String, art_dir: PathBuf, http: reqwest::Client) -> anyhow::Result<u16> {
+pub async fn start(
+    token: String,
+    art_dir: PathBuf,
+    http: reqwest::Client,
+    db: crate::sources::SharedDb,
+) -> anyhow::Result<u16> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
-    let app = router(token, art_dir, http);
+    let app = router(token, art_dir, http, db);
     tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {
             log::error!("media server stopped: {e}");
@@ -121,17 +153,24 @@ pub async fn start(token: String, art_dir: PathBuf, http: reqwest::Client) -> an
     Ok(port)
 }
 
-fn router(token: String, art_dir: PathBuf, http: reqwest::Client) -> Router {
+fn router(
+    token: String,
+    art_dir: PathBuf,
+    http: reqwest::Client,
+    db: crate::sources::SharedDb,
+) -> Router {
     Router::new()
         .route("/file", get(file))
         .route("/proxy", get(proxy))
+        .route("/stream", get(stream))
+        .route("/img", get(stream))
         .nest_service("/art", ServeDir::new(art_dir))
         .layer(CorsLayer::permissive().expose_headers([
             header::CONTENT_RANGE,
             header::CONTENT_LENGTH,
             header::ACCEPT_RANGES,
         ]))
-        .with_state(Ctx { token, http })
+        .with_state(Ctx { token, http, db })
 }
 
 #[cfg(test)]
@@ -145,9 +184,15 @@ mod tests {
         let song = dir.join("song.mp3");
         std::fs::write(&song, b"0123456789").unwrap();
 
-        let port = start("tok".into(), dir.clone(), reqwest::Client::new())
-            .await
-            .unwrap();
+        let db = std::sync::Arc::new(std::sync::Mutex::new(crate::db::Db::memory().unwrap()));
+        let port = start(
+            "tok".into(),
+            dir.clone(),
+            reqwest::Client::new(),
+            db.clone(),
+        )
+        .await
+        .unwrap();
         let base = format!("http://127.0.0.1:{port}");
         let c = reqwest::Client::new();
         let path = song.to_string_lossy().to_string();
@@ -196,6 +241,22 @@ mod tests {
             .unwrap();
         assert_eq!(r.status(), 206);
         assert_eq!(r.bytes().await.unwrap().as_ref(), b"56789");
+
+        // Logical URIs resolve through the database; unknown servers are a 404.
+        let r = c
+            .get(format!("{base}/stream"))
+            .query(&[("uri", "subsonic://nope/1"), ("t", "tok")])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 404);
+        let r = c
+            .get(format!("{base}/stream"))
+            .query(&[("uri", inner.as_str()), ("t", "tok")])
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.bytes().await.unwrap().as_ref(), b"0123456789");
         std::fs::remove_dir_all(dir).ok();
     }
 }
