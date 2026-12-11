@@ -44,7 +44,14 @@
         window.onYouTubeIframeAPIReady = () => {
           const player = new YT.Player('p', {
             videoId: q.get('v'),
-            playerVars: { autoplay: 1, playsinline: 1, rel: 0, origin: location.origin },
+            playerVars: {
+              autoplay: q.get('autoplay') === '0' ? 0 : 1,
+              start: Number(q.get('start')) || 0,
+              playsinline: 1,
+              rel: 0,
+              iv_load_policy: 3,
+              origin: location.origin,
+            },
             events: {
               onReady: () => send({ type: 'ready' }),
               onStateChange: (e) => {
@@ -52,20 +59,30 @@
                 if (s === YT.PlayerState.PLAYING) send({ type: 'play' });
                 else if (s === YT.PlayerState.PAUSED) send({ type: 'pause' });
                 else if (s === YT.PlayerState.ENDED) send({ type: 'ended' });
+                else if (s === YT.PlayerState.BUFFERING) send({ type: 'buffering' });
               },
               onError: (e) => send({ type: 'error', code: e.data }),
             },
           });
           setInterval(() => {
-            if (player.getCurrentTime)
+            const st = player.getPlayerState ? player.getPlayerState() : -1;
+            if (player.getCurrentTime && st === YT.PlayerState.PLAYING)
               send({ type: 'time', time: player.getCurrentTime(), duration: player.getDuration() });
           }, 1000);
           control = {
             play: () => player.playVideo(),
             pause: () => player.pauseVideo(),
-            load: (v) => player.loadVideoById(v),
+            load: (a) => {
+              const o = typeof a === 'string' ? { v: a, start: 0, autoplay: true } : a;
+              const args = { videoId: o.v, startSeconds: o.start || 0 };
+              if (o.autoplay === false) player.cueVideoById(args);
+              else player.loadVideoById(args);
+            },
             seek: (s) => player.seekTo(s, true),
-            volume: (v) => player.setVolume(Math.round(v * 100)),
+            volume: (v) => {
+              player.setVolume(Math.round(v * 100));
+              if (v > 0 && player.isMuted()) player.unMute();
+            },
           };
         };
         script('https://www.youtube.com/iframe_api').catch(() =>
@@ -102,7 +119,11 @@
       addEventListener('message', (e) => {
         const m = e.data;
         if (!m || m.src !== 'melody-app' || !control || !control[m.cmd]) return;
-        control[m.cmd](m.arg);
+        try {
+          control[m.cmd](m.arg);
+        } catch {
+          /* player not ready yet */
+        }
       });
     </script>
   </body>

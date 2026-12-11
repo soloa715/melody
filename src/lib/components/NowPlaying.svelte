@@ -1,7 +1,8 @@
 <script lang="ts">
   import { api, artUrl, isLive, type Track } from '../api';
   import { parseLyrics, type Lyrics } from '../lyrics';
-  import { player } from '../player.svelte';
+  import { isVideo, player } from '../player.svelte';
+  import { video } from '../outside.svelte';
   import { nav, settings, toast } from '../state.svelte';
   import { formatTime } from '../format';
   import Cover from './Cover.svelte';
@@ -115,7 +116,11 @@
   {#if t}
     <div class="body">
       <aside class="side">
-        <Cover art={t.art} seed={t.album} size="min(100%, 420px)" radius="12px" />
+        {#if isVideo(t)}
+          <div class="video-slot" bind:this={video.slot}></div>
+        {:else}
+          <Cover art={t.art} seed={t.album} size="min(100%, 420px)" radius="12px" />
+        {/if}
         <div class="info">
           <h1>{t.title}</h1>
           <button class="link" onclick={() => nav.go({ name: 'artist', artist: t.artist })}>
@@ -285,6 +290,14 @@
   .body {
     position: relative;
     z-index: 1;
+  }
+  .video-slot {
+    width: min(100%, 560px);
+    min-width: 200px;
+    aspect-ratio: 16 / 9;
+    min-height: 200px;
+    border-radius: 12px;
+    background: #000;
   }
   .side {
     display: flex;

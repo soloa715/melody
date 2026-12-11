@@ -59,7 +59,7 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 - 🌊 **[Audius](https://audius.co)**: trending tracks by genre and search, free from independent artists.
 - 🏛️ **[Internet Archive](https://archive.org/details/audio)**: live concerts, 78 rpm records, old-time radio, netlabels and more.
 
-- ▶️ **YouTube**: search and popular music videos, played in YouTube's official embedded player (a visible video window; YouTube may show ads). Search needs a free YouTube Data API key (Settings → Online services). YouTube links also work in "Play a link".
+- ▶️ **YouTube**: search and popular music videos, played in YouTube's official embedded player. YouTube songs work like any other song: they join the queue, and the player bar, shortcuts and media keys control them. The video shows in a corner tile, or in place of the cover in Now Playing (YouTube requires it to stay visible; ads may play; EQ and crossfade don't apply). Search needs a free YouTube Data API key (Settings → Online services). YouTube links also work in "Play a link".
 - 🟢 **Spotify**: browse your playlists and liked songs, search, and play them on any Spotify app (this computer, phone or speaker) with Melody as the remote. **Copy to Melody** turns a Spotify playlist into a Melody playlist matched to music Melody can play. Needs Spotify Premium and your own free client id from the Spotify developer dashboard, with redirect URI `http://127.0.0.1:8766/callback`.
 - ☁️ **SoundCloud**: paste a SoundCloud link and it plays in SoundCloud's official player. SoundCloud's API rules don't allow mixing its tracks with other services, so it doesn't join the Melody queue.
 

@@ -1023,15 +1023,22 @@ pub async fn youtube_search(state: State<'_, AppState>, query: String) -> Res<Ve
 #[tauri::command]
 pub async fn youtube_popular(state: State<'_, AppState>, region: String) -> Res<Vec<Track>> {
     let key = kv(&state, YOUTUBE_KEY).await?;
-    youtube::popular(&state.http, &key, &region)
+    let t = youtube::popular(&state.http, &key, &region)
         .await
-        .map_err(err)
+        .map_err(err)?;
+    mark(&state, t).await
 }
 
 #[tauri::command]
 pub async fn youtube_link(state: State<'_, AppState>, url: String) -> Res<Track> {
     let key = kv(&state, YOUTUBE_KEY).await?;
-    youtube::by_link(&state.http, &key, &url).await.map_err(err)
+    let t = youtube::by_link(&state.http, &key, &url)
+        .await
+        .map_err(err)?;
+    let mut marked = mark(&state, vec![t]).await?;
+    marked
+        .pop()
+        .ok_or_else(|| "That video isn't available".to_string())
 }
 
 // ---------- Spotify (Web API + Spotify Connect remote) ----------

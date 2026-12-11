@@ -2,7 +2,7 @@
   import { api, type Track } from '../api';
   import { nav, toast } from '../state.svelte';
   import { Loader } from '../loader.svelte';
-  import { embed, playOutsideLink } from '../outside.svelte';
+  import { video, playOutsideLink } from '../outside.svelte';
   import TrackList from '../components/TrackList.svelte';
   import Status from '../components/Status.svelte';
   import Icon from '../components/Icon.svelte';
@@ -32,6 +32,13 @@
     key = k;
     toast('YouTube is ready');
     popular();
+  }
+
+  let link = $state('');
+  async function pasteLink(e: SubmitEvent) {
+    e.preventDefault();
+    if (await playOutsideLink(link)) link = '';
+    else toast("That isn't a YouTube link", 'error');
   }
 
   async function search(e: SubmitEvent) {
@@ -67,6 +74,19 @@
   </header>
 
   {#if key === ''}
+    <form class="paste" onsubmit={pasteLink}>
+      <h2>Play a YouTube link</h2>
+      <p class="muted">No key needed: paste any YouTube or YouTube Music video link.</p>
+      <div class="row">
+        <input
+          placeholder="https://www.youtube.com/watch?v=…"
+          bind:value={link}
+          aria-label="YouTube link"
+        />
+        <button class="btn primary" type="submit" disabled={!link.trim()}>Play</button>
+      </div>
+    </form>
+    <h2>Search YouTube</h2>
     <form class="setup" onsubmit={saveKey}>
       <p>YouTube search needs a free API key from Google. It takes about two minutes:</p>
       <ol>
@@ -109,11 +129,15 @@
     {#if list.data && !list.loading}
       <TrackList tracks={list.data} showAlbum={false} />
     {/if}
-    {#if embed.kind === 'yt'}<div class="spacer"></div>{/if}
+    {#if video.src}<div class="spacer"></div>{/if}
   {/if}
 </div>
 
 <style>
+  .paste {
+    max-width: 600px;
+    margin-bottom: 28px;
+  }
   .setup {
     max-width: 600px;
     display: flex;
