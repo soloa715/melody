@@ -3,8 +3,8 @@
 
 import { api, artUrl, isLive, isTauri, onEvent } from './api';
 import { accentFromImage } from './artColor';
-import { player } from './player.svelte';
-import { nav, settings } from './state.svelte';
+import { isVideo, player } from './player.svelte';
+import { nav, settings, toast } from './state.svelte';
 
 // ---------- web remote ----------
 
@@ -65,6 +65,11 @@ onEvent<{ c: string; v?: number }>('remote-command', ({ c, v }) => {
 let saved: { w: number; h: number } | null = null;
 
 export async function setMini(on: boolean) {
+  if (on && isVideo(player.current)) {
+    // YouTube's player must stay visible at 200×200 or more, which the mini window can't fit.
+    toast('The mini player is not available while a YouTube video plays');
+    return;
+  }
   nav.mini = on;
   if (!isTauri) return;
   const { getCurrentWindow, LogicalSize } = await import('@tauri-apps/api/window');

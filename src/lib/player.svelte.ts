@@ -37,6 +37,18 @@ function shuffled<T>(arr: T[]): T[] {
   return a;
 }
 
+/** Plays YouTube songs in YouTube's official embedded player (see outside.svelte.ts). */
+export interface VideoEngine {
+  load(t: Track, autoplay: boolean, startAt: number): void;
+  play(): void;
+  pause(): void;
+  seek(t: number): void;
+  setVolume(v: number): void;
+  stop(): void;
+}
+
+export const isVideo = (t?: Track | null) => t?.source === 'youtube';
+
 class Player {
   queue = $state<Track[]>([]);
   index = $state(-1);
@@ -96,7 +108,7 @@ class Player {
       // Events from the idle deck (a preloading or fading-out song) are ignored.
       const on = (name: string, fn: () => void) =>
         a.addEventListener(name, () => {
-          if (a === this.audio) fn();
+          if (a === this.audio && !this.usingVideo) fn();
         });
       on('play', () => (this.playing = true));
       on('pause', () => {
@@ -139,7 +151,7 @@ class Player {
 
   /** Current time read straight from the element, for smooth animation (timeupdate is ~4 Hz). */
   now(): number {
-    return this.audio.currentTime;
+    return this.pos;
   }
 
   // ---------- Web Audio ----------
@@ -291,6 +303,7 @@ class Player {
 
   /** First press sets A, second sets B, third clears the loop. */
   cycleLoop() {
+    if (this.usingVideo) return;
     const now = this.audio.currentTime;
     if (this.loopA === null) this.loopA = now;
     else if (this.loopB === null && now > this.loopA + 0.5) this.loopB = now;
@@ -335,7 +348,7 @@ class Player {
         this.applyVolume();
       }
     }
-    if (!this.playing || a.paused) return;
+    if (!this.playing || a.paused || this.usingVideo) return;
     if (this.loopA !== null && this.loopB !== null && a.currentTime >= this.loopB) {
       a.currentTime = this.loopA;
       return;
@@ -436,6 +449,10 @@ class Player {
       deck.fade.gain.value = 1;
     }
     if (!t) {
+      if (this.videoOn) {
+        this.videoOn = false;
+        this.video?.stop();
+      }
       this.audio.removeAttribute('src');
       this.audio.load();
       this.loadedId = null;
@@ -444,6 +461,26 @@ class Player {
     this.counted = false;
     this.error = null;
     this.loadedId = t.id;
+    if (isVideo(t) && this.video) {
+      this.audio.pause();
+      this.audio.removeAttribute('src');
+      this.audio.load();
+      this.videoOn = true;
+      this.duration = t.duration;
+      this.position = startAt;
+      this.playing = false;
+      this.buffering = autoplay;
+      this.video.load($state.snapshot(t) as Track, autoplay, startAt);
+      this.applyVolume();
+      if (autoplay) this.announce(t);
+      this.updateMediaSession();
+      this.save();
+      return;
+    }
+    if (this.videoOn) {
+      this.videoOn = false;
+      this.video?.stop();
+    }
     if (startAt === 0 && t.source === 'podcast') startAt = this.podcastPosition(t.id);
     this.duration = t.duration;
     this.position = startAt;
@@ -470,6 +507,7 @@ class Player {
   async play() {
     if (!this.current) return;
     if (this.loadedId !== this.current.id) return this.load(true);
+    if (this.usingVideo) return this.video!.play();
     this.ensureGraph();
     try {
       await this.audio.play();
@@ -479,7 +517,8 @@ class Player {
   }
 
   pause() {
-    this.audio.pause();
+    if (this.usingVideo) this.video!.pause();
+    else this.audio.pause();
   }
 
   toggle() {
@@ -490,12 +529,18 @@ class Player {
   seek(t: number) {
     if (!this.current) return;
     const d = this.duration || this.current.duration;
-    this.audio.currentTime = Math.max(0, Math.min(t, d ? d - 0.25 : t));
+    const to = Math.max(0, Math.min(t, d ? d - 0.25 : t));
+    if (this.usingVideo) {
+      this.video!.seek(to);
+      this.position = to;
+      return;
+    }
+    this.audio.currentTime = to;
     this.position = this.audio.currentTime;
   }
 
   skip(delta: number) {
-    this.seek(this.audio.currentTime + delta);
+    this.seek(this.pos + delta);
   }
 
   next(auto = false) {
@@ -521,8 +566,8 @@ class Player {
   }
 
   prev() {
-    if (this.audio.currentTime > 3 || this.index <= 0) {
-      if (this.index <= 0 && this.repeat === 'all' && this.audio.currentTime <= 3) {
+    if (this.pos > 3 || this.index <= 0) {
+      if (this.index <= 0 && this.repeat === 'all' && this.pos <= 3) {
         this.index = this.queue.length - 1;
         return this.load(true);
       }
@@ -554,6 +599,7 @@ class Player {
     // A perceptual curve feels more natural than linear volume.
     const v = this.muted ? 0 : this.volume ** 2 * this.sleepFactor;
     for (const d of this.decks) d.audio.volume = v;
+    this.video?.setVolume(this.muted ? 0 : this.volume * this.sleepFactor);
   }
 
   cycleRepeat() {
@@ -582,6 +628,48 @@ class Player {
   }
 
   // ---------- queue ----------
+
+  video: VideoEngine | null = null;
+  private videoOn = false;
+
+  /** True while the current song plays in the video player instead of the audio decks. */
+  private get usingVideo() {
+    return this.videoOn && isVideo(this.current);
+  }
+
+  /** Where playback is now, whichever engine plays. */
+  private get pos() {
+    return this.usingVideo ? this.position : this.audio.currentTime;
+  }
+
+  /** Events from the video player. */
+  videoEvent(type: string, data: { time?: number; duration?: number } = {}) {
+    if (!this.usingVideo) return;
+    if (type === 'play') {
+      this.playing = true;
+      this.buffering = false;
+      this.error = null;
+    } else if (type === 'pause') {
+      this.playing = false;
+      this.save();
+    } else if (type === 'buffering') this.buffering = true;
+    else if (type === 'time') {
+      if (data.duration) this.duration = data.duration;
+      this.onTime(data.time ?? 0);
+    } else if (type === 'ended') {
+      this.playing = false;
+      this.onEnded();
+    }
+  }
+
+  /** The video player couldn't play the song; skip it after a moment. */
+  videoError(message: string, skip: boolean) {
+    if (!this.usingVideo) return;
+    this.error = message;
+    this.playing = false;
+    this.buffering = false;
+    if (skip && this.hasNext) setTimeout(() => this.next(true), 1500);
+  }
 
   /** Plays songs that can't go through Melody's own audio (YouTube, Spotify); set by
    *  extras.  Returns true when it took the songs. */
@@ -659,8 +747,8 @@ class Player {
 
   // ---------- events ----------
 
-  private onTime() {
-    this.position = this.audio.currentTime;
+  private onTime(at = this.audio.currentTime) {
+    this.position = at;
     const t = this.current;
     if (t && !this.counted) {
       const d = isFinite(this.duration) ? this.duration || t.duration : 0;
@@ -677,7 +765,7 @@ class Player {
         navigator.mediaSession.setPositionState({
           duration: this.duration,
           position: Math.min(this.position, this.duration),
-          playbackRate: this.audio.playbackRate,
+          playbackRate: this.usingVideo ? 1 : this.audio.playbackRate,
         });
       } catch {
         /* not supported */
@@ -783,7 +871,7 @@ class Player {
         JSON.stringify({
           queue: $state.snapshot(this.queue),
           index: this.index,
-          position: this.audio.currentTime,
+          position: this.pos,
           volume: this.volume,
           shuffle: this.shuffle,
           repeat: this.repeat,

@@ -31,7 +31,8 @@
   import YouTube from './lib/views/YouTube.svelte';
   import Spotify from './lib/views/Spotify.svelte';
   import SoundCloud from './lib/views/SoundCloud.svelte';
-  import EmbedPlayer from './lib/components/EmbedPlayer.svelte';
+  import VideoDock from './lib/components/VideoDock.svelte';
+  import SoundCloudTile from './lib/components/SoundCloudTile.svelte';
   import './lib/outside.svelte';
   import Import from './lib/views/Import.svelte';
   import SmartView from './lib/views/SmartView.svelte';
@@ -233,7 +234,8 @@
     <div class="player"><PlayerBar /></div>
   </div>
 {/if}
-<EmbedPlayer />
+<VideoDock />
+<SoundCloudTile />
 <Overlays />
 <TagEditor />
 

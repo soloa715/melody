@@ -2,7 +2,7 @@
   import { api, type Track } from '../api';
   import { nav, toast } from '../state.svelte';
   import { Loader } from '../loader.svelte';
-  import { embed, playOutsideLink } from '../outside.svelte';
+  import { video, playOutsideLink } from '../outside.svelte';
   import TrackList from '../components/TrackList.svelte';
   import Status from '../components/Status.svelte';
   import Icon from '../components/Icon.svelte';
@@ -129,7 +129,7 @@
     {#if list.data && !list.loading}
       <TrackList tracks={list.data} showAlbum={false} />
     {/if}
-    {#if embed.kind === 'yt'}<div class="spacer"></div>{/if}
+    {#if video.src}<div class="spacer"></div>{/if}
   {/if}
 </div>
 

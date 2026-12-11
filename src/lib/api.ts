@@ -194,9 +194,8 @@ export interface Recap {
   first_play: number | null;
 }
 
-/** Songs played by an official outside player instead of Melody's audio engine. */
-export const isExternal = (t?: Track | null) =>
-  !!t && (t.source === 'youtube' || t.source === 'spotify');
+/** Songs that play in another app (Spotify), so they can't join Melody's queue. */
+export const isExternal = (t?: Track | null) => t?.source === 'spotify';
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 

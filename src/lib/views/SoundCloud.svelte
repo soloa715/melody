@@ -1,6 +1,11 @@
 <script lang="ts">
   import { toast } from '../state.svelte';
-  import { embed, forgetSoundCloud, playOutsideLink, soundcloudLinks } from '../outside.svelte';
+  import {
+    soundcloud,
+    forgetSoundCloud,
+    playOutsideLink,
+    soundcloudLinks,
+  } from '../outside.svelte';
   import Icon from '../components/Icon.svelte';
 
   let link = $state('');
@@ -51,7 +56,7 @@
     <h2>Recently played</h2>
     <ul class="links">
       {#each soundcloudLinks.list as u (u)}
-        <li class:on={embed.kind === 'sc' && embed.url === u}>
+        <li class:on={soundcloud.url === u}>
           <button class="open" onclick={() => playOutsideLink(u)}>
             <Icon name="play" size={14} />
             <span>{label(u)}</span>
