@@ -104,6 +104,7 @@ export function installDemo() {
     { id: 'p1', name: 'Demo mix', ids: ['d1', 'd4', 'd2'] },
   ];
   const saved: Record<string, string> = {};
+  let jamendoKey = '';
   const albumList = () =>
     albums.map((a) => ({
       name: a.album,
@@ -354,6 +355,37 @@ export function installDemo() {
       case 'import_tracks':
       case 'record_track_play':
         return null;
+      case 'get_jamendo_key':
+        return jamendoKey;
+      case 'set_jamendo_key':
+        jamendoKey = a.key;
+        return null;
+      case 'jamendo_popular':
+        return tracks.map((t, i) => online('jamendo', i, `${t.title} (CC)`, `artist${i}`));
+      case 'jamendo_search':
+        return { tracks: tracks.map((t, i) => online('jamendo', i, t.title, t.artist)), items: [] };
+      case 'somafm_channels':
+        return stations.slice(0, 3).map((s, i) => ({
+          ...s,
+          id: `soma${i}`,
+          title: `SomaFM ${['Groove Salad', 'Drone Zone', 'Lush'][i]}`,
+        }));
+      case 'open_link':
+        return [online('url', 0, 'Pasted link', 'example.com')];
+      case 'import_playlist_text':
+      case 'import_playlist_file': {
+        const p = {
+          id: `p${playlists.length + 1}`,
+          name: a.name || 'Imported playlist',
+          ids: tracks.slice(0, 2).map((t) => t.id),
+        };
+        playlists.push(p);
+        return {
+          playlist: { id: p.id, name: p.name, created_at: 0, updated_at: 0, track_count: 2 },
+          matched: 2,
+          missing: ['Unknown Band – Rare B-side'],
+        };
+      }
       case 'get_folders':
         return ['~/Music (demo)'];
       case 'scan_library':

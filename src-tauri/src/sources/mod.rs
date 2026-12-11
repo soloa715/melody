@@ -8,10 +8,15 @@
 
 pub mod archive;
 pub mod audius;
+pub mod jamendo;
 pub mod jellyfin;
+pub mod links;
+pub mod plex;
 pub mod podcasts;
 pub mod radio;
+pub mod somafm;
 pub mod subsonic;
+pub mod webdav;
 
 use crate::db::{Db, Track};
 use serde::{Deserialize, Serialize};
@@ -52,15 +57,16 @@ pub struct SearchResults {
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct Server {
     pub id: String,
-    /// "subsonic" or "jellyfin"
+    /// "subsonic", "jellyfin", "plex" or "webdav"
     pub kind: String,
     pub name: String,
     pub url: String,
     pub username: String,
-    /// Subsonic: salted token. Jellyfin: access token. Never the password itself.
+    /// Subsonic: salted token. Jellyfin/Plex: access token. WebDAV: the (app) password,
+    /// since WebDAV has no token exchange.
     #[serde(default, skip_serializing)]
     pub token: String,
-    /// Subsonic: salt. Jellyfin: user id.
+    /// Subsonic: salt. Jellyfin: user id. Plex: music section ids.
     #[serde(default, skip_serializing)]
     pub extra: String,
 }
@@ -115,6 +121,19 @@ pub async fn resolve(db: &SharedDb, http: &reqwest::Client, uri: &str) -> anyhow
                 None => jellyfin::stream_url(&s, path),
             })
         }
+        "plex" => {
+            let (sid, path) = rest.split_once('/').unwrap_or((rest, ""));
+            let s = server(db, sid)?;
+            Ok(match path.strip_prefix("art/") {
+                Some(thumb) => plex::image_url(&s, thumb),
+                None => plex::stream_url(&s, path),
+            })
+        }
+        "webdav" => {
+            let (sid, path) = rest.split_once('/').unwrap_or((rest, ""));
+            let s = server(db, sid)?;
+            webdav::file_url(&s, path.strip_prefix("art/").unwrap_or(path))
+        }
         "audius" => audius::stream_url(http, rest).await,
         _ => anyhow::bail!("unknown source {scheme}"),
     }
@@ -135,4 +154,59 @@ pub async fn get_json<T: serde::de::DeserializeOwned>(
 /// Picks a sensible art URL out of an optional string, ignoring empty values.
 pub fn non_empty(s: Option<String>) -> Option<String> {
     s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Guesses (track number, artist, title) from a file name such as
+/// "03 - Artist - Title.mp3", "03. Title.flac" or "Artist - Title.ogg".
+pub fn guess_from_filename(name: &str) -> (Option<u32>, Option<String>, String) {
+    let stem = match name.rsplit_once('.') {
+        Some((s, ext)) if ext.len() <= 5 && !s.is_empty() => s,
+        _ => name,
+    };
+    let mut rest = stem.trim();
+    let mut number = None;
+    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+    if !digits.is_empty() && digits.len() <= 3 {
+        let after = rest[digits.len()..].trim_start();
+        if let Some(a) = after
+            .strip_prefix("- ")
+            .or_else(|| after.strip_prefix(". "))
+            .or_else(|| after.strip_prefix('.'))
+            .or_else(|| after.strip_prefix('_'))
+            .or_else(|| (after.len() < rest.len() - digits.len()).then_some(after))
+        {
+            if !a.trim().is_empty() {
+                number = digits.parse().ok();
+                rest = a.trim();
+            }
+        }
+    }
+    match rest.split_once(" - ") {
+        Some((artist, title)) if !artist.trim().is_empty() && !title.trim().is_empty() => (
+            number,
+            Some(artist.trim().to_string()),
+            title.trim().to_string(),
+        ),
+        _ => (number, None, rest.replace('_', " ").trim().to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guess_from_filename as g;
+
+    #[test]
+    fn guesses_titles_from_file_names() {
+        assert_eq!(
+            g("03 - Band - Song.mp3"),
+            (Some(3), Some("Band".into()), "Song".into())
+        );
+        assert_eq!(g("12. Song.flac"), (Some(12), None, "Song".into()));
+        assert_eq!(
+            g("Band - Song.ogg"),
+            (None, Some("Band".into()), "Song".into())
+        );
+        assert_eq!(g("1999.mp3"), (None, None, "1999".into()));
+        assert_eq!(g("07 Song Name.m4a"), (Some(7), None, "Song Name".into()));
+    }
 }

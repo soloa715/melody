@@ -26,17 +26,22 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 
 ### Online sources
 
-- 📻 **Internet radio**: tens of thousands of stations from [Radio Browser](https://www.radio-browser.info), by genre, country or name. Save favourite stations.
+- 📻 **Internet radio**: tens of thousands of stations from [Radio Browser](https://www.radio-browser.info), by genre, country or name, plus all [SomaFM](https://somafm.com) channels. Save favourite stations.
 - 🎙️ **Podcasts**: search the iTunes directory, subscribe, and pick up episodes where you stopped.
-- 🏠 **Your own server**: Navidrome / Subsonic-compatible servers (Airsonic, Gonic, Ampache…) and Jellyfin / Emby. Browse albums, artists and playlists, search, random mixes, server favourites. Plays are reported back to the server. Melody keeps only the login token, never your password.
+- 🏠 **Your own server**: Navidrome / Subsonic-compatible servers (Airsonic, Gonic, Funkwhale, Ampache, Koel…), Jellyfin / Emby and Plex. Browse albums, artists and playlists, search, random mixes, server favourites. Plays are reported back to the server. Melody keeps only the login token, never your password.
+- 📁 **Shared folders (WebDAV)**: Nextcloud, ownCloud, Synology/QNAP/TrueNAS or any WebDAV share. Browse folders and play files with their cover art. (WebDAV has no tokens, so use an app password; it is kept on your computer.)
+- 🎼 **[Jamendo](https://www.jamendo.com)**: 600,000+ Creative Commons songs, popular charts by genre, search and albums (needs a free client id).
 - 🌊 **[Audius](https://audius.co)**: trending tracks by genre and search, free from independent artists.
 - 🏛️ **[Internet Archive](https://archive.org/details/audio)**: live concerts, 78 rpm records, old-time radio, netlabels and more.
+
+- 🔗 **Links**: paste any stream, audio file or M3U/PLS playlist address and play it.
+- 📥 **Playlist import**: bring playlists from Spotify (Exportify CSV), Apple Music/iTunes (text or XML export), YouTube Music/Deezer/Tidal (TuneMyMusic or Soundiiz CSV), M3U/PLS/XSPF, or a pasted "Artist - Title" list. Melody matches each song to your library and connected servers and lists what it couldn't find. Export any playlist as M3U.
 
 Online songs work like local ones: queue them, favourite them, add them to playlists.
 
 ### Coming next
 
-More sources (Plex, network shares, cloud drives, Jamendo), equalizer, crossfade, gapless playback, visualizer, scrobbling, smart playlists and signed release builds. See the plan in the project.
+More sources (cloud drives, MusicBrainz artwork, previews), equalizer, crossfade, gapless playback, visualizer, scrobbling, smart playlists and signed release builds. See the plan in the project.
 
 ## 🚀 Quick start
 

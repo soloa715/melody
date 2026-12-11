@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { isTauri, pickFolder } from '../api';
-  import { library, saveSettings, settings } from '../state.svelte';
+  import { api, isTauri, pickFolder } from '../api';
+  import { library, saveSettings, settings, toast } from '../state.svelte';
   import Icon from '../components/Icon.svelte';
 
   const ACCENTS = [
@@ -17,6 +17,13 @@
   async function add() {
     const p = await pickFolder();
     if (p) await library.addFolder(p);
+  }
+
+  let jamendo = $state('');
+  api.jamendoKey().then((k) => (jamendo = k));
+  async function saveJamendo() {
+    await api.setJamendoKey(jamendo);
+    toast(jamendo.trim() ? 'Jamendo client id saved' : 'Jamendo client id removed');
   }
 
   $effect(() => {
@@ -95,6 +102,20 @@
     <label class="field check">
       <input type="checkbox" bind:checked={settings.blurBackground} />
       <span>Blurred album art behind Now Playing</span>
+    </label>
+  </section>
+
+  <section>
+    <h2>Online services</h2>
+    <label class="field">
+      <span
+        >Jamendo client id (free from <a
+          href="https://devportal.jamendo.com"
+          target="_blank"
+          rel="noreferrer">devportal.jamendo.com</a
+        >)</span
+      >
+      <input bind:value={jamendo} onchange={saveJamendo} placeholder="Client ID" />
     </label>
   </section>
 

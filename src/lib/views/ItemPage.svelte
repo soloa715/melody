@@ -26,7 +26,7 @@
       ? 'Podcast'
       : source === 'archive'
         ? 'Internet Archive'
-        : `${kind[0].toUpperCase()}${kind.slice(1)}${serverName ? ` · ${serverName}` : source === 'audius' ? ' · Audius' : ''}`,
+        : `${kind[0].toUpperCase()}${kind.slice(1)}${serverName ? ` · ${serverName}` : source === 'audius' ? ' · Audius' : source === 'jamendo' ? ' · Jamendo' : ''}`,
   );
 
   async function toggleSub() {
@@ -51,7 +51,9 @@
     unit={source === 'podcast' ? 'episode' : 'song'}
     numbered={kind === 'album' && source !== 'archive'}
     showAlbum={kind !== 'album' && source !== 'podcast'}
-    empty={kind === 'artist' ? '' : 'No playable tracks here.'}
+    empty={kind === 'artist' || (kind === 'folder' && !!p.items.length)
+      ? ''
+      : 'No playable tracks here.'}
   >
     {#snippet actions()}
       {#if source === 'podcast'}

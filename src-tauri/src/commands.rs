@@ -252,7 +252,8 @@ pub async fn delete_saved_lyrics(state: State<'_, AppState>, track_id: String) -
 // ---------- online sources ----------
 
 use crate::sources::{
-    self, archive, audius, jellyfin, podcasts, radio, subsonic, Item, Page, SearchResults, Server,
+    self, archive, audius, jamendo, jellyfin, links, plex, podcasts, radio, somafm, subsonic,
+    webdav, Item, Page, SearchResults, Server,
 };
 use std::collections::HashSet;
 
@@ -302,6 +303,11 @@ pub async fn record_track_play(state: State<'_, AppState>, track: Track) -> Res<
                 match scheme {
                     "subsonic" => subsonic::scrobble(&state.http, &s, id).await,
                     "jellyfin" => jellyfin::report_played(&state.http, &s, id).await,
+                    "plex" => {
+                        if let Some(key) = &track.extra {
+                            plex::scrobble(&state.http, &s, key).await
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -388,6 +394,14 @@ pub async fn connect_server(
     let url = url.trim().to_string();
     let url = if url.starts_with("http://") || url.starts_with("https://") {
         url
+    } else if kind == "plex" {
+        // Plex servers on a home network usually speak plain http on port 32400.
+        let with_port = if url.contains(':') {
+            url
+        } else {
+            format!("{url}:32400")
+        };
+        format!("http://{with_port}")
     } else {
         format!("https://{url}")
     };
@@ -397,6 +411,10 @@ pub async fn connect_server(
         }
         "jellyfin" => {
             jellyfin::connect(&state.http, name.trim(), &url, username.trim(), &password).await
+        }
+        "plex" => plex::connect(&state.http, name.trim(), &url, username.trim(), &password).await,
+        "webdav" => {
+            webdav::connect(&state.http, name.trim(), &url, username.trim(), &password).await
         }
         _ => return Err(format!("unknown server type {kind}")),
     }
@@ -421,6 +439,8 @@ pub async fn server_albums(
     let s = sources::server(&state.db, &id).map_err(err)?;
     match s.kind.as_str() {
         "jellyfin" => jellyfin::albums(&state.http, &s, &list, offset).await,
+        "plex" => plex::albums(&state.http, &s, &list, offset).await,
+        "webdav" => Ok(vec![]),
         _ => subsonic::albums(&state.http, &s, &list, offset).await,
     }
     .map_err(err)
@@ -431,6 +451,8 @@ pub async fn server_artists(state: State<'_, AppState>, id: String) -> Res<Vec<I
     let s = sources::server(&state.db, &id).map_err(err)?;
     match s.kind.as_str() {
         "jellyfin" => jellyfin::artists(&state.http, &s).await,
+        "plex" => plex::artists(&state.http, &s).await,
+        "webdav" => Ok(vec![]),
         _ => subsonic::artists(&state.http, &s).await,
     }
     .map_err(err)
@@ -441,6 +463,8 @@ pub async fn server_playlists(state: State<'_, AppState>, id: String) -> Res<Vec
     let s = sources::server(&state.db, &id).map_err(err)?;
     match s.kind.as_str() {
         "jellyfin" => jellyfin::playlists(&state.http, &s).await,
+        "plex" => plex::playlists(&state.http, &s).await,
+        "webdav" => Ok(vec![]),
         _ => subsonic::playlists(&state.http, &s).await,
     }
     .map_err(err)
@@ -455,6 +479,8 @@ pub async fn server_search(
     let s = sources::server(&state.db, &id).map_err(err)?;
     let r = match s.kind.as_str() {
         "jellyfin" => jellyfin::search(&state.http, &s, &query).await,
+        "plex" => plex::search(&state.http, &s, &query).await,
+        "webdav" => Ok(SearchResults::default()),
         _ => subsonic::search(&state.http, &s, &query).await,
     }
     .map_err(err)?;
@@ -474,10 +500,13 @@ pub async fn open_item(
         "podcast" => podcasts::feed(&state.http, &id).await,
         "archive" => archive::open(&state.http, &id).await,
         "audius" => audius::playlist(&state.http, &id).await,
+        "jamendo" => jamendo::album(&state.http, &jamendo_key(&state).await?, &id).await,
         sid => {
             let s = sources::server(&state.db, sid).map_err(err)?;
             match s.kind.as_str() {
                 "jellyfin" => jellyfin::open(&state.http, &s, &kind, &id).await,
+                "plex" => plex::open(&state.http, &s, &kind, &id).await,
+                "webdav" => webdav::open(&state.http, &s, &id).await,
                 _ => subsonic::open(&state.http, &s, &kind, &id).await,
             }
         }
@@ -518,4 +547,245 @@ pub async fn archive_search(
     archive::search(&state.http, &query, &collection, page)
         .await
         .map_err(err)
+}
+
+// Jamendo
+
+const JAMENDO_KEY: &str = "jamendo_client_id";
+
+async fn jamendo_key(state: &State<'_, AppState>) -> Res<String> {
+    Ok(with_db(state, |db| db.kv_get(JAMENDO_KEY))
+        .await?
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+pub async fn get_jamendo_key(state: State<'_, AppState>) -> Res<String> {
+    jamendo_key(&state).await
+}
+
+#[tauri::command]
+pub async fn set_jamendo_key(state: State<'_, AppState>, key: String) -> Res<()> {
+    let key = key.trim().to_string();
+    with_db(&state, move |db| db.kv_set(JAMENDO_KEY, &key)).await
+}
+
+#[tauri::command]
+pub async fn jamendo_popular(
+    state: State<'_, AppState>,
+    tag: String,
+    order: String,
+) -> Res<Vec<Track>> {
+    let key = jamendo_key(&state).await?;
+    let t = jamendo::popular(&state.http, &key, &tag, &order)
+        .await
+        .map_err(err)?;
+    mark(&state, t).await
+}
+
+#[tauri::command]
+pub async fn jamendo_search(state: State<'_, AppState>, query: String) -> Res<SearchResults> {
+    let key = jamendo_key(&state).await?;
+    let r = jamendo::search(&state.http, &key, &query)
+        .await
+        .map_err(err)?;
+    mark_results(&state, r).await
+}
+
+// SomaFM
+
+#[tauri::command]
+pub async fn somafm_channels(state: State<'_, AppState>) -> Res<Vec<Track>> {
+    let t = somafm::channels(&state.http).await.map_err(err)?;
+    mark(&state, t).await
+}
+
+// Links and playlist import
+
+#[tauri::command]
+pub async fn open_link(state: State<'_, AppState>, url: String) -> Res<Vec<Track>> {
+    let t = links::open_link(&state.http, &url).await.map_err(err)?;
+    mark(&state, t).await
+}
+
+#[derive(serde::Serialize, Clone)]
+pub struct ImportProgress {
+    pub done: usize,
+    pub total: usize,
+}
+
+#[derive(serde::Serialize)]
+pub struct ImportResult {
+    pub playlist: Playlist,
+    pub matched: usize,
+    pub missing: Vec<String>,
+}
+
+/// Finds a playable song for one playlist entry.
+async fn match_entry(
+    db: &sources::SharedDb,
+    http: &reqwest::Client,
+    servers: &[Server],
+    e: &links::Entry,
+) -> Option<Track> {
+    use crate::import::{best, query_for};
+    if let Some(loc) = &e.location {
+        if loc.starts_with("http://") || loc.starts_with("https://") {
+            let live = e.duration <= 0.0 && !crate::scanner::is_audio(std::path::Path::new(loc));
+            let mut t = links::url_track(loc, Some(e.title.clone()), live);
+            if !e.artist.is_empty() {
+                t.artist = e.artist.clone();
+            }
+            t.duration = e.duration.max(0.0);
+            return Some(t);
+        }
+        let id = crate::scanner::track_id(loc);
+        if let Ok(Some(t)) = db.lock().unwrap().track(&id) {
+            return Some(t);
+        }
+    }
+    if e.title.is_empty() {
+        return None;
+    }
+    let q = query_for(e);
+    let local = db.lock().unwrap().search(&q).unwrap_or_default();
+    if let Some(t) = best(e, &local) {
+        return Some(t.clone());
+    }
+    for s in servers {
+        let r = match s.kind.as_str() {
+            "subsonic" => subsonic::search(http, s, &q).await,
+            "jellyfin" => jellyfin::search(http, s, &q).await,
+            "plex" => plex::search(http, s, &q).await,
+            _ => continue,
+        };
+        if let Ok(r) = r {
+            if let Some(t) = best(e, &r.tracks) {
+                return Some(t.clone());
+            }
+        }
+    }
+    None
+}
+
+async fn import_entries(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    name: String,
+    entries: Vec<links::Entry>,
+) -> Res<ImportResult> {
+    use futures::StreamExt;
+    if entries.is_empty() {
+        return Err("No songs found in that playlist".into());
+    }
+    let entries: Vec<_> = entries.into_iter().take(5000).collect();
+    let total = entries.len();
+    let servers = with_db(state, |db| db.servers()).await?;
+    let db = state.db.clone();
+    let http = state.http.clone();
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    let results: Vec<(links::Entry, Option<Track>)> = futures::stream::iter(entries)
+        .map(|e| {
+            let (db, http, servers, done) = (&db, &http, &servers, &done);
+            async move {
+                let t = match_entry(db, http, servers, &e).await;
+                let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                if n % 10 == 0 || n == total {
+                    let _ = app.emit("import-progress", ImportProgress { done: n, total });
+                }
+                (e, t)
+            }
+        })
+        .buffered(8)
+        .collect()
+        .await;
+    let mut tracks = Vec::new();
+    let mut missing = Vec::new();
+    for (e, t) in results {
+        match t {
+            Some(t) => tracks.push(t),
+            None => missing.push(crate::import::label(&e)),
+        }
+    }
+    let matched = tracks.len();
+    let playlist = with_db(state, move |db| {
+        db.import_tracks(&tracks)?;
+        let p = db.create_playlist(&name)?;
+        let ids: Vec<String> = tracks.iter().map(|t| t.id.clone()).collect();
+        db.set_playlist_tracks(&p.id, &ids)?;
+        Ok(Playlist {
+            track_count: ids.len() as i64,
+            ..p
+        })
+    })
+    .await?;
+    Ok(ImportResult {
+        playlist,
+        matched,
+        missing,
+    })
+}
+
+/// Imports a playlist file exported from another app and makes a Melody playlist of
+/// the songs that could be found.
+#[tauri::command]
+pub async fn import_playlist_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Res<ImportResult> {
+    let p = std::path::PathBuf::from(&path);
+    let bytes = std::fs::read(&p).map_err(err)?;
+    if bytes.len() > 20_000_000 {
+        return Err("That file is too large to be a playlist".into());
+    }
+    let base = p
+        .parent()
+        .map(|d| d.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let parsed = links::parse_playlist(&links::decode_text(&bytes), &base);
+    let name = parsed.name.unwrap_or_else(|| {
+        p.file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Imported playlist".into())
+    });
+    import_entries(&app, &state, name, parsed.entries).await
+}
+
+/// Imports a pasted list of songs ("Artist - Title" per line, or CSV).
+#[tauri::command]
+pub async fn import_playlist_text(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    text: String,
+) -> Res<ImportResult> {
+    let parsed = links::parse_playlist(&text, "");
+    let name = if name.trim().is_empty() {
+        parsed.name.unwrap_or_else(|| "Imported playlist".into())
+    } else {
+        name.trim().to_string()
+    };
+    import_entries(&app, &state, name, parsed.entries).await
+}
+
+/// Writes a playlist as an extended M3U file.
+#[tauri::command]
+pub async fn export_playlist(state: State<'_, AppState>, id: String, path: String) -> Res<()> {
+    let tracks = with_db(&state, move |db| db.playlist_tracks(&id)).await?;
+    let mut out = String::from("#EXTM3U\n");
+    for t in tracks {
+        // Logical URIs (subsonic://…) only mean something to Melody; skip them.
+        if t.source != "local" && !t.uri.starts_with("http") {
+            continue;
+        }
+        out.push_str(&format!(
+            "#EXTINF:{},{} - {}\n{}\n",
+            t.duration.round() as i64,
+            t.artist,
+            t.title,
+            t.uri
+        ));
+    }
+    std::fs::write(path, out).map_err(err)
 }

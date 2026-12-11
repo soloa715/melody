@@ -26,6 +26,8 @@
   import ServerView from './lib/views/ServerView.svelte';
   import ItemPage from './lib/views/ItemPage.svelte';
   import Connect from './lib/views/Connect.svelte';
+  import Jamendo from './lib/views/Jamendo.svelte';
+  import Import from './lib/views/Import.svelte';
 
   let main: HTMLElement | undefined = $state();
   let ready = $state(false);
@@ -59,6 +61,15 @@
     void nav.route;
     main?.scrollTo(0, 0);
   });
+
+  // Web links open in the system browser, not inside Melody.
+  async function onClick(e: MouseEvent) {
+    const a = (e.target as HTMLElement).closest?.('a[href^="http"]') as HTMLAnchorElement | null;
+    if (!a || !isTauri) return;
+    e.preventDefault();
+    const { openUrl } = await import('@tauri-apps/plugin-opener');
+    await openUrl(a.href);
+  }
 
   function onKey(e: KeyboardEvent) {
     const el = e.target as HTMLElement;
@@ -98,13 +109,13 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} />
+<svelte:window onkeydown={onKey} onclick={onClick} />
 
 <div class="app">
   <Sidebar />
   <div class="content">
     <main bind:this={main}>
-      {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'audius', 'archive', 'connect'].includes(nav.route.name)}
+      {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'audius', 'archive', 'connect', 'jamendo', 'import'].includes(nav.route.name)}
         <button class="back icon" aria-label="Back" onclick={() => nav.back()}>
           <Icon name="back" size={22} />
         </button>
@@ -156,6 +167,10 @@
             title={nav.route.title}
           />
         {/key}
+      {:else if nav.route.name === 'jamendo'}
+        <Jamendo />
+      {:else if nav.route.name === 'import'}
+        <Import />
       {:else if nav.route.name === 'connect'}
         <Connect />
       {/if}

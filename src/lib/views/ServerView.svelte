@@ -6,6 +6,7 @@
   import TrackList from '../components/TrackList.svelte';
   import Status from '../components/Status.svelte';
   import Icon from '../components/Icon.svelte';
+  import ItemPage from './ItemPage.svelte';
 
   let { id }: { id: string } = $props();
   let server = $derived(library.servers.find((s) => s.id === id));
@@ -19,6 +20,12 @@
     ['artists', 'Artists'],
     ['playlists', 'Playlists'],
   ];
+  const KIND: Record<string, string> = {
+    subsonic: 'Subsonic / Navidrome',
+    jellyfin: 'Jellyfin',
+    plex: 'Plex',
+    webdav: 'Shared folder',
+  };
   let tab = $state<Tab>('newest');
   let query = $state('');
   const list = new Loader<Item[]>();
@@ -35,7 +42,7 @@
           : api.serverAlbums(id, t),
     );
   }
-  load();
+  if (library.servers.find((s) => s.id === id)?.kind !== 'webdav') load();
 
   function typed() {
     clearTimeout(timer);
@@ -54,13 +61,19 @@
   }
 </script>
 
-{#if server}
+{#if server?.kind === 'webdav'}
+  <ItemPage source={id} kind="folder" id="" title={server.name} />
+  <div class="page">
+    <p class="muted">{server.username} · {server.url}</p>
+    <button class="btn danger" onclick={remove}>Disconnect</button>
+  </div>
+{:else if server}
   <div class="page">
     <header class="page-head">
       <div>
         <h1>{server.name}</h1>
         <p class="muted">
-          {server.kind === 'jellyfin' ? 'Jellyfin' : 'Subsonic / Navidrome'} · {server.username} · {server.url}
+          {KIND[server.kind] ?? server.kind} · {server.username} · {server.url}
         </p>
       </div>
       <div class="actions">

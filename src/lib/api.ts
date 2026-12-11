@@ -48,7 +48,7 @@ export interface SearchResults {
 
 export interface Server {
   id: string;
-  kind: 'subsonic' | 'jellyfin';
+  kind: 'subsonic' | 'jellyfin' | 'plex' | 'webdav';
   name: string;
   url: string;
   username: string;
@@ -105,6 +105,17 @@ export interface FoundLyrics {
   text: string;
   synced: boolean;
   source: string;
+}
+
+export interface ImportResult {
+  playlist: Playlist;
+  matched: number;
+  missing: string[];
+}
+
+export interface ImportProgress {
+  done: number;
+  total: number;
 }
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -206,6 +217,18 @@ export const api = {
   archiveSearch: (query: string, collection: string, page = 1) =>
     call<Item[]>('archive_search', { query, collection, page }),
 
+  jamendoKey: () => call<string>('get_jamendo_key'),
+  setJamendoKey: (key: string) => call<void>('set_jamendo_key', { key }),
+  jamendoPopular: (tag: string, order: string) => call<Track[]>('jamendo_popular', { tag, order }),
+  jamendoSearch: (query: string) => call<SearchResults>('jamendo_search', { query }),
+
+  somafm: () => call<Track[]>('somafm_channels'),
+  openLink: (url: string) => call<Track[]>('open_link', { url }),
+  importPlaylistFile: (path: string) => call<ImportResult>('import_playlist_file', { path }),
+  importPlaylistText: (name: string, text: string) =>
+    call<ImportResult>('import_playlist_text', { name, text }),
+  exportPlaylist: (id: string, path: string) => call<void>('export_playlist', { id, path }),
+
   getPlaylists: () => call<Playlist[]>('get_playlists'),
   createPlaylist: (name: string) => call<Playlist>('create_playlist', { name }),
   renamePlaylist: (id: string, name: string) => call<void>('rename_playlist', { id, name }),
@@ -227,4 +250,26 @@ export async function pickFolder(): Promise<string | null> {
   const { open } = await import('@tauri-apps/plugin-dialog');
   const r = await open({ directory: true, multiple: false, title: 'Add a music folder' });
   return typeof r === 'string' ? r : null;
+}
+
+export async function pickPlaylistFile(): Promise<string | null> {
+  if (!isTauri) return null;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const r = await open({
+    multiple: false,
+    title: 'Import a playlist',
+    filters: [
+      {
+        name: 'Playlists',
+        extensions: ['m3u', 'm3u8', 'pls', 'xspf', 'xml', 'csv', 'txt', 'tsv'],
+      },
+    ],
+  });
+  return typeof r === 'string' ? r : null;
+}
+
+export async function pickSavePath(defaultPath: string): Promise<string | null> {
+  if (!isTauri) return null;
+  const { save } = await import('@tauri-apps/plugin-dialog');
+  return save({ defaultPath, filters: [{ name: 'M3U playlist', extensions: ['m3u8'] }] });
 }

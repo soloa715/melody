@@ -2,7 +2,21 @@
   import { api } from '../api';
   import { library, nav, toast } from '../state.svelte';
 
-  let kind = $state<'subsonic' | 'jellyfin'>('subsonic');
+  type Kind = 'subsonic' | 'jellyfin' | 'plex' | 'webdav';
+  let kind = $state<Kind>('subsonic');
+  const PLACEHOLDER: Record<Kind, string> = {
+    subsonic: 'https://music.example.com',
+    jellyfin: 'https://jellyfin.example.com',
+    plex: 'http://192.168.1.10:32400',
+    webdav: 'https://cloud.example.com/remote.php/dav/files/me/Music',
+  };
+  const NOTE: Record<Kind, string> = {
+    subsonic: "Melody doesn't store your password. It keeps the login token the server gives back.",
+    jellyfin: "Melody doesn't store your password. It keeps the login token the server gives back.",
+    plex: 'Melody signs in through plex.tv and keeps only the token. Using two-factor sign-in? Leave the username empty and paste a Plex token as the password.',
+    webdav:
+      'WebDAV has no login tokens, so Melody keeps this password on this computer to stream your files. Use an app password (Nextcloud: Settings → Security → Devices & sessions).',
+  };
   let url = $state('');
   let username = $state('');
   let password = $state('');
@@ -31,7 +45,7 @@
 <div class="page">
   <header class="page-head">
     <div>
-      <h1>Connect a music server</h1>
+      <h1>Connect your music</h1>
       <p class="muted">Stream your own collection from anywhere.</p>
     </div>
   </header>
@@ -41,30 +55,37 @@
       <label class:on={kind === 'subsonic'}>
         <input type="radio" bind:group={kind} value="subsonic" />
         <b>Navidrome / Subsonic</b>
-        <span>Navidrome, Airsonic, Gonic, Ampache, LMS and other Subsonic-compatible servers</span>
+        <span
+          >Navidrome, Airsonic, Gonic, Funkwhale, Ampache, Koel (with its Subsonic plugin), LMS and
+          other Subsonic-compatible servers</span
+        >
       </label>
       <label class:on={kind === 'jellyfin'}>
         <input type="radio" bind:group={kind} value="jellyfin" />
         <b>Jellyfin / Emby</b>
         <span>Music libraries on a Jellyfin or Emby media server</span>
       </label>
+      <label class:on={kind === 'plex'}>
+        <input type="radio" bind:group={kind} value="plex" />
+        <b>Plex</b>
+        <span>Music libraries on a Plex Media Server</span>
+      </label>
+      <label class:on={kind === 'webdav'}>
+        <input type="radio" bind:group={kind} value="webdav" />
+        <b>Shared folder (WebDAV)</b>
+        <span>Nextcloud, ownCloud, Synology/QNAP/TrueNAS, rclone or any WebDAV share</span>
+      </label>
     </div>
     <label class="field">
-      <span>Server address</span>
-      <input
-        required
-        placeholder={kind === 'jellyfin'
-          ? 'https://jellyfin.example.com'
-          : 'https://music.example.com'}
-        bind:value={url}
-      />
+      <span>{kind === 'webdav' ? 'Folder address' : 'Server address'}</span>
+      <input required placeholder={PLACEHOLDER[kind]} bind:value={url} />
     </label>
     <label class="field">
-      <span>Username</span>
-      <input required autocomplete="username" bind:value={username} />
+      <span>{kind === 'plex' ? 'Plex email or username (empty to use a token)' : 'Username'}</span>
+      <input required={kind !== 'plex'} autocomplete="username" bind:value={username} />
     </label>
     <label class="field">
-      <span>Password</span>
+      <span>{kind === 'plex' && !username ? 'Plex token' : 'Password'}</span>
       <input type="password" autocomplete="current-password" bind:value={password} />
     </label>
     <label class="field">
@@ -77,9 +98,7 @@
         >{busy ? 'Connecting…' : 'Connect'}</button
       >
     </div>
-    <p class="muted small">
-      Melody doesn't store your password. It keeps the login token the server gives back.
-    </p>
+    <p class="muted small">{NOTE[kind]}</p>
   </form>
 </div>
 
