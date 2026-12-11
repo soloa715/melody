@@ -34,6 +34,13 @@ pub struct Video {
     id: String,
     snippet: Snippet,
     content_details: Details,
+    status: Option<VStatus>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct VStatus {
+    embeddable: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -137,7 +144,9 @@ pub fn split_title(title: &str, channel: &str) -> (String, String) {
 }
 
 pub fn to_track(v: Video) -> Option<Track> {
-    if v.id.is_empty() || v.snippet.live_broadcast_content == "upcoming" {
+    // Skip videos whose owners turned off playing outside youtube.com.
+    let blocked = v.status.as_ref().and_then(|s| s.embeddable) == Some(false);
+    if blocked || v.id.is_empty() || v.snippet.live_broadcast_content == "upcoming" {
         return None;
     }
     let (artist, title) = split_title(&v.snippet.title, &v.snippet.channel_title);
@@ -167,7 +176,7 @@ async fn videos(http: &reqwest::Client, key: &str, ids: &[String]) -> anyhow::Re
         return Ok(vec![]);
     }
     let list: List<Video> = get_json(http.get(format!("{API}/videos")).query(&[
-        ("part", "snippet,contentDetails"),
+        ("part", "snippet,contentDetails,status"),
         ("id", &ids.join(",")),
         ("key", key),
     ]))
@@ -184,6 +193,8 @@ pub async fn search(http: &reqwest::Client, key: &str, query: &str) -> anyhow::R
         ("part", "snippet"),
         ("type", "video"),
         ("videoEmbeddable", "true"),
+        // Only videos that may be played outside youtube.com.
+        ("videoSyndicated", "true"),
         ("maxResults", "25"),
         ("q", query),
         ("key", key),
@@ -206,10 +217,10 @@ pub async fn popular(
 ) -> anyhow::Result<Vec<Track>> {
     check_key(key)?;
     let mut q = vec![
-        ("part", "snippet,contentDetails"),
+        ("part", "snippet,contentDetails,status"),
         ("chart", "mostPopular"),
         ("videoCategoryId", "10"),
-        ("maxResults", "30"),
+        ("maxResults", "50"),
         ("key", key),
     ];
     if region.len() == 2 {
@@ -256,10 +267,9 @@ pub async fn by_link(http: &reqwest::Client, key: &str, url: &str) -> anyhow::Re
             String::new(),
         ));
     }
-    videos(http, key, &[id])
-        .await?
-        .pop()
-        .ok_or_else(|| anyhow::anyhow!("That video isn't available"))
+    videos(http, key, &[id]).await?.pop().ok_or_else(|| {
+        anyhow::anyhow!("That video's owner doesn't allow playing it outside YouTube")
+    })
 }
 
 #[cfg(test)]
@@ -323,5 +333,21 @@ mod tests {
         assert_eq!(t.duration, 241.0);
         assert_eq!(t.year, Some(2019));
         assert_eq!(t.source, "youtube");
+    }
+
+    #[test]
+    fn drops_videos_that_cannot_be_embedded() {
+        let json = r#"{"items":[
+          {"id":"aaaaaaaaaaa","snippet":{"title":"A - B"},"status":{"embeddable":false}},
+          {"id":"bbbbbbbbbbb","snippet":{"title":"C - D"},"status":{"embeddable":true}},
+          {"id":"ccccccccccc","snippet":{"title":"E - F"}}]}"#;
+        let l: List<Video> = serde_json::from_str(json).unwrap();
+        let ids: Vec<String> = l
+            .items
+            .into_iter()
+            .filter_map(to_track)
+            .map(|t| t.uri)
+            .collect();
+        assert_eq!(ids, ["youtube:bbbbbbbbbbb", "youtube:ccccccccccc"]);
     }
 }

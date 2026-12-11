@@ -56,7 +56,19 @@
       allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
       referrerpolicy="strict-origin-when-cross-origin"
     ></iframe>
-    {#if embed.error}<div class="err">{embed.error}</div>{/if}
+    {#if embed.error}
+      <div class="err">
+        <span>{embed.error}</span>
+        {#if embed.kind === 'yt' && embed.current}
+          <a
+            class="btn small"
+            href="https://music.youtube.com/watch?v={videoId(embed.current)}"
+            target="_blank"
+            rel="noreferrer">Open in YouTube Music</a
+          >
+        {/if}
+      </div>
+    {/if}
   </div>
 {/if}
 
@@ -125,6 +137,10 @@
     height: 300px;
   }
   .err {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
     padding: 6px 10px;
     font-size: 0.85em;
     color: var(--danger);

@@ -109,7 +109,8 @@ class Embed {
 }
 
 function embedError(code: unknown) {
-  if (code === 101 || code === 150) return "This video's owner doesn't allow playing it in apps.";
+  if (code === 101 || code === 150)
+    return "The video's owner (often the record label) only allows it on YouTube itself.";
   if (code === 100) return 'This video was removed or is private.';
   if (code === 153) return 'YouTube refused the player. Try again, or open it on YouTube.';
   if (code === 'offline') return "Couldn't reach the service. Check your internet connection.";
