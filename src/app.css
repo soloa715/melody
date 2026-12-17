@@ -93,6 +93,21 @@ select {
   font: inherit;
   color: var(--fg);
 }
+input:not([type]),
+input[type='text'],
+input[type='url'],
+input[type='password'],
+input[type='number'],
+textarea {
+  background: var(--raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 10px;
+}
+input::placeholder,
+textarea::placeholder {
+  color: var(--muted);
+}
 select,
 .filter {
   background: var(--raised);
