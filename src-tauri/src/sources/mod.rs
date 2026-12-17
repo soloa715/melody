@@ -20,6 +20,7 @@ pub mod spotify;
 pub mod subsonic;
 pub mod webdav;
 pub mod youtube;
+pub mod ytdlp;
 
 use crate::db::{Db, Track};
 use serde::{Deserialize, Serialize};

@@ -87,15 +87,65 @@ async fn proxy(
     if q.t != ctx.token {
         return StatusCode::FORBIDDEN.into_response();
     }
-    forward(&ctx.http, &q.url, &headers).await
+    forward(&ctx.http, &q.url, &headers, &[]).await
+}
+
+/// Plays a YouTube / yt-dlp song: yt-dlp finds the audio, and this server passes it on
+/// (with Range support, so seeking works). Streams that aren't plain files (HLS, live)
+/// are downloaded by yt-dlp itself and piped through.
+async fn play_ytdlp(http: &reqwest::Client, uri: &str, headers: &HeaderMap) -> Response {
+    use crate::sources::ytdlp;
+    for attempt in 0..2 {
+        let s = match ytdlp::resolve(uri).await {
+            Ok(s) => s,
+            Err(e) => {
+                log::warn!("yt-dlp can't play {uri}: {e}");
+                return (StatusCode::BAD_GATEWAY, e.to_string()).into_response();
+            }
+        };
+        if !s.direct {
+            return pipe(&s).await;
+        }
+        let r = forward(http, &s.url, headers, &s.headers).await;
+        // An expired or refused address: ask yt-dlp again once.
+        if attempt == 0 && matches!(r.status().as_u16(), 403 | 404 | 410) {
+            ytdlp::forget_stream(uri);
+            continue;
+        }
+        return r;
+    }
+    StatusCode::BAD_GATEWAY.into_response()
+}
+
+async fn pipe(s: &crate::sources::ytdlp::Stream) -> Response {
+    use futures_util::StreamExt;
+    let mut child = match crate::sources::ytdlp::pipe(s).await {
+        Ok(c) => c,
+        Err(e) => return (StatusCode::BAD_GATEWAY, e.to_string()).into_response(),
+    };
+    let Some(out) = child.stdout.take() else {
+        return StatusCode::BAD_GATEWAY.into_response();
+    };
+    // The body owns the yt-dlp process: when the player lets go, yt-dlp is stopped.
+    let body = tokio_util::io::ReaderStream::new(out).map(move |chunk| {
+        let _keep_alive = &child;
+        chunk
+    });
+    Response::builder()
+        .header(header::CONTENT_TYPE, s.mime)
+        .body(Body::from_stream(body))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
 async fn stream(State(ctx): State<Ctx>, Query(q): Query<UriQuery>, headers: HeaderMap) -> Response {
     if q.t != ctx.token {
         return StatusCode::FORBIDDEN.into_response();
     }
+    if crate::sources::ytdlp::handles(&q.uri) {
+        return play_ytdlp(&ctx.http, &q.uri, &headers).await;
+    }
     match crate::sources::resolve(&ctx.db, &ctx.http, &q.uri).await {
-        Ok(url) => forward(&ctx.http, &url, &headers).await,
+        Ok(url) => forward(&ctx.http, &url, &headers, &[]).await,
         Err(e) => {
             log::warn!("can't resolve {}: {e}", q.uri);
             StatusCode::NOT_FOUND.into_response()
@@ -103,7 +153,12 @@ async fn stream(State(ctx): State<Ctx>, Query(q): Query<UriQuery>, headers: Head
     }
 }
 
-async fn forward(http: &reqwest::Client, url: &str, headers: &HeaderMap) -> Response {
+async fn forward(
+    http: &reqwest::Client,
+    url: &str,
+    headers: &HeaderMap,
+    extra: &[(String, String)],
+) -> Response {
     let Ok(url) = url::Url::parse(url) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
@@ -111,6 +166,9 @@ async fn forward(http: &reqwest::Client, url: &str, headers: &HeaderMap) -> Resp
         return StatusCode::BAD_REQUEST.into_response();
     }
     let mut req = http.get(url);
+    for (k, v) in extra {
+        req = req.header(k.as_str(), v.as_str());
+    }
     if let Some(range) = headers.get(header::RANGE) {
         req = req.header(header::RANGE, range);
     }
@@ -284,6 +342,52 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(r.bytes().await.unwrap().as_ref(), b"0123456789");
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod ytdlp_tests {
+    use super::*;
+
+    /// Plays a song through a real yt-dlp (its generic extractor, pointed at this
+    /// server's own file route). Skipped when yt-dlp isn't on PATH.
+    #[tokio::test]
+    async fn plays_songs_found_by_ytdlp() {
+        let dir = std::env::temp_dir().join(format!("melody-ytdlp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::sources::ytdlp::init(dir.join("tools"), None);
+        if !crate::sources::ytdlp::available().await {
+            eprintln!("yt-dlp not installed; skipping");
+            return;
+        }
+        let song = dir.join("tone.mp3");
+        std::fs::write(&song, b"ID3abcdefghijklmnopqrstuvwxyz").unwrap();
+        let db = std::sync::Arc::new(std::sync::Mutex::new(crate::db::Db::memory().unwrap()));
+        let port = start("tok".into(), dir.clone(), reqwest::Client::new(), db)
+            .await
+            .unwrap();
+        let base = format!("http://127.0.0.1:{port}");
+        let page = format!(
+            "{base}/file?path={}&t=tok",
+            url::form_urlencoded::byte_serialize(song.to_string_lossy().as_bytes())
+                .collect::<String>()
+        );
+
+        let tracks = crate::sources::ytdlp::open(&page).await.unwrap();
+        assert_eq!(tracks.len(), 1);
+        let uri = tracks[0].uri.clone();
+        assert!(uri.starts_with("ytdlp://"));
+
+        let r = reqwest::Client::new()
+            .get(format!("{base}/stream"))
+            .query(&[("uri", uri.as_str()), ("t", "tok")])
+            .header("Range", "bytes=3-5")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(r.status(), 206);
+        assert_eq!(r.bytes().await.unwrap().as_ref(), b"abc");
         std::fs::remove_dir_all(dir).ok();
     }
 }

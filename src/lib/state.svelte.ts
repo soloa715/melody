@@ -1,5 +1,7 @@
 // App-wide state: library data, navigation, settings and toasts.
 
+import { ytdlpMenu } from './ytdlp.svelte';
+
 import {
   api,
   onEvent,
@@ -363,6 +365,8 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
       { label: 'Go to artist', action: () => nav.go({ name: 'artist', artist: one.artist }) },
     );
   }
+  const online = ytdlpMenu(tracks);
+  if (online.length) items.push({ separator: true, label: '' }, ...online);
   if (extra.length) items.push({ separator: true, label: '' }, ...extra);
   return items;
 }

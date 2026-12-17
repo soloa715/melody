@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { initServer, isTauri } from './lib/api';
+  import { ytdlp } from './lib/ytdlp.svelte';
   import { player } from './lib/player.svelte';
   import { library, nav, settings, toast } from './lib/state.svelte';
   import Sidebar from './lib/components/Sidebar.svelte';
@@ -53,6 +54,8 @@
         if (import.meta.env.DEV) (window as unknown as { player: unknown }).player = player;
       }
       await initServer();
+      // Before the player restores its queue: YouTube plays as audio only with yt-dlp.
+      await ytdlp.refresh();
       player.init();
       remote.init();
       await library.refresh();

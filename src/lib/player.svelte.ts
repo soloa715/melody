@@ -4,7 +4,8 @@
 //   deck → ReplayGain → fade → preamp → 10 EQ bands → analyser (visualizer) → speakers.
 // Audio comes from the local media server (see api.streamUrl).
 
-import { api, artUrl, isExternal, isLive, onEvent, streamUrl, type Track } from './api';
+import { api, artUrl, isExternal, isLive, isYtdlp, onEvent, streamUrl, type Track } from './api';
+import { ytdlp } from './ytdlp.svelte';
 import {
   EQ_FREQUENCIES,
   EQ_PRESETS,
@@ -37,7 +38,8 @@ function shuffled<T>(arr: T[]): T[] {
   return a;
 }
 
-/** Plays YouTube songs in YouTube's official embedded player (see outside.svelte.ts). */
+/** Plays YouTube songs in YouTube's official embedded player (see outside.svelte.ts).
+ * Only used when yt-dlp isn't installed; with yt-dlp, YouTube plays as normal audio. */
 export interface VideoEngine {
   load(t: Track, autoplay: boolean, startAt: number): void;
   play(): void;
@@ -47,7 +49,8 @@ export interface VideoEngine {
   stop(): void;
 }
 
-export const isVideo = (t?: Track | null) => t?.source === 'youtube';
+export const isVideo = (t?: Track | null) =>
+  t?.source === 'youtube' && ytdlp.status !== null && !ytdlp.ready;
 
 class Player {
   queue = $state<Track[]>([]);
@@ -129,7 +132,13 @@ class Player {
       on('error', () => {
         this.buffering = false;
         this.playing = false;
-        this.error = `Can't play "${this.current?.title ?? 'track'}"`;
+        const t = this.current;
+        this.error = `Can't play "${t?.title ?? 'track'}"`;
+        // Ask yt-dlp why, so the message says something useful.
+        if (t && isYtdlp(t))
+          api.ytdlpCheck(t.uri).catch((e) => {
+            if (this.current?.id === t.id) this.error = `"${t.title}": ${e}`;
+          });
       });
       return { audio: a, rg: null, fade: null };
     };

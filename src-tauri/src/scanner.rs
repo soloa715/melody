@@ -157,6 +157,35 @@ pub fn write_tags(path: &Path, e: &TagEdit) -> Result<()> {
     Ok(())
 }
 
+/// Puts cover art into an audio file, replacing any front cover it had.
+pub fn write_cover(path: &Path, data: Vec<u8>) -> Result<()> {
+    use lofty::config::WriteOptions;
+    use lofty::picture::{MimeType, Picture, PictureType};
+    use lofty::tag::Tag;
+    let mut file = lofty::read_from_path(path)?;
+    if file.primary_tag().is_none() {
+        let kind = file.primary_tag_type();
+        file.insert_tag(Tag::new(kind));
+    }
+    let tag = file
+        .primary_tag_mut()
+        .ok_or_else(|| anyhow::anyhow!("this file type can't hold tags"))?;
+    let mime = if data.starts_with(&[0x89, b'P', b'N', b'G']) {
+        MimeType::Png
+    } else {
+        MimeType::Jpeg
+    };
+    tag.remove_picture_type(PictureType::CoverFront);
+    tag.push_picture(Picture::new_unchecked(
+        PictureType::CoverFront,
+        Some(mime),
+        None,
+        data,
+    ));
+    file.save_to_path(path, WriteOptions::default())?;
+    Ok(())
+}
+
 /// Reads a ReplayGain value such as "-6.54 dB" or "+1.2".
 pub fn parse_gain(s: &str) -> Option<f64> {
     let n: String = s

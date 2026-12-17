@@ -186,6 +186,13 @@ export function installDemo() {
     duration: duration as number,
     art: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
   }));
+  const scTracks = tracks.slice(0, 6).map((t, i) => ({
+    ...t,
+    id: `sc-${i}`,
+    source: 'soundcloud',
+    uri: `ytdlp://https://soundcloud.com/demo/track-${i}`,
+    album: 'SoundCloud',
+  }));
   const spTracks = tracks.slice(0, 8).map((t, i) => ({
     ...t,
     id: `sp-${i}`,
@@ -465,6 +472,41 @@ export function installDemo() {
         return ytVideos;
       case 'youtube_link':
         return ytVideos[0];
+      case 'ytdlp_status':
+        return {
+          path: '/demo/tools/yt-dlp',
+          version: '2026.12.12',
+          js_runtime: 'deno',
+          ffmpeg: false,
+          managed: true,
+          can_install: true,
+        };
+      case 'ytdlp_install':
+      case 'ytdlp_set_path':
+        return {
+          path: '/demo/tools/yt-dlp',
+          version: '2026.12.12',
+          js_runtime: 'deno',
+          ffmpeg: false,
+          managed: true,
+          can_install: true,
+        };
+      case 'ytdlp_update':
+        return 'yt-dlp is up to date (2026.12.12)';
+      case 'ytdlp_search':
+        return a.site === 'soundcloud' ? scTracks : ytVideos;
+      case 'ytdlp_open':
+        return [...ytVideos, ...scTracks];
+      case 'ytdlp_radio':
+        return ytVideos;
+      case 'ytdlp_check':
+        return null;
+      case 'ytdlp_download':
+        return { ...a.track, source: 'local', uri: `/Music/Melody/${a.track.title}.m4a` };
+      case 'get_download_dir':
+        return '/home/kareem/Music/Melody';
+      case 'set_download_dir':
+        return null;
       case 'spotify_status':
         return {
           client_id: 'demo',

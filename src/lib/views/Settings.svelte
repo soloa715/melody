@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { api, isTauri, pickFolder } from '../api';
+  import { api, isTauri, pickFolder, pickProgram } from '../api';
+  import YtdlpSetup from '../components/YtdlpSetup.svelte';
+  import { ytdlp } from '../ytdlp.svelte';
   import { library, nav, saveSettings, settings, toast } from '../state.svelte';
   import Icon from '../components/Icon.svelte';
   import { remote } from '../extras.svelte';
@@ -14,6 +16,20 @@
     '#ff8800',
     '#3399ff',
   ];
+
+  let downloadDir = $state('');
+  api.downloadDir().then((d) => (downloadDir = d));
+  async function pickDownloadDir() {
+    const p = await pickFolder('Save downloaded songs in');
+    if (!p) return;
+    await api.setDownloadDir(p);
+    downloadDir = p;
+    toast('Downloaded songs will be saved there');
+  }
+  async function pickYtdlp() {
+    const p = await pickProgram();
+    if (p) await ytdlp.setPath(p);
+  }
 
   async function add() {
     const p = await pickFolder();
@@ -201,6 +217,34 @@
   </section>
 
   <section>
+    <h2>yt-dlp (YouTube, SoundCloud and more)</h2>
+    <YtdlpSetup compact />
+    {#if isTauri}
+      <div class="ytdlp-row">
+        <button class="btn" onclick={pickYtdlp}>Use my own yt-dlp…</button>
+        {#if ytdlp.status?.path && !ytdlp.status.managed}
+          <button class="btn" onclick={() => ytdlp.setPath('')}>Find it automatically</button>
+        {/if}
+      </div>
+    {/if}
+    <div class="field">
+      <span>Songs you save from YouTube and other sites go to</span>
+      <div class="ytdlp-row">
+        <code class="grow">{downloadDir || '…'}</code>
+        <button class="btn" onclick={pickDownloadDir}>Change…</button>
+      </div>
+    </div>
+    {#if ytdlp.status?.path}
+      <p class="muted small">
+        {ytdlp.status.ffmpeg
+          ? 'ffmpeg found: saved songs get tags and cover art from yt-dlp.'
+          : 'Saved songs are tagged by Melody. Install ffmpeg for the best results.'}
+        With yt-dlp, YouTube plays as audio in Melody's player, so the YouTube API key below is optional.
+      </p>
+    {/if}
+  </section>
+
+  <section>
     <h2>Online services</h2>
     <label class="field">
       <span
@@ -284,6 +328,19 @@
 </div>
 
 <style>
+  .ytdlp-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .ytdlp-row .grow {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .settings section {
     max-width: 720px;
     margin-bottom: 32px;

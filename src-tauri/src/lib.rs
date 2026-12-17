@@ -47,6 +47,8 @@ fn init_state(app: &tauri::App) -> anyhow::Result<AppState> {
         std::fs::create_dir_all(d)?;
     }
     let db = Arc::new(Mutex::new(db::Db::open(&data.join("library.db"))?));
+    let ytdlp_path = db.lock().unwrap().kv_get("ytdlp_path").ok().flatten();
+    sources::ytdlp::init(data.join("tools"), ytdlp_path);
     let http = reqwest::Client::builder()
         .user_agent(concat!(
             "Melody/",
@@ -198,6 +200,17 @@ pub fn run() {
             commands::youtube_search,
             commands::youtube_popular,
             commands::youtube_link,
+            commands::ytdlp_status,
+            commands::ytdlp_install,
+            commands::ytdlp_update,
+            commands::ytdlp_set_path,
+            commands::ytdlp_search,
+            commands::ytdlp_open,
+            commands::ytdlp_radio,
+            commands::ytdlp_check,
+            commands::ytdlp_download,
+            commands::get_download_dir,
+            commands::set_download_dir,
             commands::spotify_status,
             commands::spotify_login,
             commands::spotify_logout,
