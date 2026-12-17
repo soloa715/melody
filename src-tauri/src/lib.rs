@@ -2,6 +2,7 @@
 
 mod commands;
 mod db;
+mod discord;
 mod import;
 mod lyrics;
 mod remote;
@@ -49,6 +50,15 @@ fn init_state(app: &tauri::App) -> anyhow::Result<AppState> {
     }
     let db = Arc::new(Mutex::new(db::Db::open(&data.join("library.db"))?));
     let ytdlp_path = db.lock().unwrap().kv_get("ytdlp_path").ok().flatten();
+    let discord_id = db
+        .lock()
+        .unwrap()
+        .kv_get("discord_app_id")
+        .ok()
+        .flatten()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| discord::APP_ID.to_string());
+    discord::start(discord_id);
     let bundled = app.path().resource_dir().ok().map(|r| r.join("tools"));
     sources::ytdlp::init(data.join("tools"), bundled, ytdlp_path);
     let http = reqwest::Client::builder()
@@ -210,6 +220,9 @@ pub fn run() {
             commands::youtube_search,
             commands::youtube_popular,
             commands::youtube_link,
+            commands::discord_update,
+            commands::get_discord_app_id,
+            commands::set_discord_app_id,
             commands::update_check,
             commands::update_install,
             commands::ytdlp_status,
@@ -220,6 +233,7 @@ pub fn run() {
             commands::ytdlp_open,
             commands::ytdlp_radio,
             commands::ytdlp_check,
+            commands::ytdlp_prefetch,
             commands::ytdlp_download,
             commands::get_download_dir,
             commands::set_download_dir,

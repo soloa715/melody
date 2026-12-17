@@ -194,6 +194,8 @@ export interface Settings {
   blurBackground: boolean;
   /** Take the accent colour from the playing song's cover. */
   artTheme: boolean;
+  /** Show what's playing on Discord. */
+  discordPresence: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -204,6 +206,7 @@ const DEFAULTS: Settings = {
   lyricAnimations: true,
   blurBackground: true,
   artTheme: false,
+  discordPresence: true,
 };
 
 function loadSettings(): Settings {

@@ -3,7 +3,7 @@
   import { initServer, isTauri, onEvent } from './lib/api';
   import { updates } from './lib/updates.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
-  import { ytdlp } from './lib/ytdlp.svelte';
+  import { prefetch, ytdlp } from './lib/ytdlp.svelte';
   import { player } from './lib/player.svelte';
   import { library, nav, settings, toast } from './lib/state.svelte';
   import Sidebar from './lib/components/Sidebar.svelte';
@@ -69,6 +69,13 @@
       toast(`Startup problem: ${e}`, 'error');
     }
     ready = true;
+  });
+
+  // Get the next online songs ready while this one plays, so skipping is instant.
+  $effect(() => {
+    const i = player.index;
+    const q = player.queue;
+    if (i >= 0) prefetch(q.slice(i + 1, i + 3));
   });
 
   // Theme + accent colour.

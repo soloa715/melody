@@ -7,7 +7,15 @@
 
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,29 +31,27 @@ function hostTriple() {
   return `${arch}-unknown-linux-gnu`;
 }
 
-// What to fetch for a target: the yt-dlp file and Deno builds (with the name each gets).
+// What to fetch for a target: yt-dlp's unpacked build (a zip; it starts much faster
+// than the single-file one) and Deno builds (with the name each gets).
 function plan(triple) {
   const win = triple.includes('windows');
   const arm = triple.startsWith('aarch64');
   if (win)
     return {
-      ytdlp: arm ? 'yt-dlp_arm64.exe' : 'yt-dlp.exe',
-      ytdlpName: 'yt-dlp.exe',
+      ytdlp: arm ? 'yt-dlp_win_arm64.zip' : 'yt-dlp_win.zip',
       deno: [[`${arm ? 'aarch64' : 'x86_64'}-pc-windows-msvc`, 'deno.exe']],
     };
   if (triple.includes('apple-darwin')) {
     const both = triple.startsWith('universal');
     const arches = both ? ['aarch64', 'x86_64'] : [arm ? 'aarch64' : 'x86_64'];
     return {
-      ytdlp: 'yt-dlp_macos',
-      ytdlpName: 'yt-dlp',
+      ytdlp: 'yt-dlp_macos.zip',
       deno: arches.map((a) => [`${a}-apple-darwin`, both ? `deno-${a}` : 'deno']),
     };
   }
   if (triple.includes('linux') && !triple.includes('android'))
     return {
-      ytdlp: arm ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux',
-      ytdlpName: 'yt-dlp',
+      ytdlp: arm ? 'yt-dlp_linux_aarch64.zip' : 'yt-dlp_linux.zip',
       deno: [[`${arm ? 'aarch64' : 'x86_64'}-unknown-linux-gnu`, 'deno']],
     };
   return null;
@@ -83,14 +89,19 @@ function save(name, data) {
   console.log(`  ${name} (${(data.length / 1e6).toFixed(1)} MB)`);
 }
 
-function unzipDeno(zip, inner) {
-  const dir = join(tmpdir(), `melody-deno-${process.pid}-${Date.now()}`);
+function unzip(zip, dir) {
   mkdirSync(dir, { recursive: true });
-  const file = join(dir, 'deno.zip');
+  const file = join(dir, '..', `.melody-${process.pid}.zip`);
   writeFileSync(file, zip);
   // bsdtar (Windows, macOS) reads zip files; Linux runners have unzip.
   if (process.platform === 'linux') execFileSync('unzip', ['-q', '-o', file, '-d', dir]);
   else execFileSync('tar', ['-xf', file, '-C', dir]);
+  rmSync(file, { force: true });
+}
+
+function unzipDeno(zip, inner) {
+  const dir = join(tmpdir(), `melody-deno-${process.pid}-${Date.now()}`);
+  unzip(zip, dir);
   const data = readFileSync(join(dir, inner));
   rmSync(dir, { recursive: true, force: true });
   return data;
@@ -108,7 +119,7 @@ async function main() {
   mkdirSync(out, { recursive: true });
   const stamp = join(out, '.stamp');
   const today = `${triple} ${new Date().toISOString().slice(0, 10)}`;
-  const names = [p.ytdlpName, ...p.deno.map(([, n]) => n)];
+  const names = ['yt-dlp', ...p.deno.map(([, n]) => n)];
   if (
     existsSync(stamp) &&
     readFileSync(stamp, 'utf8') === today &&
@@ -117,7 +128,13 @@ async function main() {
     return console.log('fetch-tools: already downloaded today');
 
   console.log(`fetch-tools: yt-dlp and Deno for ${triple}`);
-  save(p.ytdlpName, await verified(`${YT}/${p.ytdlp}`, `${YT}/SHA2-256SUMS`, p.ytdlp));
+  const ytdir = join(out, 'yt-dlp');
+  rmSync(ytdir, { recursive: true, force: true });
+  rmSync(join(out, 'yt-dlp.exe'), { force: true });
+  const zip = await verified(`${YT}/${p.ytdlp}`, `${YT}/SHA2-256SUMS`, p.ytdlp);
+  unzip(zip, ytdir);
+  for (const f of readdirSync(ytdir)) if (f.startsWith('yt-dlp')) chmodSync(join(ytdir, f), 0o755);
+  console.log(`  yt-dlp/ (${(zip.length / 1e6).toFixed(1)} MB zipped)`);
   for (const [t, name] of p.deno) {
     const zip = `deno-${t}.zip`;
     const data = await verified(`${DENO}/${zip}`, `${DENO}/${zip}.sha256sum`, zip);

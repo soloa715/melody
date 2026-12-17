@@ -19,6 +19,13 @@
     '#3399ff',
   ];
 
+  let discordId = $state('');
+  if (isTauri) api.discordAppId().then((id) => (discordId = id));
+  async function saveDiscordId() {
+    await api.setDiscordAppId(discordId);
+    toast('Discord status updated');
+  }
+
   let downloadDir = $state('');
   api.downloadDir().then((d) => (downloadDir = d));
   async function pickDownloadDir() {
@@ -194,6 +201,24 @@
         <button class="btn" type="submit" disabled={!lbToken.trim()}>Connect</button>
       </form>
     {/if}
+  </section>
+
+  <section>
+    <h2>Discord</h2>
+    <label class="field">
+      <span>Show what I'm listening to on my Discord profile</span>
+      <input type="checkbox" bind:checked={settings.discordPresence} />
+    </label>
+    {#if isTauri}
+      <label class="field">
+        <span>Discord application ID (leave empty to use Melody's)</span>
+        <input bind:value={discordId} onchange={saveDiscordId} placeholder="Application ID" />
+      </label>
+    {/if}
+    <p class="muted small">
+      Discord shows the song, artist, cover and time left while the Discord app is open on this
+      computer.
+    </p>
   </section>
 
   <section>

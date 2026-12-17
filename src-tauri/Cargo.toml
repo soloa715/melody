@@ -1,6 +1,6 @@
 [package]
 name = "melody"
-version = "0.3.0"
+version = "0.3.1"
 description = "A music client with custom letter-by-letter lyric rendering"
 authors = ["Melody contributors"]
 edition = "2021"
@@ -48,6 +48,7 @@ env_logger = "0.11"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+discord-rich-presence = "1.1"
 tauri-plugin-window-state = "2"
 tauri-plugin-global-shortcut = "2"
 

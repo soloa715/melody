@@ -192,18 +192,8 @@ async fn tools() -> Tools {
         }
     }
     if t.ytdlp.is_none() {
-        // Melody's updated copy or the bundled one, whichever is newer.
-        let own = dir.join(exe("yt-dlp"));
-        let shipped = bundled
-            .as_ref()
-            .map(|b| b.join(exe("yt-dlp")))
-            .filter(|p| p.is_file())
-            .and_then(|p| runnable(p, &dir.join(exe("yt-dlp-bundled"))));
-        for p in [Some(own), shipped]
-            .into_iter()
-            .flatten()
-            .filter(|p| p.is_file())
-        {
+        // Melody's updated copies or the bundled one, whichever is newest.
+        for p in own_candidates(&dir, bundled.as_deref()) {
             if let Some(v) = version_of(&p).await {
                 found(p, v, &mut t);
             }
@@ -224,6 +214,106 @@ async fn tools() -> Tools {
     t.ffmpeg = which("ffmpeg");
     config().lock().unwrap().tools = Some(t.clone());
     t
+}
+
+/// yt-dlp's unpacked ("onedir") build: a folder with the program and an `_internal`
+/// folder. It starts several times faster than the single-file build, which unpacks
+/// itself to a temporary folder on every run.
+fn program_in(folder: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_file())
+        .find(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name.starts_with("yt-dlp") && (!cfg!(windows) || name.ends_with(".exe"))
+        })
+}
+
+/// Every yt-dlp Melody could use from its own folder or the installer: updated
+/// folders (`yt-dlp-<version>/`), the bundled folder, and the single-file program
+/// older versions of Melody used.
+fn own_candidates(dir: &Path, bundled: Option<&Path>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            let name = e.file_name().to_string_lossy().to_string();
+            if p.is_dir() && name.starts_with("yt-dlp-") && !name.ends_with(".part") {
+                out.extend(program_in(&p));
+            }
+        }
+    }
+    if let Some(b) = bundled {
+        if let Some(p) = program_in(&b.join("yt-dlp")) {
+            out.extend(runnable_dir(p, &dir.join("yt-dlp-bundled")));
+        }
+    }
+    let single = dir.join(exe("yt-dlp"));
+    if single.is_file() {
+        out.push(single);
+    }
+    out
+}
+
+/// Like `runnable`, for the unpacked build: if the bundled program lost its executable
+/// bit, the whole folder is copied into Melody's folder and fixed there.
+fn runnable_dir(program: PathBuf, copy_to: &Path) -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&program).ok()?.permissions().mode();
+        if mode & 0o111 == 0 {
+            let name = program.file_name()?.to_owned();
+            let target = copy_to.join(&name);
+            if !target.is_file() {
+                copy_dir(program.parent()?, copy_to).ok()?;
+                std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).ok()?;
+            }
+            return Some(target);
+        }
+    }
+    let _ = copy_to;
+    Some(program)
+}
+
+#[cfg(unix)]
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for e in std::fs::read_dir(from)? {
+        let e = e?;
+        let target = to.join(e.file_name());
+        if e.file_type()?.is_dir() {
+            copy_dir(&e.path(), &target)?;
+        } else {
+            std::fs::copy(e.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// Removes yt-dlp folders that a newer one replaced (best effort: one still running
+/// on Windows stays until next time).
+fn clean_old(dir: &Path, keep: &Path) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for e in entries.flatten() {
+        let p = e.path();
+        let name = e.file_name().to_string_lossy().to_string();
+        if p.is_dir()
+            && name.starts_with("yt-dlp-")
+            && name != "yt-dlp-bundled"
+            && !keep.starts_with(&p)
+        {
+            let _ = std::fs::remove_dir_all(&p);
+        }
+    }
+    let single = dir.join(exe("yt-dlp"));
+    if single.is_file() && single != keep {
+        let _ = std::fs::remove_file(single);
+    }
 }
 
 fn forget_tools() {
@@ -686,6 +776,10 @@ pub async fn resolve(uri: &str) -> Result<Stream> {
                     &[
                         "-J".into(),
                         "--no-playlist".into(),
+                        // The audio files Melody plays are listed without the DASH
+                        // manifest, so don't spend a request on it.
+                        "--extractor-args".into(),
+                        "youtube:skip=dash,translated_subs".into(),
                         "-f".into(),
                         AUDIO_FORMAT.into(),
                         "--".into(),
@@ -782,18 +876,19 @@ pub async fn download(uri: &str, dir: &Path) -> Result<PathBuf> {
 // ---------- installing ----------
 
 struct Assets {
+    /// yt-dlp's unpacked build, zipped.
     ytdlp: &'static str,
     deno: &'static str,
 }
 
 fn assets() -> Option<Assets> {
     let (ytdlp, deno) = match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("windows", "x86_64") => ("yt-dlp.exe", "x86_64-pc-windows-msvc"),
-        ("windows", "aarch64") => ("yt-dlp_arm64.exe", "aarch64-pc-windows-msvc"),
-        ("linux", "x86_64") => ("yt-dlp_linux", "x86_64-unknown-linux-gnu"),
-        ("linux", "aarch64") => ("yt-dlp_linux_aarch64", "aarch64-unknown-linux-gnu"),
-        ("macos", "x86_64") => ("yt-dlp_macos", "x86_64-apple-darwin"),
-        ("macos", "aarch64") => ("yt-dlp_macos", "aarch64-apple-darwin"),
+        ("windows", "x86_64") => ("yt-dlp_win.zip", "x86_64-pc-windows-msvc"),
+        ("windows", "aarch64") => ("yt-dlp_win_arm64.zip", "aarch64-pc-windows-msvc"),
+        ("linux", "x86_64") => ("yt-dlp_linux.zip", "x86_64-unknown-linux-gnu"),
+        ("linux", "aarch64") => ("yt-dlp_linux_aarch64.zip", "aarch64-unknown-linux-gnu"),
+        ("macos", "x86_64") => ("yt-dlp_macos.zip", "x86_64-apple-darwin"),
+        ("macos", "aarch64") => ("yt-dlp_macos.zip", "aarch64-apple-darwin"),
         _ => return None,
     };
     Some(Assets { ytdlp, deno })
@@ -900,9 +995,54 @@ async fn install_ytdlp(http: &reqwest::Client) -> Result<()> {
         a.ytdlp,
     )
     .await?;
-    write_executable(&own_dir()?.join(exe("yt-dlp")), &data)?;
+    let dir = own_dir()?;
+    let unpack = dir.join(format!("yt-dlp-{}.part", std::process::id()));
+    let _ = std::fs::remove_dir_all(&unpack);
+    let to = unpack.clone();
+    tokio::task::spawn_blocking(move || unzip_all(&data, &to)).await??;
+    let program = program_in(&unpack).ok_or_else(|| anyhow!("yt-dlp wasn't in the download"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))?;
+    }
+    let version = version_of(&program)
+        .await
+        .ok_or_else(|| anyhow!("The downloaded yt-dlp doesn't start"))?;
+    let folder = dir.join(format!("yt-dlp-{version}"));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::rename(&unpack, &folder)?;
+    clean_old(&dir, &folder);
     forget_tools();
     streams().lock().unwrap().clear();
+    Ok(())
+}
+
+/// Unpacks a whole zip into `to`, keeping Unix permissions and refusing paths that
+/// would land outside it.
+fn unzip_all(zip: &[u8], to: &Path) -> Result<()> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip))?;
+    for i in 0..archive.len() {
+        let mut f = archive.by_index(i)?;
+        let Some(rel) = f.enclosed_name() else {
+            bail!("The download contains an unsafe path");
+        };
+        let path = to.join(rel);
+        if f.is_dir() {
+            std::fs::create_dir_all(&path)?;
+            continue;
+        }
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let mut out = std::fs::File::create(&path)?;
+        std::io::copy(&mut f, &mut out)?;
+        #[cfg(unix)]
+        if let Some(mode) = f.unix_mode() {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode & 0o777))?;
+        }
+    }
     Ok(())
 }
 
@@ -1188,7 +1328,12 @@ mod discovery_tests {
         let _turn = super::TEST_LOCK.lock().await;
         let root = std::env::temp_dir().join(format!("melody-disc-{}", std::process::id()));
         let (own, bundled) = (root.join("own"), root.join("bundled"));
-        fake(&bundled.join("yt-dlp"), "2026.01.01", 0o644);
+        fake(
+            &bundled.join("yt-dlp").join("yt-dlp_linux"),
+            "2026.01.01",
+            0o644,
+        );
+        std::fs::create_dir_all(bundled.join("yt-dlp").join("_internal")).unwrap();
         fake(&bundled.join("deno"), "deno 2", 0o755);
         super::init(own.clone(), Some(bundled.clone()), None);
         let s = super::status().await;
