@@ -1441,7 +1441,10 @@ async fn spotify_full_list(
         )
         .await?;
         (
-            info["name"].as_str().unwrap_or("Spotify playlist").to_string(),
+            info["name"]
+                .as_str()
+                .unwrap_or("Spotify playlist")
+                .to_string(),
             None,
             format!("{}/playlists/{id}/items?limit=50", spotify::API),
         )
