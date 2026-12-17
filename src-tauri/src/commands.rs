@@ -1632,6 +1632,62 @@ pub async fn update_install(app: AppHandle, state: State<'_, AppState>) -> Res<O
 
 // ---------- Discord status ----------
 
+/// True in the Android app, where some desktop features don't exist.
+#[tauri::command]
+pub fn is_phone() -> bool {
+    cfg!(mobile)
+}
+
+/// Android: what's playing, for the media notification that keeps music going with
+/// the screen off (`stop` removes it).
+#[tauri::command]
+pub async fn phone_now_playing(
+    title: String,
+    artist: String,
+    playing: bool,
+    stop: bool,
+) -> Res<()> {
+    #[cfg(target_os = "android")]
+    tauri_plugin_newpipe::call::<serde_json::Value>(
+        "nowPlaying",
+        serde_json::json!({ "title": title, "artist": artist, "playing": playing, "stop": stop }),
+    )
+    .await
+    .map(|_| ())?;
+    #[cfg(not(target_os = "android"))]
+    let _ = (title, artist, playing, stop);
+    Ok(())
+}
+
+/// Android: asks for access to the phone's music and adds its Music folder.
+/// Answers whether access was given.
+#[tauri::command]
+pub async fn phone_music_access(app: AppHandle, state: State<'_, AppState>) -> Res<bool> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            music: bool,
+        }
+        let a: Answer = tauri_plugin_newpipe::call("askPermissions", serde_json::json!({})).await?;
+        if !a.music {
+            return Ok(false);
+        }
+        let existing = with_db(&state, |db| db.folders()).await?;
+        for dir in ["/storage/emulated/0/Music", "/storage/emulated/0/Download"] {
+            if std::path::Path::new(dir).is_dir() && !existing.iter().any(|f| f == dir) {
+                add_folder(app.clone(), state.clone(), dir.to_string()).await?;
+            }
+        }
+        Ok(true)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, state);
+        Ok(false)
+    }
+}
+
 /// What's playing, for Discord's "Listening to" status (`None` clears it).
 #[tauri::command]
 pub fn discord_update(presence: Option<crate::discord::Presence>) {

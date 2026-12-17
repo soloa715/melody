@@ -1,7 +1,16 @@
 // Web remote, mini player and album-art theme: small features that tie the player,
 // the window and the backend together.
 
-import { api, artUrl, isLive, isTauri, onEvent, type DiscordPresence, type Track } from './api';
+import {
+  api,
+  artUrl,
+  isLive,
+  isPhone,
+  isTauri,
+  onEvent,
+  type DiscordPresence,
+  type Track,
+} from './api';
 import { accentFromImage } from './artColor';
 import { isVideo, player } from './player.svelte';
 import { nav, settings, toast } from './state.svelte';
@@ -109,7 +118,27 @@ function discordTick() {
   api.discordUpdate(presence).catch(() => {});
 }
 
-if (isTauri) setInterval(discordTick, 1500);
+// ---------- Android media notification ----------
+
+let phoneKey = '';
+
+/** Keeps the phone's media notification (and with it, background playback) in step. */
+function phoneTick() {
+  const t = player.current;
+  const key = t ? `${t.id}|${player.playing}` : 'off';
+  if (key === phoneKey) return;
+  phoneKey = key;
+  if (!t) {
+    api.phoneNowPlaying('', '', false, true).catch(() => {});
+    return;
+  }
+  api
+    .phoneNowPlaying(t.title || 'Unknown song', t.artist || '', player.playing)
+    .catch(() => (phoneKey = ''));
+}
+
+if (isPhone) setInterval(phoneTick, 1000);
+else if (isTauri) setInterval(discordTick, 1500);
 
 // ---------- mini player ----------
 

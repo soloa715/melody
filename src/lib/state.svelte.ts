@@ -4,6 +4,7 @@ import { ytdlpMenu } from './ytdlp.svelte';
 
 import {
   api,
+  isPhone,
   onEvent,
   type Album,
   type Artist,
@@ -168,20 +169,44 @@ class Nav {
   /** Compact always-on-top window. */
   mini = $state(false);
 
+  /** Phones: the sheet with everything the desktop sidebar shows. */
+  sheet = $state(false);
+
   go(r: Route) {
     this.history.push(this.route);
     if (this.history.length > 50) this.history.shift();
     this.route = r;
     this.nowPlaying = false;
+    this.sheet = false;
+    // Lets Android's back button step back through Melody's pages.
+    if (isPhone) history.pushState(null, '');
+  }
+
+  /** Changes the page without adding a step to go back to (typing a search). */
+  replace(r: Route) {
+    this.route = r;
   }
 
   back() {
+    if (this.sheet || this.nowPlaying) {
+      this.sheet = false;
+      this.nowPlaying = false;
+      return;
+    }
     const r = this.history.pop();
     if (r) this.route = r;
   }
 }
 
 export const nav = new Nav();
+
+if (isPhone) {
+  addEventListener('popstate', () => {
+    // An open sheet or Now Playing closes first and keeps the page's back step.
+    if (nav.sheet || nav.nowPlaying) history.pushState(null, '');
+    nav.back();
+  });
+}
 
 // ---------- settings ----------
 

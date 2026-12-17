@@ -2,6 +2,7 @@
   // One search for everything, like a streaming app: songs, artists and albums from the
   // music catalogue, then matches in your own library. Pressing play on a catalogue song
   // makes Melody find the best recording of it.
+  import { untrack } from 'svelte';
   import { api, type Item, type SearchResults, type Track } from '../api';
   import { library, nav } from '../state.svelte';
   import { player } from '../player.svelte';
@@ -19,10 +20,23 @@
   let loading = $state(false);
   let failed = $state(false);
 
+  // Phones have no sidebar, so the page has its own search box.
+  let typed = $state(untrack(() => query));
+  let timer: ReturnType<typeof setTimeout>;
+  function onType() {
+    clearTimeout(timer);
+    timer = setTimeout(() => nav.replace({ name: 'search', query: typed.trim() }), 300);
+  }
+
   $effect(() => {
     const q = query;
     found = null;
     failed = false;
+    local = [];
+    if (!q.trim()) {
+      loading = false;
+      return;
+    }
     loading = true;
     api.search(q).then((r) => {
       if (q === query) local = r;
@@ -59,6 +73,20 @@
 </script>
 
 <div class="page">
+  <label class="phone-search">
+    <Icon name="search" size={18} />
+    <!-- svelte-ignore a11y_autofocus -->
+    <input
+      type="search"
+      placeholder="What do you want to listen to?"
+      bind:value={typed}
+      oninput={onType}
+      autofocus={!query}
+    />
+  </label>
+  {#if !query.trim()}
+    <p class="muted">Search for any song, artist or album.</p>
+  {/if}
   {#if loading && !found}
     <p class="muted searching"><span class="spin"></span> Searching for “{query}”…</p>
   {/if}
@@ -155,6 +183,30 @@
 </div>
 
 <style>
+  .phone-search {
+    display: none;
+  }
+  @media (max-width: 700px) {
+    .phone-search {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 18px;
+    }
+    .phone-search input {
+      flex: 1;
+      background: none;
+      border: none;
+      outline: none;
+      font-size: 1rem;
+      color: inherit;
+      padding: 0;
+    }
+  }
   .searching {
     display: flex;
     align-items: center;

@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Builds Melody's Android app into dist-android/Melody_<version>_android.apk.
+# Needs the Android SDK and NDK (NDK_HOME), Java 17+, Node and Rust with the
+# aarch64-linux-android target. The Android project is generated fresh each time
+# (src-tauri/gen/android isn't kept in git) and adjusted by android-patch.mjs.
+# Set ANDROID_KEYSTORE_B64 (a base64 .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
+# and ANDROID_KEY_PASSWORD to sign with the release key; otherwise the debug key is used.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
+  ks="$(mktemp -d)/melody.jks"
+  echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$ks"
+  export ANDROID_KEYSTORE_FILE="$ks"
+  echo "Signing with the release key"
+else
+  echo "No release key: signing with the debug key"
+fi
+
+rm -rf src-tauri/gen/android
+npx tauri android init --ci
+npx tauri icon src-tauri/icons/icon.png
+node scripts/android-patch.mjs
+npx tauri android build --apk --ci --target aarch64
+
+version=$(node -p "require('./src-tauri/tauri.conf.json').version")
+apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | grep -i release | head -1)
+mkdir -p dist-android
+cp "$apk" "dist-android/Melody_${version}_android.apk"
+ls -l dist-android
