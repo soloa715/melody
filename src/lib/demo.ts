@@ -493,6 +493,12 @@ export function installDemo() {
           can_install: true,
           installing: false,
         };
+      case 'discord_update':
+      case 'set_discord_app_id':
+      case 'ytdlp_prefetch':
+        return null;
+      case 'get_discord_app_id':
+        return '';
       case 'update_check':
         return {
           current: '0.3.0',

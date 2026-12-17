@@ -92,7 +92,16 @@
 </script>
 
 <nav class="side">
-  <div class="brand">Melody<span class="dot" aria-hidden="true">•</span></div>
+  <div class="brand">
+    <svg class="mark" viewBox="200 290 680 460" aria-hidden="true">
+      <rect x="202" y="412" width="96" height="320" rx="48" />
+      <rect x="340" y="292" width="96" height="440" rx="48" />
+      <rect x="478" y="452" width="96" height="280" rx="48" />
+      <rect x="616" y="292" width="96" height="440" rx="48" />
+      <circle cx="770" cy="680" r="52" />
+    </svg>
+    Melody
+  </div>
   <label class="search">
     <Icon name="search" size={16} />
     <input
@@ -237,9 +246,15 @@
     padding: 2px 10px 10px;
     color: var(--fg);
     letter-spacing: -0.02em;
+    display: flex;
+    align-items: center;
+    gap: 10px;
   }
-  .brand .dot {
-    color: var(--accent);
+  .brand .mark {
+    width: 30px;
+    height: 22px;
+    fill: var(--accent);
+    flex: none;
   }
   .search {
     display: flex;

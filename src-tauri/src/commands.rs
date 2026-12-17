@@ -1402,6 +1402,17 @@ pub async fn ytdlp_radio(state: State<'_, AppState>, uri: String) -> Res<Vec<Tra
     mark(&state, t).await
 }
 
+/// Gets songs ready ahead of time (the next ones in the queue, a hovered result), so
+/// they start at once when played. Runs in the background; errors are ignored.
+#[tauri::command]
+pub fn ytdlp_prefetch(uris: Vec<String>) {
+    for uri in uris.into_iter().filter(|u| ytdlp::handles(u)).take(4) {
+        tauri::async_runtime::spawn(async move {
+            let _ = ytdlp::resolve(&uri).await;
+        });
+    }
+}
+
 /// Checks that a song can be played, and says why not if it can't.
 #[tauri::command]
 pub async fn ytdlp_check(uri: String) -> Res<()> {
@@ -1532,4 +1543,34 @@ pub async fn update_install(app: AppHandle, state: State<'_, AppState>) -> Res<O
         app.exit(0);
     }
     Ok(page)
+}
+
+// ---------- Discord status ----------
+
+/// What's playing, for Discord's "Listening to" status (`None` clears it).
+#[tauri::command]
+pub fn discord_update(presence: Option<crate::discord::Presence>) {
+    crate::discord::set(presence);
+}
+
+#[tauri::command]
+pub async fn get_discord_app_id(state: State<'_, AppState>) -> Res<String> {
+    let id = kv(&state, "discord_app_id").await?;
+    Ok(if id.is_empty() {
+        crate::discord::APP_ID.to_string()
+    } else {
+        id
+    })
+}
+
+#[tauri::command]
+pub async fn set_discord_app_id(state: State<'_, AppState>, id: String) -> Res<()> {
+    let id: String = id.chars().filter(|c| c.is_ascii_digit()).collect();
+    set_kv(&state, "discord_app_id", id.clone()).await?;
+    crate::discord::set_app_id(if id.is_empty() {
+        crate::discord::APP_ID.to_string()
+    } else {
+        id
+    });
+    Ok(())
 }

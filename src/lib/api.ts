@@ -262,6 +262,20 @@ export interface YtdlpStatus {
   installing: boolean;
 }
 
+/** What Discord shows as "Listening to". */
+export interface DiscordPresence {
+  title: string;
+  artist: string;
+  album: string;
+  art: string | null;
+  playing: boolean;
+  position: number;
+  duration: number;
+  live: boolean;
+  url: string | null;
+  url_label: string | null;
+}
+
 /** What the updater found on GitHub. */
 export interface UpdateInfo {
   current: string;
@@ -350,6 +364,9 @@ export const api = {
   removeFromLibrary: (ids: string[]) => call<void>('remove_from_library', { ids }),
   editTags: (ids: string[], edit: TagEdit) => call<Track[]>('edit_tags', { ids, edit }),
 
+  discordUpdate: (presence: DiscordPresence | null) => call<void>('discord_update', { presence }),
+  discordAppId: () => call<string>('get_discord_app_id'),
+  setDiscordAppId: (id: string) => call<void>('set_discord_app_id', { id }),
   updateCheck: () => call<UpdateInfo>('update_check'),
   updateInstall: () => call<string | null>('update_install'),
   ytdlpStatus: () => call<YtdlpStatus>('ytdlp_status'),
@@ -360,6 +377,7 @@ export const api = {
   ytdlpOpen: (url: string) => call<Track[]>('ytdlp_open', { url }),
   ytdlpRadio: (uri: string) => call<Track[]>('ytdlp_radio', { uri }),
   ytdlpCheck: (uri: string) => call<void>('ytdlp_check', { uri }),
+  ytdlpPrefetch: (uris: string[]) => call<void>('ytdlp_prefetch', { uris }),
   ytdlpDownload: (track: Track) => call<Track>('ytdlp_download', { track }),
   downloadDir: () => call<string>('get_download_dir'),
   setDownloadDir: (path: string) => call<void>('set_download_dir', { path }),

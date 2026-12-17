@@ -1,7 +1,7 @@
 // Web remote, mini player and album-art theme: small features that tie the player,
 // the window and the backend together.
 
-import { api, artUrl, isLive, isTauri, onEvent } from './api';
+import { api, artUrl, isLive, isTauri, onEvent, type DiscordPresence, type Track } from './api';
 import { accentFromImage } from './artColor';
 import { isVideo, player } from './player.svelte';
 import { nav, settings, toast } from './state.svelte';
@@ -59,6 +59,57 @@ onEvent<{ c: string; v?: number }>('remote-command', ({ c, v }) => {
   else if (c === 'volume' && typeof v === 'number') player.setVolume(v);
   else if (c === 'seek' && typeof v === 'number') player.seek(v);
 });
+
+// ---------- Discord status ----------
+
+/** The page a song came from, for Discord's button. */
+function songPage(t: Track): { url: string; label: string } | null {
+  if (t.uri.startsWith('youtube:'))
+    return { url: `https://www.youtube.com/watch?v=${t.uri.slice(8)}`, label: 'Listen on YouTube' };
+  if (t.uri.startsWith('ytdlp://'))
+    return { url: t.uri.slice(8), label: `Open on ${t.album || 'the web'}` };
+  return null;
+}
+
+let sentKey = '';
+let sentPos = 0;
+let sentAt = 0;
+
+/** Sends Discord the song when it changes, pauses, resumes or jumps (not every tick). */
+function discordTick() {
+  const t = player.current;
+  if (!settings.discordPresence || !t) {
+    if (sentKey !== 'off') {
+      sentKey = 'off';
+      api.discordUpdate(null).catch(() => {});
+    }
+    return;
+  }
+  const now = Date.now();
+  const key = `${t.id}|${player.playing}`;
+  const expected = player.playing ? sentPos + (now - sentAt) / 1000 : sentPos;
+  if (key === sentKey && Math.abs(player.position - expected) < 3) return;
+  sentKey = key;
+  sentPos = player.position;
+  sentAt = now;
+  const page = songPage(t);
+  const art = artUrl(t.art);
+  const presence: DiscordPresence = {
+    title: t.title || 'Unknown song',
+    artist: t.artist || 'Unknown artist',
+    album: t.album,
+    art: art?.startsWith('https://') ? art : null,
+    playing: player.playing,
+    position: player.position,
+    duration: player.duration || t.duration,
+    live: isLive(t),
+    url: page?.url ?? null,
+    url_label: page?.label ?? null,
+  };
+  api.discordUpdate(presence).catch(() => {});
+}
+
+if (isTauri) setInterval(discordTick, 1500);
 
 // ---------- mini player ----------
 

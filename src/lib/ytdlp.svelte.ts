@@ -78,6 +78,23 @@ class Ytdlp {
 
 export const ytdlp = new Ytdlp();
 
+// Songs already being got ready, with when (addresses stay good for a while).
+const warmed = new Map<string, number>();
+const WARM_FOR = 30 * 60 * 1000;
+
+/** Asks yt-dlp to look up songs before they're played, so they start right away. */
+export function prefetch(tracks: (Track | null | undefined)[]) {
+  if (!ytdlp.ready) return;
+  const now = Date.now();
+  const uris = tracks
+    .filter((t): t is Track => isYtdlp(t) && t?.extra !== 'live')
+    .map((t) => t.uri)
+    .filter((u) => now - (warmed.get(u) ?? 0) > WARM_FOR);
+  if (!uris.length) return;
+  for (const u of uris) warmed.set(u, now);
+  api.ytdlpPrefetch(uris).catch(() => {});
+}
+
 /** Plays a link through yt-dlp: a song, album, playlist or channel from any site it knows. */
 export async function playLink(url: string): Promise<boolean> {
   if (!ytdlp.ready) return false;

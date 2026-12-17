@@ -5,6 +5,7 @@
   import { formatTime } from '../format';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
+  import { prefetch } from '../ytdlp.svelte';
 
   let {
     tracks,
@@ -23,6 +24,14 @@
   let selected = $state(new Set<number>());
   let anchor = -1;
   const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+
+  // Resting the pointer on an online song gets it ready, so a click plays at once.
+  let hoverTimer: ReturnType<typeof setTimeout> | undefined;
+  function hover(t: Track) {
+    if (touch) return;
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => prefetch([t]), 350);
+  }
 
   function play(i: number) {
     player.playTracks(tracks, i);
@@ -76,6 +85,8 @@
       ondblclick={() => play(i)}
       oncontextmenu={(e) => context(e, i)}
       onkeydown={(e) => key(e, i)}
+      onmouseenter={() => hover(t)}
+      onmouseleave={() => clearTimeout(hoverTimer)}
     >
       <div class="num">
         {#if active && player.playing}
