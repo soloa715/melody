@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package com.melody.newpipe;
 
-import com.grack.nanojson.JsonArray;
-import com.grack.nanojson.JsonObject;
-import com.grack.nanojson.JsonWriter;
-
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import org.schabi.newpipe.extractor.Image;
 import org.schabi.newpipe.extractor.InfoItem;
@@ -75,11 +74,11 @@ public final class Extract {
         }
         final SearchInfo info = SearchInfo.getInfo(service,
                 service.getSearchQHFactory().fromQuery(query, filters, ""));
-        final JsonArray entries = new JsonArray();
+        final JSONArray entries = new JSONArray();
         final boolean music = "music".equals(site);
         for (final InfoItem item : info.getRelatedItems()) {
-            if (item instanceof StreamInfoItem && entries.size() < 30) {
-                entries.add(entry((StreamInfoItem) item, service, music));
+            if (item instanceof StreamInfoItem && entries.length() < 30) {
+                entries.put(entry((StreamInfoItem) item, service, music));
             }
         }
         return playlist(entries);
@@ -89,7 +88,7 @@ public final class Extract {
     public static String open(final String url, final int max) throws Exception {
         init();
         final StreamingService service = NewPipe.getServiceByUrl(url);
-        final JsonArray entries = new JsonArray();
+        final JSONArray entries = new JSONArray();
         switch (service.getLinkTypeByUrl(url)) {
             case STREAM:
                 return single(StreamInfo.getInfo(service, url));
@@ -97,7 +96,7 @@ public final class Extract {
                 final PlaylistInfo info = PlaylistInfo.getInfo(service, url);
                 addAll(entries, info.getRelatedItems(), service, max);
                 Page next = info.getNextPage();
-                while (entries.size() < max && Page.isValid(next)) {
+                while (entries.length() < max && Page.isValid(next)) {
                     final ListExtractor.InfoItemsPage<StreamInfoItem> page =
                             PlaylistInfo.getMoreItems(service, url, next);
                     addAll(entries, page.getItems(), service, max);
@@ -121,8 +120,8 @@ public final class Extract {
                 if (tab != null) {
                     final ChannelTabInfo info = ChannelTabInfo.getInfo(service, tab);
                     for (final InfoItem item : info.getRelatedItems()) {
-                        if (item instanceof StreamInfoItem && entries.size() < max) {
-                            entries.add(entry((StreamInfoItem) item, service, false));
+                        if (item instanceof StreamInfoItem && entries.length() < max) {
+                            entries.put(entry((StreamInfoItem) item, service, false));
                         }
                     }
                 }
@@ -153,7 +152,7 @@ public final class Extract {
             throw new IllegalStateException("No playable audio for this song");
         }
         final String audio = best.getContent();
-        final JsonObject headers = new JsonObject();
+        final JSONObject headers = new JSONObject();
         if (YoutubeParsingHelper.isVisionOsStreamingUrl(audio)) {
             headers.put("User-Agent", YoutubeParsingHelper.getVisionOsUserAgent(null));
         } else {
@@ -164,14 +163,14 @@ public final class Extract {
             }
         }
         final String ext = best.getFormat() == null ? "bin" : best.getFormat().getSuffix();
-        final JsonObject v = new JsonObject();
+        final JSONObject v = new JSONObject();
         v.put("url", audio);
         v.put("protocol", "https");
         v.put("ext", "opus".equals(ext) ? "ogg" : ext);
         v.put("format_id", String.valueOf(best.getId()));
         v.put("duration", info.getStreamType() == StreamType.LIVE_STREAM ? 0 : info.getDuration());
         v.put("http_headers", headers);
-        return JsonWriter.string(v);
+        return v.toString();
     }
 
     /** Higher is better: plain AAC first (plays everywhere), then bitrate. */
@@ -186,13 +185,13 @@ public final class Extract {
 
     // ---------- shapes ----------
 
-    private static void addAll(final JsonArray out, final List<StreamInfoItem> items,
-                               final StreamingService service, final int max) {
+    private static void addAll(final JSONArray out, final List<StreamInfoItem> items,
+                               final StreamingService service, final int max) throws org.json.JSONException {
         for (final StreamInfoItem item : items) {
-            if (out.size() >= max) {
+            if (out.length() >= max) {
                 return;
             }
-            out.add(entry(item, service, false));
+            out.put(entry(item, service, false));
         }
     }
 
@@ -200,9 +199,9 @@ public final class Extract {
         return service == ServiceList.SoundCloud ? "Soundcloud" : "Youtube";
     }
 
-    private static JsonObject entry(final StreamInfoItem item, final StreamingService service,
-                                    final boolean music) {
-        final JsonObject e = new JsonObject();
+    private static JSONObject entry(final StreamInfoItem item, final StreamingService service,
+                                    final boolean music) throws org.json.JSONException {
+        final JSONObject e = new JSONObject();
         final String url = item.getUrl();
         e.put("ie_key", key(service));
         e.put("url", url);
@@ -233,8 +232,8 @@ public final class Extract {
         return e;
     }
 
-    private static String single(final StreamInfo info) {
-        final JsonObject e = new JsonObject();
+    private static String single(final StreamInfo info) throws org.json.JSONException {
+        final JSONObject e = new JSONObject();
         e.put("ie_key", key(info.getService()));
         e.put("url", info.getUrl());
         e.put("webpage_url", info.getUrl());
@@ -253,14 +252,14 @@ public final class Extract {
         if (thumb != null) {
             e.put("thumbnail", thumb);
         }
-        return JsonWriter.string(e);
+        return e.toString();
     }
 
-    private static String playlist(final JsonArray entries) {
-        final JsonObject v = new JsonObject();
+    private static String playlist(final JSONArray entries) throws org.json.JSONException {
+        final JSONObject v = new JSONObject();
         v.put("_type", "playlist");
         v.put("entries", entries);
-        return JsonWriter.string(v);
+        return v.toString();
     }
 
     private static String bestImage(final List<Image> images) {
