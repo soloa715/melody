@@ -1,4 +1,6 @@
-# ♫ Melody ♫
+<p align="center"><img src="src-tauri/icons/icon.svg" width="120" alt=""></p>
+
+# Melody
 
 A modern music client with custom letter-by-letter lyric rendering, built with **Rust (Tauri 2)** + **Svelte 5**.
 
