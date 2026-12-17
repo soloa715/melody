@@ -88,7 +88,7 @@
     border-radius: 12px;
     overflow: hidden;
     background: #000;
-    box-shadow: 0 12px 40px rgb(0 0 0 / 0.5);
+    border: 1px solid var(--border);
     transition:
       width 0.2s,
       height 0.2s;
@@ -101,7 +101,7 @@
     right: auto;
     bottom: auto;
     border-radius: 12px;
-    box-shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+    border: 1px solid var(--border);
     transition: none;
   }
   iframe {

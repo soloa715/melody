@@ -9,6 +9,16 @@
 <section class="card" class:compact>
   {#if !s}
     <p class="muted">Checking for yt-dlp…</p>
+  {:else if !s.path && (s.installing || ytdlp.busy)}
+    <div class="row">
+      <span class="spin" aria-hidden="true"></span>
+      <div class="grow">
+        <b>Getting YouTube, SoundCloud and more ready…</b>
+        <span class="muted small"
+          >Downloading yt-dlp and Deno (about 90 MB). This happens once.</span
+        >
+      </div>
+    </div>
   {:else if s.path}
     <div class="row">
       <div class="grow">

@@ -72,6 +72,16 @@ Online songs work like local ones: queue them, favourite them, add them to playl
 
 More sources (cloud drives, MusicBrainz artwork, previews), Last.fm, Discord status, casting and signed release builds. See the plan in the project.
 
+## Download and updates
+
+Every release is on the [releases page](https://github.com/soloa715/melody/releases/latest):
+`Melody_<version>_x64-setup.exe` for Windows, `.AppImage` or `.deb` for Linux, and `.dmg` for macOS.
+The installer already contains yt-dlp and Deno, so YouTube and the other yt-dlp sites work right away, and yt-dlp keeps itself up to date.
+
+Melody updates itself: it checks the latest GitHub release when it starts and every 12 hours, shows a banner when there's a new version, and **Install and restart** downloads it, checks it against the release's `SHA256SUMS`, installs it silently and starts the new version (Windows and AppImage; on macOS and .deb it opens the release page). Settings → Updates has **Check now**.
+
+**Making a release**: bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, and merge to `main`. [`.github/workflows/release.yml`](.github/workflows/release.yml) builds every platform and publishes release `v<version>` with checksums and notes from the merged pull requests.
+
 ## 🚀 Quick start
 
 Prerequisites: [Rust](https://rustup.rs), [Node.js](https://nodejs.org) 20+, and the [Tauri system dependencies](https://v2.tauri.app/start/prerequisites/) for your OS.

@@ -480,6 +480,7 @@ export function installDemo() {
           ffmpeg: false,
           managed: true,
           can_install: true,
+          installing: false,
         };
       case 'ytdlp_install':
       case 'ytdlp_set_path':
@@ -490,7 +491,20 @@ export function installDemo() {
           ffmpeg: false,
           managed: true,
           can_install: true,
+          installing: false,
         };
+      case 'update_check':
+        return {
+          current: '0.3.0',
+          latest: '0.3.1',
+          available: true,
+          notes: '',
+          url: 'https://github.com/soloa715/melody/releases/latest',
+          can_install: true,
+          size: 0,
+        };
+      case 'update_install':
+        return 'https://github.com/soloa715/melody/releases/latest';
       case 'ytdlp_update':
         return 'yt-dlp is up to date (2026.12.12)';
       case 'ytdlp_search':

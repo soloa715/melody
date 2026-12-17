@@ -198,7 +198,7 @@ export interface Settings {
 
 const DEFAULTS: Settings = {
   theme: 'dark',
-  accent: '#00d9ff',
+  accent: '#f0b44c',
   autoFetchLyrics: true,
   lyricSize: 1,
   lyricAnimations: true,
@@ -208,7 +208,10 @@ const DEFAULTS: Settings = {
 
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('melody.settings') ?? '{}') };
+    const saved = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('melody.settings') ?? '{}') };
+    // The old default accent moves to Lab gold with the new look.
+    if (saved.accent === '#00d9ff') saved.accent = DEFAULTS.accent;
+    return saved;
   } catch {
     return { ...DEFAULTS };
   }

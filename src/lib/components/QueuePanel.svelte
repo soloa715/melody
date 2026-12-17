@@ -144,7 +144,7 @@
       top: 0;
       bottom: 0;
       z-index: 15;
-      box-shadow: -8px 0 32px rgb(0 0 0 / 0.4);
+      border: 1px solid var(--border);
       max-width: 100%;
     }
   }

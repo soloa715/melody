@@ -259,6 +259,18 @@ export interface YtdlpStatus {
   ffmpeg: boolean;
   managed: boolean;
   can_install: boolean;
+  installing: boolean;
+}
+
+/** What the updater found on GitHub. */
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  available: boolean;
+  notes: string;
+  url: string;
+  can_install: boolean;
+  size: number;
 }
 
 /** Where yt-dlp can search. */
@@ -338,6 +350,8 @@ export const api = {
   removeFromLibrary: (ids: string[]) => call<void>('remove_from_library', { ids }),
   editTags: (ids: string[], edit: TagEdit) => call<Track[]>('edit_tags', { ids, edit }),
 
+  updateCheck: () => call<UpdateInfo>('update_check'),
+  updateInstall: () => call<string | null>('update_install'),
   ytdlpStatus: () => call<YtdlpStatus>('ytdlp_status'),
   ytdlpInstall: () => call<YtdlpStatus>('ytdlp_install'),
   ytdlpUpdate: () => call<string>('ytdlp_update'),

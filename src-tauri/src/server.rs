@@ -354,9 +354,10 @@ mod ytdlp_tests {
     /// server's own file route). Skipped when yt-dlp isn't on PATH.
     #[tokio::test]
     async fn plays_songs_found_by_ytdlp() {
+        let _turn = crate::sources::ytdlp::TEST_LOCK.lock().await;
         let dir = std::env::temp_dir().join(format!("melody-ytdlp-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        crate::sources::ytdlp::init(dir.join("tools"), None);
+        crate::sources::ytdlp::init(dir.join("tools"), None, None);
         if !crate::sources::ytdlp::available().await {
             eprintln!("yt-dlp not installed; skipping");
             return;

@@ -2,11 +2,13 @@
   import { api, isTauri, pickFolder, pickProgram } from '../api';
   import YtdlpSetup from '../components/YtdlpSetup.svelte';
   import { ytdlp } from '../ytdlp.svelte';
+  import { updates } from '../updates.svelte';
   import { library, nav, saveSettings, settings, toast } from '../state.svelte';
   import Icon from '../components/Icon.svelte';
   import { remote } from '../extras.svelte';
 
   const ACCENTS = [
+    '#f0b44c',
     '#00d9ff',
     '#ff00aa',
     '#ffd700',
@@ -213,6 +215,50 @@
         has a secret key so only people you share it with can use it.
       </p>
       <button class="btn" onclick={startRemote}>Turn on</button>
+    {/if}
+  </section>
+
+  <section>
+    <h2>Updates</h2>
+    {#if isTauri}
+      <div class="ytdlp-row">
+        <div class="grow">
+          {#if updates.info?.available}
+            <b>Melody {updates.info.latest} is available.</b>
+            <span class="muted">You have {updates.info.current}.</span>
+          {:else if updates.info}
+            <b>Melody {updates.info.current}</b>
+            <span class="muted">is the newest version.</span>
+          {:else if updates.error}
+            <span class="muted">{updates.error}</span>
+          {:else}
+            <span class="muted">Checking for updates…</span>
+          {/if}
+        </div>
+        {#if updates.info?.available}
+          <button
+            class="btn primary"
+            onclick={() => updates.install()}
+            disabled={updates.installing}
+          >
+            {updates.installing
+              ? 'Installing…'
+              : updates.info.can_install
+                ? 'Install and restart'
+                : 'Download'}
+          </button>
+        {/if}
+        <button class="btn" onclick={() => updates.check()} disabled={updates.checking}>
+          {updates.checking ? 'Checking…' : 'Check now'}
+        </button>
+      </div>
+      <p class="muted small">
+        Melody checks its GitHub releases when it starts and every 12 hours. Updates are checked
+        against the release's checksums before they install, and your library and settings stay as
+        they are. yt-dlp updates itself in the background.
+      </p>
+    {:else}
+      <p class="muted small">Updates work in the desktop app.</p>
     {/if}
   </section>
 

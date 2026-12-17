@@ -22,7 +22,7 @@
     failed = false;
   });
 
-  // A stable gradient per album/artist when there's no artwork.
+  // A stable, quiet colour per album/artist when there's no artwork.
   let hue = $derived([...seed].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7));
 </script>
 
@@ -30,9 +30,7 @@
   class="cover"
   style:width={size}
   style:border-radius={round ? '50%' : radius}
-  style:background={src
-    ? 'var(--card)'
-    : `linear-gradient(135deg, hsl(${hue} 70% 45%), hsl(${(hue + 60) % 360} 70% 30%))`}
+  style:background={src ? 'var(--card)' : `hsl(${hue} 22% 26%)`}
 >
   {#if src}
     <img {src} alt="" loading="lazy" draggable="false" onerror={() => (failed = true)} />
@@ -49,7 +47,7 @@
     flex-shrink: 0;
     display: grid;
     place-items: center;
-    box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+    border: 1px solid var(--border);
   }
   img {
     width: 100%;

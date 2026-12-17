@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { initServer, isTauri } from './lib/api';
+  import { initServer, isTauri, onEvent } from './lib/api';
+  import { updates } from './lib/updates.svelte';
+  import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import { ytdlp } from './lib/ytdlp.svelte';
   import { player } from './lib/player.svelte';
   import { library, nav, settings, toast } from './lib/state.svelte';
@@ -56,6 +58,8 @@
       await initServer();
       // Before the player restores its queue: YouTube plays as audio only with yt-dlp.
       await ytdlp.refresh();
+      onEvent('ytdlp-changed', () => ytdlp.refresh());
+      updates.start();
       player.init();
       remote.init();
       await library.refresh();
@@ -151,6 +155,7 @@
     <Sidebar />
     <div class="content">
       <main bind:this={main}>
+        <div class="update-slot"><UpdateBanner /></div>
         {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'audius', 'archive', 'connect', 'jamendo', 'import', 'youtube', 'spotify', 'soundcloud', 'recap'].includes(nav.route.name)}
           <button class="back icon" aria-label="Back" onclick={() => nav.back()}>
             <Icon name="back" size={22} />
@@ -271,6 +276,9 @@
     height: 100%;
     overflow-y: auto;
     position: relative;
+  }
+  .update-slot:not(:empty) {
+    padding: 20px 32px 0;
   }
   .player {
     grid-area: player;

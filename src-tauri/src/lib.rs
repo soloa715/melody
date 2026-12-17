@@ -9,6 +9,7 @@ mod scanner;
 mod server;
 mod smart;
 mod sources;
+mod updater;
 mod watcher;
 
 use std::path::PathBuf;
@@ -48,7 +49,8 @@ fn init_state(app: &tauri::App) -> anyhow::Result<AppState> {
     }
     let db = Arc::new(Mutex::new(db::Db::open(&data.join("library.db"))?));
     let ytdlp_path = db.lock().unwrap().kv_get("ytdlp_path").ok().flatten();
-    sources::ytdlp::init(data.join("tools"), ytdlp_path);
+    let bundled = app.path().resource_dir().ok().map(|r| r.join("tools"));
+    sources::ytdlp::init(data.join("tools"), bundled, ytdlp_path);
     let http = reqwest::Client::builder()
         .user_agent(concat!(
             "Melody/",
@@ -137,7 +139,15 @@ pub fn run() {
     builder
         .setup(|app| {
             let state = init_state(app).map_err(|e| e.to_string())?;
+            let http = state.http.clone();
             app.manage(state);
+            // yt-dlp ready without any setup, and kept up to date.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                use tauri::Emitter;
+                sources::ytdlp::keep_ready(&http).await;
+                let _ = handle.emit("ytdlp-changed", ());
+            });
             #[cfg(desktop)]
             watcher::restart(app.handle());
             #[cfg(desktop)]
@@ -200,6 +210,8 @@ pub fn run() {
             commands::youtube_search,
             commands::youtube_popular,
             commands::youtube_link,
+            commands::update_check,
+            commands::update_install,
             commands::ytdlp_status,
             commands::ytdlp_install,
             commands::ytdlp_update,

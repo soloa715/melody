@@ -1,40 +1,59 @@
+/* Colours, type and shapes follow the Labrador design system: a warm near-black
+   ground, Lab gold for actions and the current page, hairline borders instead of
+   shadows, Bricolage Grotesque titles, Inter text and JetBrains Mono numbers. */
 :root,
 [data-theme='dark'] {
   color-scheme: dark;
-  --bg: #0b0b16;
-  --side: #10101e;
-  --card: #181830;
-  --bar: rgb(16 16 30 / 0.92);
-  --fg: #f2f2f7;
-  --muted: #8a8aa8;
-  --border: #25253f;
-  --hover: rgb(255 255 255 / 0.06);
-  --selected: rgb(255 255 255 / 0.11);
-  --track: rgb(255 255 255 / 0.18);
-  --accent: #00d9ff;
-  --accent2: #ff2d95;
-  --accent3: #ffd700;
-  --danger: #ff4d6a;
+  --bg: #101214;
+  --side: #181b1f;
+  --card: #181b1f;
+  --raised: #22262b;
+  --bar: rgb(24 27 31 / 0.96);
+  --fg: #f3eee4;
+  --muted: #a9a398;
+  --border: #2e333a;
+  --hover: #22262b;
+  --selected: #2a2f35;
+  --track: rgb(243 238 228 / 0.18);
+  --accent: #f0b44c;
+  --accent-text: var(--accent);
+  --on-accent: #1a1712;
+  --accent2: #6ea8fe;
+  --accent3: #f0b44c;
+  --ok: #4cc38a;
+  --warn: #ff8a3d;
+  --danger: #f2686b;
   --lyric-sung: var(--fg);
-  --lyric-dim: rgb(242 242 247 / 0.35);
+  --lyric-dim: rgb(243 238 228 / 0.35);
+
+  --font-display: 'Bricolage Grotesque Variable', 'Inter Variable', system-ui, sans-serif;
+  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Consolas, monospace;
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
 }
 
 [data-theme='light'] {
   color-scheme: light;
-  --bg: #f6f6fb;
-  --side: #ececf5;
+  --bg: #f7f3ea;
+  --side: #ffffff;
   --card: #ffffff;
-  --bar: rgb(255 255 255 / 0.92);
-  --fg: #16162a;
-  --muted: #6c6c88;
-  --border: #dcdcea;
-  --hover: rgb(0 0 0 / 0.05);
-  --selected: rgb(0 0 0 / 0.09);
-  --track: rgb(0 0 0 / 0.15);
-  --accent2: #d6006f;
-  --accent3: #b38f00;
-  --danger: #d6284a;
-  --lyric-dim: rgb(22 22 42 / 0.35);
+  --raised: #efe8da;
+  --bar: rgb(255 255 255 / 0.96);
+  --fg: #1a1712;
+  --muted: #5e574b;
+  --border: #ddd3c1;
+  --hover: #efe8da;
+  --selected: #e8dfcd;
+  --track: rgb(26 23 18 / 0.15);
+  --accent-text: #8a5606;
+  --accent2: #1f5fc4;
+  --accent3: #8a5606;
+  --ok: #1e7d4f;
+  --warn: #b04a00;
+  --danger: #b42323;
+  --lyric-dim: rgb(26 23 18 / 0.35);
 }
 
 * {
@@ -47,13 +66,7 @@ body {
   height: 100%;
   background: var(--bg);
   color: var(--fg);
-  font:
-    15px/1.45 'Inter',
-    'Segoe UI',
-    system-ui,
-    -apple-system,
-    Roboto,
-    sans-serif;
+  font: 15px/1.47 var(--font-sans);
   -webkit-font-smoothing: antialiased;
   overscroll-behavior: none;
 }
@@ -82,17 +95,60 @@ select {
 }
 select,
 .filter {
-  background: var(--card);
+  background: var(--raised);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 7px 10px;
 }
 .filter {
   width: 160px;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.01em;
+}
+h1 {
+  font-weight: 700;
+}
+h2,
+h3 {
+  font-weight: 600;
+}
+
+/* Numbers a machine produced (times, counts, sizes) line up in mono. */
+.num,
+time {
+  font-family: var(--font-mono);
+  font-size: 0.87em;
+  font-variant-numeric: tabular-nums;
+}
+
+a {
+  color: var(--accent-text);
+}
+
+.spin {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--track);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex: none;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 code {
-  background: var(--hover);
+  font-family: var(--font-mono);
+  background: var(--raised);
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 0.9em;
@@ -124,7 +180,7 @@ code {
   color: var(--fg);
 }
 .icon.on {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .icon.small {
   padding: 4px;
@@ -135,10 +191,11 @@ code {
   align-items: center;
   gap: 6px;
   padding: 8px 16px;
-  border-radius: 999px;
-  background: var(--card);
+  border-radius: var(--radius-sm);
+  background: var(--raised);
   border: 1px solid var(--border);
   font-weight: 600;
+  font-size: 0.93em;
   white-space: nowrap;
 }
 .btn:hover:not(:disabled) {
@@ -147,7 +204,11 @@ code {
 .btn.primary {
   background: var(--accent);
   border-color: var(--accent);
-  color: #000;
+  color: var(--on-accent);
+}
+.btn.primary:hover:not(:disabled) {
+  border-color: var(--accent);
+  filter: brightness(1.06);
 }
 .btn.danger {
   color: var(--danger);
@@ -162,11 +223,12 @@ code {
 }
 
 .page {
-  padding: 28px 32px 40px;
+  padding: 32px 32px 40px;
 }
 .page h2 {
   margin: 28px 0 12px;
-  font-size: 1.25em;
+  font-size: 20px;
+  line-height: 26px;
 }
 .page-head {
   display: flex;
@@ -178,7 +240,8 @@ code {
 }
 .page-head h1 {
   margin: 0;
-  font-size: 2em;
+  font-size: 34px;
+  line-height: 40px;
 }
 .page-head p {
   margin: 2px 0 0;
@@ -205,7 +268,7 @@ code {
   text-align: left;
   padding: 10px;
   margin: -10px;
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   min-width: 0;
   content-visibility: auto;
   contain-intrinsic-size: auto 240px;
@@ -263,7 +326,7 @@ code {
 .chip {
   padding: 6px 14px;
   border-radius: 999px;
-  background: var(--card);
+  background: var(--raised);
   border: 1px solid var(--border);
   font-size: 0.88em;
 }
@@ -274,17 +337,18 @@ code {
   border-color: var(--muted);
 }
 .chip.on {
-  background: var(--fg);
-  color: var(--bg);
-  border-color: var(--fg);
+  background: var(--accent);
+  color: var(--on-accent);
+  border-color: var(--accent);
+  font-weight: 600;
 }
 .searchbox {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: var(--card);
+  background: var(--raised);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   padding: 0 10px;
   color: var(--muted);
 }

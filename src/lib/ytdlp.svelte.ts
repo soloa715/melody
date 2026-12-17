@@ -14,9 +14,17 @@ class Ytdlp {
   saving = $state<string[]>([]);
   ready = $derived(!!this.status?.path);
 
+  private poll: ReturnType<typeof setTimeout> | null = null;
+
   async refresh() {
     try {
       this.status = await api.ytdlpStatus();
+      // Melody is fetching yt-dlp in the background: look again shortly.
+      if (this.status.installing && !this.poll)
+        this.poll = setTimeout(() => {
+          this.poll = null;
+          this.refresh();
+        }, 3000);
     } catch {
       this.status = {
         path: null,
@@ -25,6 +33,7 @@ class Ytdlp {
         ffmpeg: false,
         managed: false,
         can_install: false,
+        installing: false,
       };
     }
   }

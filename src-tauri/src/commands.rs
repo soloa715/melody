@@ -1506,3 +1506,30 @@ pub async fn ytdlp_download(
     }
     Ok(local)
 }
+
+// ---------- updating Melody ----------
+
+#[tauri::command]
+pub async fn update_check(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Res<crate::updater::UpdateInfo> {
+    let current = app.package_info().version.to_string();
+    crate::updater::check(&state.http, &current)
+        .await
+        .map_err(err)
+}
+
+/// Installs the newest release and quits, or returns the release page to open when
+/// this copy can't update itself.
+#[tauri::command]
+pub async fn update_install(app: AppHandle, state: State<'_, AppState>) -> Res<Option<String>> {
+    let current = app.package_info().version.to_string();
+    let page = crate::updater::install(&state.http, &current)
+        .await
+        .map_err(err)?;
+    if page.is_none() {
+        app.exit(0);
+    }
+    Ok(page)
+}

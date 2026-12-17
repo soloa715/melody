@@ -35,6 +35,10 @@ const EJS_VERSION: &str = "2025.11.12";
 /// How long a resolved audio address is reused. YouTube's last about six hours.
 const STREAM_TTL: Duration = Duration::from_secs(45 * 60);
 
+/// Tests that change the global tool settings take turns.
+#[cfg(test)]
+pub static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 // ---------- finding the programs ----------
 
 #[derive(Debug, Clone, Default)]
@@ -48,7 +52,10 @@ struct Tools {
 
 #[derive(Default)]
 struct Config {
+    /// Melody's own, updatable copies (in the app's data folder).
     dir: PathBuf,
+    /// The copies that came inside the installer (read-only, maybe outdated).
+    bundled: Option<PathBuf>,
     custom: Option<PathBuf>,
     tools: Option<Tools>,
 }
@@ -58,10 +65,12 @@ fn config() -> &'static Mutex<Config> {
     C.get_or_init(Default::default)
 }
 
-/// Where Melody keeps its own copies of yt-dlp and Deno.
-pub fn init(dir: PathBuf, custom: Option<String>) {
+/// Where Melody keeps its own copies of yt-dlp and Deno, and where the installer put
+/// the bundled ones.
+pub fn init(dir: PathBuf, bundled: Option<PathBuf>, custom: Option<String>) {
     let mut c = config().lock().unwrap();
     c.dir = dir;
+    c.bundled = bundled.filter(|b| b.is_dir());
     c.custom = custom.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
     c.tools = None;
 }
@@ -116,30 +125,100 @@ async fn version_of(program: &Path) -> Option<String> {
     (out.status.success() && !v.is_empty()).then_some(v)
 }
 
+/// yt-dlp versions are dates (2026.12.12), so they compare as text.
+fn newer(a: &str, b: &str) -> bool {
+    let key = |v: &str| {
+        v.split(['.', '-'])
+            .map(|p| p.parse::<u64>().unwrap_or(0))
+            .collect::<Vec<_>>()
+    };
+    key(a) > key(b)
+}
+
+/// The Deno that came with the installer. A universal macOS build ships one per CPU.
+fn bundled_deno(bundled: &Path, own: &Path) -> Option<PathBuf> {
+    let arch = std::env::consts::ARCH;
+    [
+        bundled.join(exe(&format!("deno-{arch}"))),
+        bundled.join(exe("deno")),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+    .and_then(|p| runnable(p, &own.join(exe("deno"))))
+}
+
+/// Some Linux packages drop the "executable" bit from bundled files. Such a program is
+/// copied into Melody's own folder and made executable there.
+fn runnable(p: PathBuf, copy_to: &Path) -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&p).ok()?.permissions().mode();
+        if mode & 0o111 == 0 {
+            std::fs::create_dir_all(copy_to.parent()?).ok()?;
+            std::fs::copy(&p, copy_to).ok()?;
+            std::fs::set_permissions(copy_to, std::fs::Permissions::from_mode(0o755)).ok()?;
+            return Some(copy_to.to_path_buf());
+        }
+    }
+    let _ = copy_to;
+    Some(p)
+}
+
 async fn tools() -> Tools {
-    let (dir, custom, cached) = {
+    let (dir, bundled, custom, cached) = {
         let c = config().lock().unwrap();
-        (c.dir.clone(), c.custom.clone(), c.tools.clone())
+        (
+            c.dir.clone(),
+            c.bundled.clone(),
+            c.custom.clone(),
+            c.tools.clone(),
+        )
     };
     if let Some(t) = cached {
         return t;
     }
-    let own = dir.join(exe("yt-dlp"));
-    let candidates = custom
-        .into_iter()
-        .chain([own])
-        .chain(which("yt-dlp"))
-        .filter(|p| p.is_file());
     let mut t = Tools::default();
-    for p in candidates {
+    let found = |p: PathBuf, v: String, t: &mut Tools| {
+        if t.version.as_deref().is_none_or(|old| newer(&v, old)) {
+            t.ytdlp = Some(p);
+            t.version = Some(v);
+        }
+    };
+    if let Some(p) = custom.filter(|p| p.is_file()) {
         if let Some(v) = version_of(&p).await {
             t.ytdlp = Some(p);
             t.version = Some(v);
-            break;
+        }
+    }
+    if t.ytdlp.is_none() {
+        // Melody's updated copy or the bundled one, whichever is newer.
+        let own = dir.join(exe("yt-dlp"));
+        let shipped = bundled
+            .as_ref()
+            .map(|b| b.join(exe("yt-dlp")))
+            .filter(|p| p.is_file())
+            .and_then(|p| runnable(p, &dir.join(exe("yt-dlp-bundled"))));
+        for p in [Some(own), shipped]
+            .into_iter()
+            .flatten()
+            .filter(|p| p.is_file())
+        {
+            if let Some(v) = version_of(&p).await {
+                found(p, v, &mut t);
+            }
+        }
+    }
+    if t.ytdlp.is_none() {
+        if let Some(p) = which("yt-dlp") {
+            if let Some(v) = version_of(&p).await {
+                found(p, v, &mut t);
+            }
         }
     }
     t.deno = Some(dir.join(exe("deno")))
         .filter(|p| p.is_file())
+        .or_else(|| bundled.as_deref().and_then(|b| bundled_deno(b, &dir)))
         .or_else(|| which("deno"));
     t.node = which("node");
     t.ffmpeg = which("ffmpeg");
@@ -163,13 +242,36 @@ pub struct Status {
     pub managed: bool,
     /// Whether this system can download yt-dlp and Deno automatically.
     pub can_install: bool,
+    /// Melody is downloading yt-dlp or Deno right now.
+    pub installing: bool,
+}
+
+static INSTALLING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Marks a download in progress for as long as it lives.
+struct Installing;
+impl Installing {
+    fn start() -> Self {
+        INSTALLING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Installing
+    }
+}
+impl Drop for Installing {
+    fn drop(&mut self) {
+        INSTALLING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 pub async fn status() -> Status {
     let t = tools().await;
-    let dir = config().lock().unwrap().dir.clone();
+    let (dir, bundled) = {
+        let c = config().lock().unwrap();
+        (c.dir.clone(), c.bundled.clone())
+    };
     Status {
-        managed: t.ytdlp.as_ref().is_some_and(|p| p.starts_with(&dir)),
+        managed: t.ytdlp.as_ref().is_some_and(|p| {
+            p.starts_with(&dir) || bundled.as_ref().is_some_and(|b| p.starts_with(b))
+        }),
         path: t.ytdlp.map(|p| p.display().to_string()),
         version: t.version,
         js_runtime: if t.deno.is_some() {
@@ -181,6 +283,7 @@ pub async fn status() -> Status {
         },
         ffmpeg: t.ffmpeg.is_some(),
         can_install: assets().is_some(),
+        installing: INSTALLING.load(std::sync::atomic::Ordering::SeqCst) > 0,
     }
 }
 
@@ -775,25 +878,38 @@ fn unzip_one(zip: &[u8], name: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Downloads (or updates) Melody's own yt-dlp and Deno from their GitHub releases.
-pub async fn install(http: &reqwest::Client) -> Result<Status> {
-    let a = assets().ok_or_else(|| {
-        anyhow!("Automatic install isn't available on this system. Install yt-dlp yourself and pick it in Settings.")
-    })?;
+fn no_assets() -> anyhow::Error {
+    anyhow!("Automatic install isn't available on this system. Install yt-dlp yourself and pick it in Settings.")
+}
+
+fn own_dir() -> Result<PathBuf> {
     let dir = config().lock().unwrap().dir.clone();
     std::fs::create_dir_all(&dir)?;
+    Ok(dir)
+}
 
-    const YT: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
+const YT_RELEASES: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download";
+
+async fn install_ytdlp(http: &reqwest::Client) -> Result<()> {
+    let _busy = Installing::start();
+    let a = assets().ok_or_else(no_assets)?;
     let data = fetch_verified(
         http,
-        &format!("{YT}/{}", a.ytdlp),
-        &format!("{YT}/SHA2-256SUMS"),
+        &format!("{YT_RELEASES}/{}", a.ytdlp),
+        &format!("{YT_RELEASES}/SHA2-256SUMS"),
         a.ytdlp,
     )
     .await?;
-    write_executable(&dir.join(exe("yt-dlp")), &data)?;
+    write_executable(&own_dir()?.join(exe("yt-dlp")), &data)?;
+    forget_tools();
+    streams().lock().unwrap().clear();
+    Ok(())
+}
 
+async fn install_deno(http: &reqwest::Client) -> Result<()> {
+    let _busy = Installing::start();
     const DENO: &str = "https://github.com/denoland/deno/releases/latest/download";
+    let a = assets().ok_or_else(no_assets)?;
     let zip_name = format!("deno-{}.zip", a.deno);
     let zip = fetch_verified(
         http,
@@ -803,13 +919,84 @@ pub async fn install(http: &reqwest::Client) -> Result<Status> {
     )
     .await?;
     let deno = tokio::task::spawn_blocking(move || unzip_one(&zip, &exe("deno"))).await??;
-    write_executable(&dir.join(exe("deno")), &deno)?;
+    write_executable(&own_dir()?.join(exe("deno")), &deno)?;
+    forget_tools();
+    Ok(())
+}
 
+/// Downloads (or updates) Melody's own yt-dlp and Deno from their GitHub releases.
+pub async fn install(http: &reqwest::Client) -> Result<Status> {
+    let _busy = Installing::start();
+    install_ytdlp(http).await?;
+    install_deno(http).await?;
     // Go back to automatic discovery so the fresh copy is used.
     set_custom(None);
-    forget_tools();
-    streams().lock().unwrap().clear();
     Ok(status().await)
+}
+
+/// The newest yt-dlp version on GitHub.
+async fn latest_ytdlp(http: &reqwest::Client) -> Result<String> {
+    #[derive(serde::Deserialize)]
+    struct Release {
+        tag_name: String,
+    }
+    let r: Release = super::get_json(
+        http.get("https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest")
+            .header("Accept", "application/vnd.github+json")
+            .timeout(Duration::from_secs(20)),
+    )
+    .await?;
+    Ok(r.tag_name)
+}
+
+/// Runs in the background when Melody starts, so nobody has to set anything up:
+/// gets yt-dlp and Deno if this copy of Melody came without them, and keeps
+/// Melody's yt-dlp current (YouTube changes often, and old versions stop working).
+/// Checks for a new yt-dlp at most once a day.
+pub async fn keep_ready(http: &reqwest::Client) {
+    let s = status().await;
+    if assets().is_none() {
+        return;
+    }
+    if s.path.is_none() {
+        log::info!("yt-dlp not found; downloading it");
+        if let Err(e) = install(http).await {
+            log::warn!("couldn't install yt-dlp: {e}");
+        }
+        return;
+    }
+    if s.js_runtime.is_none() {
+        if let Err(e) = install_deno(http).await {
+            log::warn!("couldn't install Deno: {e}");
+        }
+    }
+    if !s.managed {
+        return;
+    }
+    let stamp = match own_dir() {
+        Ok(d) => d.join("last-update-check"),
+        Err(_) => return,
+    };
+    let fresh = std::fs::metadata(&stamp)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .is_some_and(|age| age < Duration::from_secs(24 * 3600));
+    if fresh {
+        return;
+    }
+    match latest_ytdlp(http).await {
+        Ok(latest) => {
+            let _ = std::fs::write(&stamp, &latest);
+            if s.version.as_deref().is_some_and(|v| newer(&latest, v)) {
+                log::info!("updating yt-dlp to {latest}");
+                if let Err(e) = install_ytdlp(http).await {
+                    log::warn!("couldn't update yt-dlp: {e}");
+                }
+            }
+        }
+        Err(e) => log::info!("couldn't check for a new yt-dlp: {e}"),
+    }
 }
 
 /// Updates a yt-dlp that Melody didn't install (asks yt-dlp to update itself).
@@ -944,6 +1131,13 @@ mod tests {
     }
 
     #[test]
+    fn versions_compare() {
+        assert!(newer("2026.12.12", "2026.11.3"));
+        assert!(!newer("2026.01.02", "2026.1.2"));
+        assert!(newer("2026.1.2.1", "2026.1.2"));
+    }
+
+    #[test]
     fn site_names() {
         assert_eq!(site_name("Soundcloud"), "SoundCloud");
         assert_eq!(site_name("BandcampAlbum"), "Bandcamp");
@@ -959,8 +1153,9 @@ mod install_tests {
     #[tokio::test]
     #[ignore]
     async fn installs_from_github() {
+        let _turn = super::TEST_LOCK.lock().await;
         let dir = std::env::temp_dir().join(format!("melody-install-{}", std::process::id()));
-        super::init(dir.clone(), None);
+        super::init(dir.clone(), None, None);
         // Behind an intercepting proxy, trust its CA (set MELODY_TEST_CA to the bundle).
         let mut http = reqwest::Client::builder();
         if let Ok(ca) = std::env::var("MELODY_TEST_CA") {
@@ -973,5 +1168,42 @@ mod install_tests {
         assert!(s.version.is_some());
         assert_eq!(s.js_runtime.as_deref(), Some("deno"));
         std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[cfg(all(test, unix))]
+mod discovery_tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    fn fake(path: &std::path::Path, version: &str, mode: u32) {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, format!("#!/bin/sh\necho {version}\n")).unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// The installer's copy is used until Melody's own copy is newer, and a bundled
+    /// file that lost its executable bit still works.
+    #[tokio::test]
+    async fn prefers_the_newest_of_bundled_and_own() {
+        let _turn = super::TEST_LOCK.lock().await;
+        let root = std::env::temp_dir().join(format!("melody-disc-{}", std::process::id()));
+        let (own, bundled) = (root.join("own"), root.join("bundled"));
+        fake(&bundled.join("yt-dlp"), "2026.01.01", 0o644);
+        fake(&bundled.join("deno"), "deno 2", 0o755);
+        super::init(own.clone(), Some(bundled.clone()), None);
+        let s = super::status().await;
+        assert_eq!(s.version.as_deref(), Some("2026.01.01"));
+        assert!(s.managed);
+        assert_eq!(s.js_runtime.as_deref(), Some("deno"));
+
+        fake(&own.join("yt-dlp"), "2026.12.01", 0o755);
+        super::init(own.clone(), Some(bundled), None);
+        let s = super::status().await;
+        assert_eq!(s.version.as_deref(), Some("2026.12.01"));
+        assert_eq!(
+            s.path.as_deref(),
+            Some(own.join("yt-dlp").to_str().unwrap())
+        );
+        std::fs::remove_dir_all(root).ok();
     }
 }
