@@ -107,10 +107,17 @@ async fn play_ytdlp(http: &reqwest::Client, uri: &str, headers: &HeaderMap) -> R
             return pipe(&s).await;
         }
         let r = forward(http, &s.url, headers, &s.headers).await;
+        let refused = matches!(r.status().as_u16(), 403 | 404 | 410);
         // An expired or refused address: ask yt-dlp again once.
-        if attempt == 0 && matches!(r.status().as_u16(), 403 | 404 | 410) {
+        if attempt == 0 && refused {
             ytdlp::forget_stream(uri);
             continue;
+        }
+        // Still refused (YouTube sometimes won't hand the address to anyone but
+        // yt-dlp's own downloader): let yt-dlp fetch it and pass the audio through.
+        if refused {
+            log::warn!("audio host refused {uri}; letting yt-dlp download it");
+            return pipe(&s).await;
         }
         return r;
     }
