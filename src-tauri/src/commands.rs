@@ -256,8 +256,8 @@ pub async fn delete_saved_lyrics(state: State<'_, AppState>, track_id: String) -
 // ---------- online sources ----------
 
 use crate::sources::{
-    self, archive, audius, jamendo, jellyfin, links, plex, podcasts, radio, somafm, subsonic,
-    webdav, Item, Page, SearchResults, Server,
+    self, jellyfin, links, plex, podcasts, radio, somafm, subsonic, webdav, Item, Page,
+    SearchResults, Server,
 };
 use std::collections::HashSet;
 
@@ -504,9 +504,7 @@ pub async fn open_item(
 ) -> Res<Page> {
     let p = match source.as_str() {
         "podcast" => podcasts::feed(&state.http, &id).await,
-        "archive" => archive::open(&state.http, &id).await,
-        "audius" => audius::playlist(&state.http, &id).await,
-        "jamendo" => jamendo::album(&state.http, &jamendo_key(&state).await?, &id).await,
+        "catalog" => sources::catalog::open(&state.http, &kind, &id).await,
         sid => {
             let s = sources::server(&state.db, sid).map_err(err)?;
             match s.kind.as_str() {
@@ -519,83 +517,6 @@ pub async fn open_item(
     }
     .map_err(err)?;
     mark_page(&state, p).await
-}
-
-// Audius
-
-#[tauri::command]
-pub async fn audius_trending(
-    state: State<'_, AppState>,
-    genre: String,
-    time: String,
-) -> Res<Vec<Track>> {
-    let t = audius::trending(&state.http, &genre, &time)
-        .await
-        .map_err(err)?;
-    mark(&state, t).await
-}
-
-#[tauri::command]
-pub async fn audius_search(state: State<'_, AppState>, query: String) -> Res<SearchResults> {
-    let r = audius::search(&state.http, &query).await.map_err(err)?;
-    mark_results(&state, r).await
-}
-
-// Internet Archive
-
-#[tauri::command]
-pub async fn archive_search(
-    state: State<'_, AppState>,
-    query: String,
-    collection: String,
-    page: u32,
-) -> Res<Vec<Item>> {
-    archive::search(&state.http, &query, &collection, page)
-        .await
-        .map_err(err)
-}
-
-// Jamendo
-
-const JAMENDO_KEY: &str = "jamendo_client_id";
-
-async fn jamendo_key(state: &State<'_, AppState>) -> Res<String> {
-    Ok(with_db(state, |db| db.kv_get(JAMENDO_KEY))
-        .await?
-        .unwrap_or_default())
-}
-
-#[tauri::command]
-pub async fn get_jamendo_key(state: State<'_, AppState>) -> Res<String> {
-    jamendo_key(&state).await
-}
-
-#[tauri::command]
-pub async fn set_jamendo_key(state: State<'_, AppState>, key: String) -> Res<()> {
-    let key = key.trim().to_string();
-    with_db(&state, move |db| db.kv_set(JAMENDO_KEY, &key)).await
-}
-
-#[tauri::command]
-pub async fn jamendo_popular(
-    state: State<'_, AppState>,
-    tag: String,
-    order: String,
-) -> Res<Vec<Track>> {
-    let key = jamendo_key(&state).await?;
-    let t = jamendo::popular(&state.http, &key, &tag, &order)
-        .await
-        .map_err(err)?;
-    mark(&state, t).await
-}
-
-#[tauri::command]
-pub async fn jamendo_search(state: State<'_, AppState>, query: String) -> Res<SearchResults> {
-    let key = jamendo_key(&state).await?;
-    let r = jamendo::search(&state.http, &key, &query)
-        .await
-        .map_err(err)?;
-    mark_results(&state, r).await
 }
 
 // SomaFM
@@ -679,13 +600,20 @@ async fn match_entry(
             }
         }
     }
-    // Last stop: YouTube Music through yt-dlp, which has nearly everything.
+    // Last stop: a catalogue song, found on YouTube Music when it's first played.
     if crate::sources::ytdlp::available().await {
-        if let Ok(found) = crate::sources::ytdlp::search("music", &q).await {
-            if let Some(t) = best(e, &found) {
-                return Some(t.clone());
-            }
-        }
+        use crate::sources::catalog;
+        let w = catalog::Wanted {
+            title: e.title.clone(),
+            artist: e.artist.clone(),
+            album: e.album.clone(),
+            duration: e.duration.max(0.0),
+            deezer: None,
+        };
+        return Some(match catalog::lookup(http, &w).await {
+            Some(t) => t,
+            None => catalog::song(w, None),
+        });
     }
     None
 }
@@ -1405,17 +1333,95 @@ pub async fn ytdlp_radio(state: State<'_, AppState>, uri: String) -> Res<Vec<Tra
 /// Gets songs ready ahead of time (the next ones in the queue, a hovered result), so
 /// they start at once when played. Runs in the background; errors are ignored.
 #[tauri::command]
-pub fn ytdlp_prefetch(uris: Vec<String>) {
-    for uri in uris.into_iter().filter(|u| ytdlp::handles(u)).take(4) {
+pub fn ytdlp_prefetch(state: State<'_, AppState>, uris: Vec<String>) {
+    use crate::sources::catalog;
+    let uris = uris
+        .into_iter()
+        .filter(|u| ytdlp::handles(u) || catalog::is_find(u))
+        .take(4);
+    for uri in uris {
+        let (db, http) = (state.db.clone(), state.http.clone());
         tauri::async_runtime::spawn(async move {
-            let _ = ytdlp::resolve(&uri).await;
+            let uri = if catalog::is_find(&uri) {
+                match catalog::source_for(&db, &uri).await {
+                    Ok(u) => u,
+                    Err(_) => return,
+                }
+            } else {
+                uri
+            };
+            if crate::audiocache::lookup(&uri).is_some() {
+                return;
+            }
+            if let Ok(s) = ytdlp::resolve(&uri).await {
+                // Save the whole song too, so it starts at once and plays offline.
+                if s.direct && s.duration > 0.0 {
+                    crate::audiocache::fill(http, uri, s.url, s.headers, s.ext);
+                }
+            }
         });
     }
 }
 
+/// Spotify-style search: songs, artists and albums from the public catalogue.
+#[tauri::command]
+pub async fn catalog_search(state: State<'_, AppState>, query: String) -> Res<SearchResults> {
+    let r = sources::catalog::search(&state.http, &query)
+        .await
+        .map_err(err)?;
+    mark_results(&state, r).await
+}
+
+/// Imports a public Spotify playlist or album from its link.
+#[tauri::command]
+pub async fn import_spotify_link(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    link: String,
+) -> Res<ImportResult> {
+    let (name, entries) = sources::spotify_link::fetch(&state.http, &link)
+        .await
+        .map_err(err)?;
+    import_entries(&app, &state, name, entries).await
+}
+
+#[derive(serde::Deserialize)]
+pub struct CacheSettings {
+    pub enabled: bool,
+    pub limit_mb: u64,
+}
+
+#[tauri::command]
+pub fn cache_info() -> crate::audiocache::Info {
+    crate::audiocache::info()
+}
+
+#[tauri::command]
+pub async fn set_cache(state: State<'_, AppState>, settings: CacheSettings) -> Res<()> {
+    crate::audiocache::configure(settings.enabled, settings.limit_mb);
+    set_kv(
+        &state,
+        "cache_enabled",
+        if settings.enabled { "1" } else { "0" }.into(),
+    )
+    .await?;
+    set_kv(&state, "cache_limit_mb", settings.limit_mb.to_string()).await
+}
+
+#[tauri::command]
+pub fn clear_cache() {
+    crate::audiocache::clear();
+}
+
 /// Checks that a song can be played, and says why not if it can't.
 #[tauri::command]
-pub async fn ytdlp_check(uri: String) -> Res<()> {
+pub async fn ytdlp_check(state: State<'_, AppState>, uri: String) -> Res<()> {
+    use crate::sources::catalog;
+    let uri = if catalog::is_find(&uri) {
+        catalog::source_for(&state.db, &uri).await.map_err(err)?
+    } else {
+        uri
+    };
     ytdlp::resolve(&uri).await.map(|_| ()).map_err(err)
 }
 

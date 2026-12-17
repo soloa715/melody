@@ -1,0 +1,674 @@
+//! Spotify-style search: songs, albums and artists come from Deezer's free public
+//! catalogue (clean names and big covers, no account needed). A catalogue song is a
+//! `find:` URI holding its title, artist, album and length; when it is played, Melody
+//! looks for the same recording on YouTube Music (then YouTube) and plays that.
+
+use super::{new_track, Item, Page, SearchResults, SharedDb};
+use crate::db::Track;
+use crate::import::normalize;
+use crate::sources::ytdlp;
+use anyhow::{anyhow, Result};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+const API: &str = "https://api.deezer.com";
+pub const SOURCE: &str = "catalog";
+
+/// What a `find:` URI says about the song it stands for.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Wanted {
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub duration: f64,
+    pub deezer: Option<u64>,
+}
+
+pub fn is_find(uri: &str) -> bool {
+    uri.starts_with("find:")
+}
+
+pub fn find_uri(w: &Wanted) -> String {
+    let mut q = url::form_urlencoded::Serializer::new(String::new());
+    if let Some(id) = w.deezer {
+        q.append_pair("x", &id.to_string());
+    }
+    q.append_pair("t", &w.title);
+    q.append_pair("a", &w.artist);
+    if !w.album.is_empty() {
+        q.append_pair("al", &w.album);
+    }
+    if w.duration > 0.0 {
+        q.append_pair("d", &format!("{}", w.duration.round() as u64));
+    }
+    format!("find:{}", q.finish())
+}
+
+pub fn parse_find(uri: &str) -> Option<Wanted> {
+    let q = uri.strip_prefix("find:")?;
+    let mut w = Wanted::default();
+    for (k, v) in url::form_urlencoded::parse(q.as_bytes()) {
+        match &*k {
+            "t" => w.title = v.into_owned(),
+            "a" => w.artist = v.into_owned(),
+            "al" => w.album = v.into_owned(),
+            "d" => w.duration = v.parse().unwrap_or(0.0),
+            "x" => w.deezer = v.parse().ok(),
+            _ => {}
+        }
+    }
+    (!w.title.is_empty()).then_some(w)
+}
+
+/// A catalogue song as a Melody track.
+pub fn song(w: Wanted, art: Option<String>) -> Track {
+    let uri = find_uri(&w);
+    let mut t = new_track(SOURCE, uri, w.title, w.artist);
+    t.album = w.album;
+    t.duration = w.duration;
+    t.art = art;
+    t
+}
+
+// ---------- Deezer ----------
+
+async fn get(http: &reqwest::Client, path: String) -> Result<Value> {
+    let v: Value = http
+        .get(format!("{API}{path}"))
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    if let Some(e) = v.get("error") {
+        let msg = e.get("message").and_then(Value::as_str).unwrap_or("error");
+        return Err(anyhow!("The song catalogue answered: {msg}"));
+    }
+    Ok(v)
+}
+
+fn st<'a>(v: &'a Value, k: &str) -> &'a str {
+    v.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
+fn data(v: &Value) -> &[Value] {
+    v.get("data")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or(&[])
+}
+
+fn cover(v: &Value) -> Option<String> {
+    ["cover_xl", "cover_big", "picture_xl", "picture_big"]
+        .iter()
+        .map(|k| st(v, k))
+        .find(|s| s.starts_with("https://"))
+        .map(String::from)
+}
+
+/// A Deezer track object as a song. `album` fills in when the object has none (album
+/// track lists leave it out).
+pub fn track_of(v: &Value, album: Option<&Value>) -> Option<Track> {
+    let title = st(v, "title");
+    if title.is_empty() || v.get("readable") == Some(&Value::Bool(false)) {
+        return None;
+    }
+    let artist = v.get("artist").map(|a| st(a, "name")).unwrap_or("");
+    let al = v.get("album").or(album);
+    let w = Wanted {
+        title: title.to_string(),
+        artist: artist.to_string(),
+        album: al.map(|a| st(a, "title")).unwrap_or("").to_string(),
+        duration: v.get("duration").and_then(Value::as_f64).unwrap_or(0.0),
+        deezer: v.get("id").and_then(Value::as_u64),
+    };
+    let mut t = song(w, al.and_then(cover));
+    t.track_number = v
+        .get("track_position")
+        .and_then(Value::as_u64)
+        .map(|n| n as u32);
+    t.disc_number = v
+        .get("disk_number")
+        .and_then(Value::as_u64)
+        .map(|n| n as u32);
+    Some(t)
+}
+
+fn album_item(v: &Value) -> Option<Item> {
+    let id = v.get("id")?.as_u64()?;
+    let artist = v.get("artist").map(|a| st(a, "name")).unwrap_or("");
+    let year = st(v, "release_date").get(..4).unwrap_or("");
+    let subtitle = match (artist.is_empty(), year.is_empty()) {
+        (false, false) => format!("{artist} · {year}"),
+        (false, true) => artist.to_string(),
+        (true, _) => year.to_string(),
+    };
+    Some(Item {
+        id: id.to_string(),
+        kind: "album".into(),
+        title: st(v, "title").to_string(),
+        subtitle,
+        art: cover(v),
+        source: SOURCE.into(),
+    })
+}
+
+fn artist_item(v: &Value) -> Option<Item> {
+    let id = v.get("id")?.as_u64()?;
+    let fans = v.get("nb_fan").and_then(Value::as_u64).unwrap_or(0);
+    Some(Item {
+        id: id.to_string(),
+        kind: "artist".into(),
+        title: st(v, "name").to_string(),
+        subtitle: if fans > 0 {
+            format!("Artist · {} fans", short_count(fans))
+        } else {
+            "Artist".into()
+        },
+        art: cover(v),
+        source: SOURCE.into(),
+    })
+}
+
+fn short_count(n: u64) -> String {
+    match n {
+        0..=999 => n.to_string(),
+        1_000..=999_999 => format!("{:.0}K", n as f64 / 1e3),
+        _ => format!("{:.1}M", n as f64 / 1e6),
+    }
+}
+
+fn enc(q: &str) -> String {
+    url::form_urlencoded::byte_serialize(q.as_bytes()).collect()
+}
+
+/// Songs, artists and albums for a search, best matches first.
+pub async fn search(http: &reqwest::Client, q: &str) -> Result<SearchResults> {
+    let q = q.trim();
+    if q.is_empty() {
+        return Ok(SearchResults::default());
+    }
+    let e = enc(q);
+    let (songs, artists, albums) = tokio::join!(
+        get(http, format!("/search?q={e}&limit=30")),
+        get(http, format!("/search/artist?q={e}&limit=6")),
+        get(http, format!("/search/album?q={e}&limit=12")),
+    );
+    let songs = songs?;
+    let mut items: Vec<Item> = Vec::new();
+    if let Ok(a) = artists {
+        items.extend(data(&a).iter().filter_map(artist_item));
+    }
+    // "artist + song" searches find no artists by name; show the top songs' artists.
+    if items.is_empty() {
+        for a in data(&songs).iter().take(5).filter_map(|t| t.get("artist")) {
+            if let Some(i) = artist_item(a) {
+                if !items.iter().any(|x| x.id == i.id) {
+                    items.push(i);
+                }
+            }
+        }
+    }
+    if let Ok(a) = albums {
+        items.extend(data(&a).iter().filter_map(album_item));
+    }
+    Ok(SearchResults {
+        tracks: data(&songs)
+            .iter()
+            .filter_map(|v| track_of(v, None))
+            .collect(),
+        items,
+    })
+}
+
+/// An album or an artist (top songs and albums).
+pub async fn open(http: &reqwest::Client, kind: &str, id: &str) -> Result<Page> {
+    let id: u64 = id.parse().map_err(|_| anyhow!("Unknown album or artist"))?;
+    if kind == "artist" {
+        let (a, top, albums) = tokio::join!(
+            get(http, format!("/artist/{id}")),
+            get(http, format!("/artist/{id}/top?limit=25")),
+            get(http, format!("/artist/{id}/albums?limit=50")),
+        );
+        let a = a?;
+        let mut item = artist_item(&a).ok_or_else(|| anyhow!("Unknown artist"))?;
+        item.subtitle = "Popular songs".into();
+        return Ok(Page {
+            item,
+            tracks: top
+                .map(|t| data(&t).iter().filter_map(|v| track_of(v, None)).collect())
+                .unwrap_or_default(),
+            items: albums
+                .map(|t| {
+                    data(&t)
+                        .iter()
+                        .filter_map(|v| {
+                            let mut i = album_item(v)?;
+                            // The artist's own album list leaves the artist out.
+                            if !i.subtitle.contains('·') {
+                                i.subtitle = format!("{} · {}", a["name"].as_str()?, i.subtitle);
+                            }
+                            Some(i)
+                        })
+                        .collect()
+                })
+                .unwrap_or_default(),
+            description: None,
+        });
+    }
+    let a = get(http, format!("/album/{id}")).await?;
+    let item = album_item(&a).ok_or_else(|| anyhow!("Unknown album"))?;
+    let tracks = a
+        .get("tracks")
+        .map(|t| {
+            data(t)
+                .iter()
+                .filter_map(|v| track_of(v, Some(&a)))
+                .enumerate()
+                .map(|(i, mut t)| {
+                    t.track_number = t.track_number.or(Some(i as u32 + 1));
+                    t
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Ok(Page {
+        item,
+        tracks,
+        items: vec![],
+        description: None,
+    })
+}
+
+/// Looks a song up in the catalogue to fill in its album and cover (used for
+/// imported playlists, which only have titles and artists).
+pub async fn lookup(http: &reqwest::Client, w: &Wanted) -> Option<Track> {
+    let q = format!(
+        "artist:\"{}\" track:\"{}\"",
+        w.artist.replace('"', ""),
+        w.title.replace('"', "")
+    );
+    let v = get(http, format!("/search?q={}&limit=10", enc(&q)))
+        .await
+        .ok()?;
+    let want_t = normalize(&w.title);
+    let mut best: Option<(f64, Track)> = None;
+    for t in data(&v).iter().filter_map(|v| track_of(v, None)) {
+        if normalize(&t.title) != want_t {
+            continue;
+        }
+        let off = if w.duration > 0.0 {
+            (t.duration - w.duration).abs()
+        } else {
+            0.0
+        };
+        if off <= 5.0 && best.as_ref().is_none_or(|(b, _)| off < *b) {
+            best = Some((off, t));
+        }
+    }
+    best.map(|(_, t)| t)
+}
+
+// ---------- finding something to play ----------
+
+fn found() -> &'static Mutex<HashMap<String, String>> {
+    static F: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+fn match_key(w: &Wanted) -> String {
+    match w.deezer {
+        Some(id) => format!("match:dz:{id}"),
+        None => format!(
+            "match:{}|{}|{}",
+            normalize(&w.artist),
+            normalize(&w.title),
+            w.duration.round()
+        ),
+    }
+}
+
+/// Words that mark a different recording than the one asked for.
+const OTHER_VERSIONS: &[&str] = &[
+    "karaoke",
+    "instrumental",
+    "cover",
+    "remix",
+    "live",
+    "acoustic",
+    "slowed",
+    "sped up",
+    "nightcore",
+    "8d",
+    "reverb",
+    "lyrics",
+    "lyric",
+    "1 hour",
+    "10 hours",
+    "loop",
+];
+
+/// How well a search result's title and artist fit; None when it's another song.
+pub fn fit(w: &Wanted, t: &Track) -> Option<u32> {
+    let want = normalize(&w.title);
+    let raw = t.title.to_lowercase();
+    let got = normalize(&t.title);
+    if want.is_empty() || got.is_empty() {
+        return None;
+    }
+    let has = |text: &str, word: &str| words(text).contains(&format!(" {word} "));
+    for word in OTHER_VERSIONS {
+        if has(&t.title, word) && !has(&w.title, word) {
+            // "Lyrics" videos are the right recording, just a worse source.
+            if !matches!(*word, "lyrics" | "lyric") {
+                return None;
+            }
+        }
+    }
+    let mut s: u32 = if want == got {
+        6
+    } else if got.contains(&want) || want.contains(&got) {
+        3
+    } else {
+        return None;
+    };
+    let wa = normalize(&w.artist);
+    let ta = normalize(&format!(
+        "{} {}",
+        t.artist,
+        t.album_artist.as_deref().unwrap_or("")
+    ));
+    if !wa.is_empty() && !ta.trim().is_empty() {
+        let first = wa.split(" and ").next().unwrap_or(&wa);
+        if ta.contains(first) || normalize(&t.title).contains(first) {
+            s += 4;
+        } else if normalize(&format!("{} {}", t.artist, t.title)).contains(&want) {
+            // "Artist - Title" uploads by someone else.
+            s += 1;
+        } else {
+            return None;
+        }
+    }
+    if raw.contains("lyric") {
+        s = s.saturating_sub(1);
+    }
+    if raw.contains("official audio") || raw.contains("topic") {
+        s += 1;
+    }
+    Some(s)
+}
+
+/// Lowercase words with a space on each side, for whole-word checks.
+fn words(s: &str) -> String {
+    let w: Vec<String> = s
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(String::from)
+        .collect();
+    format!(" {} ", w.join(" "))
+}
+
+fn ranked<'a>(w: &Wanted, found: &'a [Track]) -> Vec<&'a Track> {
+    let mut c: Vec<(u32, f64, usize, &Track)> = found
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            let s = fit(w, t)?;
+            let off = if w.duration > 0.0 && t.duration > 0.0 {
+                (t.duration - w.duration).abs()
+            } else {
+                0.0
+            };
+            (off <= 20.0).then_some((s, off, i, t))
+        })
+        .collect();
+    c.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+    c.into_iter().map(|(_, _, _, t)| t).collect()
+}
+
+/// Finds a recording of a catalogue song and returns its playable URI
+/// (`youtube:<id>`). Answers are remembered so each song is searched for once.
+pub async fn source_for(db: &SharedDb, uri: &str) -> Result<String> {
+    let w = parse_find(uri).ok_or_else(|| anyhow!("Not a catalogue song"))?;
+    let key = match_key(&w);
+    if let Some(u) = found().lock().unwrap().get(&key) {
+        return Ok(u.clone());
+    }
+    let saved = db.lock().unwrap().kv_get(&key).ok().flatten();
+    if let Some(u) = saved.filter(|u| !u.is_empty()) {
+        found().lock().unwrap().insert(key, u.clone());
+        return Ok(u);
+    }
+    let q = format!("{} {}", w.artist, normalize(&w.title));
+    // YouTube Music's song results are the official recordings; its quick results
+    // don't say how long they are, so the first few are checked by looking them up.
+    let (music, videos) = tokio::join!(ytdlp::search("music", &q), ytdlp::search("youtube", &q));
+    let music = music.unwrap_or_default();
+    for t in ranked(&w, &music).into_iter().take(3) {
+        let Ok(s) = ytdlp::resolve(&t.uri).await else {
+            continue;
+        };
+        if w.duration <= 0.0 || s.duration <= 0.0 || (s.duration - w.duration).abs() <= 6.0 {
+            return Ok(remember(db, key, &t.uri));
+        }
+    }
+    let videos = videos?;
+    let best = ranked(&w, &videos)
+        .into_iter()
+        .next()
+        .ok_or_else(|| anyhow!("Couldn't find \"{}\" by {} to play", w.title, w.artist))?;
+    Ok(remember(db, key, &best.uri))
+}
+
+fn remember(db: &SharedDb, key: String, uri: &str) -> String {
+    let _ = db.lock().unwrap().kv_set(&key, uri);
+    found().lock().unwrap().insert(key, uri.to_string());
+    uri.to_string()
+}
+
+/// Forgets a match that turned out not to play, so the next try searches again.
+pub fn forget(db: &SharedDb, uri: &str) {
+    if let Some(w) = parse_find(uri) {
+        let key = match_key(&w);
+        found().lock().unwrap().remove(&key);
+        let _ = db.lock().unwrap().kv_set(&key, "");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn yt(title: &str, artist: &str, duration: f64) -> Track {
+        let mut t = new_track(
+            "youtube",
+            format!("youtube:{title}"),
+            title.into(),
+            artist.into(),
+        );
+        t.duration = duration;
+        t
+    }
+
+    #[test]
+    fn find_uris_round_trip() {
+        let w = Wanted {
+            title: "Get Lucky (feat. Pharrell & Nile)".into(),
+            artist: "Daft Punk".into(),
+            album: "Random Access Memories".into(),
+            duration: 369.0,
+            deezer: Some(67238735),
+        };
+        let uri = find_uri(&w);
+        assert!(is_find(&uri));
+        assert_eq!(parse_find(&uri), Some(w));
+        assert_eq!(parse_find("find:a=x"), None);
+    }
+
+    #[test]
+    fn picks_the_real_recording() {
+        let w = Wanted {
+            title: "Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers)".into(),
+            artist: "Daft Punk".into(),
+            duration: 248.0,
+            ..Default::default()
+        };
+        let found = vec![
+            yt("Get Lucky (Karaoke Version)", "Sing King", 248.0),
+            yt("Get Lucky - 10 hours", "", 36000.0),
+            yt("Get Lucky (Official Audio)", "Daft Punk", 369.0),
+            yt("Get Lucky (Radio Edit)", "Daft Punk", 248.0),
+            yt("Nothing like it", "Daft Punk", 248.0),
+        ];
+        let r = ranked(&w, &found);
+        assert_eq!(r[0].title, "Get Lucky (Radio Edit)");
+        assert!(r.iter().all(|t| !t.title.contains("Karaoke")));
+        assert!(r.iter().all(|t| !t.title.contains("Nothing")));
+    }
+
+    #[test]
+    fn music_results_without_artist_still_count() {
+        let w = Wanted {
+            title: "Veridis Quo".into(),
+            artist: "Daft Punk".into(),
+            ..Default::default()
+        };
+        let found = vec![yt("Veridis Quo", "", 0.0)];
+        assert_eq!(ranked(&w, &found).len(), 1);
+        // Whole words only: "Alive" isn't a live recording.
+        let w = Wanted {
+            title: "Alive".into(),
+            artist: "Daft Punk".into(),
+            ..Default::default()
+        };
+        assert_eq!(ranked(&w, &[yt("Alive", "Daft Punk", 0.0)]).len(), 1);
+        assert!(ranked(&w, &[yt("Alive (Live)", "Daft Punk", 0.0)]).is_empty());
+    }
+
+    #[test]
+    fn reads_deezer_tracks() {
+        let v: Value = serde_json::json!({
+            "id": 66609426, "readable": true,
+            "title": "Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers)",
+            "duration": 248,
+            "artist": {"name": "Daft Punk"},
+            "album": {"title": "Get Lucky", "cover_xl": "https://cdn-images.dzcdn.net/x/1000.jpg"}
+        });
+        let t = track_of(&v, None).unwrap();
+        assert_eq!(t.source, SOURCE);
+        assert_eq!(t.artist, "Daft Punk");
+        assert_eq!(t.album, "Get Lucky");
+        assert_eq!(t.duration, 248.0);
+        assert_eq!(
+            t.art.as_deref(),
+            Some("https://cdn-images.dzcdn.net/x/1000.jpg")
+        );
+        assert_eq!(parse_find(&t.uri).unwrap().deezer, Some(66609426));
+    }
+}
+
+#[cfg(test)]
+mod live_tests {
+    /// Needs the network: cargo test -- --ignored catalog_live
+    #[tokio::test]
+    #[ignore]
+    async fn catalog_live() {
+        let http = reqwest::Client::new();
+        let r = super::search(&http, "daft punk").await.unwrap();
+        assert!(!r.tracks.is_empty());
+        println!(
+            "{:?}",
+            r.tracks
+                .iter()
+                .take(3)
+                .map(|t| (&t.title, &t.artist, &t.album, t.duration))
+                .collect::<Vec<_>>()
+        );
+        println!(
+            "{:?}",
+            r.items
+                .iter()
+                .take(4)
+                .map(|i| (&i.kind, &i.title, &i.subtitle))
+                .collect::<Vec<_>>()
+        );
+        let a = r.items.iter().find(|i| i.kind == "album").unwrap();
+        let p = super::open(&http, "album", &a.id).await.unwrap();
+        println!(
+            "album {} {} tracks, first {:?}",
+            p.item.title,
+            p.tracks.len(),
+            p.tracks.first().map(|t| (&t.title, t.track_number))
+        );
+        let ar = r.items.iter().find(|i| i.kind == "artist").unwrap();
+        let p = super::open(&http, "artist", &ar.id).await.unwrap();
+        println!(
+            "artist {} {} top, {} albums",
+            p.item.title,
+            p.tracks.len(),
+            p.items.len()
+        );
+        let w = super::Wanted {
+            title: "Blinding Lights".into(),
+            artist: "The Weeknd".into(),
+            duration: 200.0,
+            ..Default::default()
+        };
+        println!(
+            "lookup {:?}",
+            super::lookup(&http, &w).await.map(|t| (t.album, t.art))
+        );
+        let (name, e) = crate::sources::spotify_link::fetch(
+            &http,
+            "https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M",
+        )
+        .await
+        .unwrap();
+        if let Ok(bin) = std::env::var("MELODY_TEST_YTDLP") {
+            let _turn = crate::sources::ytdlp::TEST_LOCK.lock().await;
+            crate::sources::ytdlp::init(std::env::temp_dir().join("melody-live"), None, Some(bin));
+            for (t, a, d) in [
+                ("Blinding Lights", "The Weeknd", 200.0),
+                (
+                    "Get Lucky (Radio Edit - feat. Pharrell Williams and Nile Rodgers)",
+                    "Daft Punk",
+                    248.0,
+                ),
+                ("لما بدا يتثنى", "Fairuz", 0.0),
+            ] {
+                let w = super::Wanted {
+                    title: t.into(),
+                    artist: a.into(),
+                    duration: d,
+                    ..Default::default()
+                };
+                let q = format!("{} {}", w.artist, crate::import::normalize(&w.title));
+                let music = crate::sources::ytdlp::search("music", &q).await.unwrap();
+                let videos = crate::sources::ytdlp::search("youtube", &q).await.unwrap();
+                println!(
+                    "{t}: music {:?}",
+                    super::ranked(&w, &music)
+                        .iter()
+                        .take(3)
+                        .map(|t| (&t.title, &t.artist))
+                        .collect::<Vec<_>>()
+                );
+                println!(
+                    "{t}: videos {:?}",
+                    super::ranked(&w, &videos)
+                        .iter()
+                        .take(3)
+                        .map(|t| (&t.title, &t.artist, t.duration))
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+        println!(
+            "spotify {name}: {} songs, first {:?}",
+            e.len(),
+            e.first().map(|e| (&e.title, &e.artist, e.duration))
+        );
+    }
+}

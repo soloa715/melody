@@ -249,7 +249,19 @@ export const isLive = (t: Track | null | undefined) =>
 
 /** Songs that yt-dlp finds the audio for: YouTube, YouTube Music, SoundCloud, Bandcamp… */
 export const isYtdlp = (t: Track | null | undefined) =>
-  !!t && (t.uri.startsWith('youtube:') || t.uri.startsWith('ytdlp://'));
+  !!t &&
+  (t.uri.startsWith('youtube:') || t.uri.startsWith('ytdlp://') || t.uri.startsWith('find:'));
+
+/** A song from the search catalogue; the best recording is found when it's played. */
+export const isCatalog = (t: Track | null | undefined) => !!t && t.uri.startsWith('find:');
+
+/** What Settings shows about the song cache. */
+export interface CacheInfo {
+  enabled: boolean;
+  limit_mb: number;
+  used_bytes: number;
+  songs: number;
+}
 
 /** What Settings shows about yt-dlp. */
 export interface YtdlpStatus {
@@ -333,18 +345,6 @@ export const api = {
   openItem: (source: string, kind: string, id: string) =>
     call<Page>('open_item', { source, kind, id }),
 
-  audiusTrending: (genre: string, time: string) =>
-    call<Track[]>('audius_trending', { genre, time }),
-  audiusSearch: (query: string) => call<SearchResults>('audius_search', { query }),
-
-  archiveSearch: (query: string, collection: string, page = 1) =>
-    call<Item[]>('archive_search', { query, collection, page }),
-
-  jamendoKey: () => call<string>('get_jamendo_key'),
-  setJamendoKey: (key: string) => call<void>('set_jamendo_key', { key }),
-  jamendoPopular: (tag: string, order: string) => call<Track[]>('jamendo_popular', { tag, order }),
-  jamendoSearch: (query: string) => call<SearchResults>('jamendo_search', { query }),
-
   somafm: () => call<Track[]>('somafm_channels'),
   openLink: (url: string) => call<Track[]>('open_link', { url }),
   importPlaylistFile: (path: string) => call<ImportResult>('import_playlist_file', { path }),
@@ -378,6 +378,12 @@ export const api = {
   ytdlpRadio: (uri: string) => call<Track[]>('ytdlp_radio', { uri }),
   ytdlpCheck: (uri: string) => call<void>('ytdlp_check', { uri }),
   ytdlpPrefetch: (uris: string[]) => call<void>('ytdlp_prefetch', { uris }),
+  catalogSearch: (query: string) => call<SearchResults>('catalog_search', { query }),
+  importSpotifyLink: (link: string) => call<ImportResult>('import_spotify_link', { link }),
+  cacheInfo: () => call<CacheInfo>('cache_info'),
+  setCache: (enabled: boolean, limitMb: number) =>
+    call<void>('set_cache', { settings: { enabled, limit_mb: limitMb } }),
+  clearCache: () => call<void>('clear_cache'),
   ytdlpDownload: (track: Track) => call<Track>('ytdlp_download', { track }),
   downloadDir: () => call<string>('get_download_dir'),
   setDownloadDir: (path: string) => call<void>('set_download_dir', { path }),

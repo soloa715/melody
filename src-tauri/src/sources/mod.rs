@@ -6,9 +6,7 @@
 //! media server resolves to a real, authenticated URL only when the song is played.
 //! That keeps passwords and tokens out of the database's track table and the webview.
 
-pub mod archive;
-pub mod audius;
-pub mod jamendo;
+pub mod catalog;
 pub mod jellyfin;
 pub mod links;
 pub mod listenbrainz;
@@ -17,6 +15,7 @@ pub mod podcasts;
 pub mod radio;
 pub mod somafm;
 pub mod spotify;
+pub mod spotify_link;
 pub mod subsonic;
 pub mod webdav;
 pub mod youtube;
@@ -36,7 +35,7 @@ pub struct Item {
     pub title: String,
     pub subtitle: String,
     pub art: Option<String>,
-    /// Which source this came from: "radio", "podcast", "audius", "archive",
+    /// Which source this came from: "radio", "podcast", "catalog",
     /// or a server id for Subsonic/Jellyfin servers.
     pub source: String,
 }
@@ -103,7 +102,7 @@ pub fn server(db: &SharedDb, id: &str) -> anyhow::Result<Server> {
 }
 
 /// Turns a track or artwork URI into a URL the media server can fetch.
-pub async fn resolve(db: &SharedDb, http: &reqwest::Client, uri: &str) -> anyhow::Result<String> {
+pub async fn resolve(db: &SharedDb, _http: &reqwest::Client, uri: &str) -> anyhow::Result<String> {
     let Some((scheme, rest)) = uri.split_once("://") else {
         anyhow::bail!("not a URL");
     };
@@ -138,7 +137,6 @@ pub async fn resolve(db: &SharedDb, http: &reqwest::Client, uri: &str) -> anyhow
             let s = server(db, sid)?;
             webdav::file_url(&s, path.strip_prefix("art/").unwrap_or(path))
         }
-        "audius" => audius::stream_url(http, rest).await,
         _ => anyhow::bail!("unknown source {scheme}"),
     }
 }

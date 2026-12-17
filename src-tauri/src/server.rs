@@ -93,20 +93,42 @@ async fn proxy(
 /// Plays a YouTube / yt-dlp song: yt-dlp finds the audio, and this server passes it on
 /// (with Range support, so seeking works). Streams that aren't plain files (HLS, live)
 /// are downloaded by yt-dlp itself and piped through.
-async fn play_ytdlp(http: &reqwest::Client, uri: &str, headers: &HeaderMap) -> Response {
-    use crate::sources::ytdlp;
+async fn play_ytdlp(ctx: &Ctx, uri: &str, headers: &HeaderMap) -> Response {
+    use crate::sources::{catalog, ytdlp};
+    // A catalogue song: find a recording of it first.
+    let found;
+    let asked = uri;
+    let uri = if catalog::is_find(uri) {
+        match catalog::source_for(&ctx.db, uri).await {
+            Ok(u) => {
+                found = u;
+                found.as_str()
+            }
+            Err(e) => {
+                log::warn!("no source for {uri}: {e}");
+                return (StatusCode::BAD_GATEWAY, e.to_string()).into_response();
+            }
+        }
+    } else {
+        uri
+    };
+    if let Some(path) = crate::audiocache::lookup(uri) {
+        return serve_cached(path, headers).await;
+    }
     for attempt in 0..2 {
         let s = match ytdlp::resolve(uri).await {
             Ok(s) => s,
             Err(e) => {
                 log::warn!("yt-dlp can't play {uri}: {e}");
+                // The recording found for a catalogue song is gone: look again next time.
+                catalog::forget(&ctx.db, asked);
                 return (StatusCode::BAD_GATEWAY, e.to_string()).into_response();
             }
         };
         if !s.direct {
             return pipe(&s).await;
         }
-        let r = forward(http, &s.url, headers, &s.headers).await;
+        let r = forward(&ctx.http, &s.url, headers, &s.headers).await;
         let refused = matches!(r.status().as_u16(), 403 | 404 | 410);
         // An expired or refused address: ask yt-dlp again once.
         if attempt == 0 && refused {
@@ -119,9 +141,36 @@ async fn play_ytdlp(http: &reqwest::Client, uri: &str, headers: &HeaderMap) -> R
             log::warn!("audio host refused {uri}; letting yt-dlp download it");
             return pipe(&s).await;
         }
+        if r.status().is_success() && s.duration > 0.0 {
+            crate::audiocache::fill(
+                ctx.http.clone(),
+                uri.to_string(),
+                s.url.clone(),
+                s.headers.clone(),
+                s.ext.clone(),
+            );
+        }
         return r;
     }
     StatusCode::BAD_GATEWAY.into_response()
+}
+
+/// Plays a song from the cache, with Range support for seeking.
+async fn serve_cached(path: PathBuf, headers: &HeaderMap) -> Response {
+    let mut req = Request::builder().uri("/");
+    if let Some(r) = headers.get(header::RANGE) {
+        req = req.header(header::RANGE, r);
+    }
+    let Ok(req) = req.body(Body::empty()) else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let mime: mime::Mime = crate::audiocache::mime_of(&path)
+        .parse()
+        .unwrap_or(mime::APPLICATION_OCTET_STREAM);
+    match ServeFile::new_with_mime(path, &mime).oneshot(req).await {
+        Ok(r) => r.into_response(),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
 }
 
 async fn pipe(s: &crate::sources::ytdlp::Stream) -> Response {
@@ -148,8 +197,8 @@ async fn stream(State(ctx): State<Ctx>, Query(q): Query<UriQuery>, headers: Head
     if q.t != ctx.token {
         return StatusCode::FORBIDDEN.into_response();
     }
-    if crate::sources::ytdlp::handles(&q.uri) {
-        return play_ytdlp(&ctx.http, &q.uri, &headers).await;
+    if crate::sources::ytdlp::handles(&q.uri) || crate::sources::catalog::is_find(&q.uri) {
+        return play_ytdlp(&ctx, &q.uri, &headers).await;
     }
     match crate::sources::resolve(&ctx.db, &ctx.http, &q.uri).await {
         Ok(url) => forward(&ctx.http, &url, &headers, &[]).await,

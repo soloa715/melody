@@ -3,6 +3,7 @@
   import { library, nav, toast } from '../state.svelte';
   import { Loader } from '../loader.svelte';
   import { spotify } from '../outside.svelte';
+  import { imports } from '../imports.svelte';
   import { formatTime } from '../format';
   import TrackList from '../components/TrackList.svelte';
   import Status from '../components/Status.svelte';
@@ -84,6 +85,12 @@
   }
 
   let st = $derived(spotify.state);
+
+  let importLink = $state('');
+  function importPlaylist(e: SubmitEvent) {
+    e.preventDefault();
+    if (importLink.trim()) imports.spotify(importLink.trim()).then(() => (importLink = ''));
+  }
 </script>
 
 <div class="page">
@@ -102,6 +109,27 @@
       </div>
     {/if}
   </header>
+
+  <form class="import" onsubmit={importPlaylist}>
+    <div>
+      <b>Bring a playlist into Melody</b>
+      <span class="muted">
+        Paste a public playlist or album link. No sign-in needed; songs play in Melody.
+      </span>
+    </div>
+    <div class="import-row">
+      <input
+        placeholder="https://open.spotify.com/playlist/…"
+        bind:value={importLink}
+        aria-label="Spotify playlist link"
+      />
+      <button class="btn primary" type="submit" disabled={imports.busy || !importLink.trim()}>
+        {imports.busy
+          ? `Importing${imports.progress ? ` ${imports.progress.done}/${imports.progress.total}` : '…'}`
+          : 'Import'}
+      </button>
+    </div>
+  </form>
 
   {#if status && !status.user}
     <form class="setup" onsubmit={connect}>
@@ -259,6 +287,29 @@
 </div>
 
 <style>
+  .import {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 720px;
+    padding: 16px;
+    margin-bottom: 24px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--card);
+  }
+  .import > div:first-child {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .import-row {
+    display: flex;
+    gap: 8px;
+  }
+  .import-row input {
+    flex: 1;
+  }
   .setup {
     max-width: 620px;
     display: flex;

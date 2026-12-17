@@ -5,6 +5,12 @@
   let name = $state('');
   let text = $state('');
   let link = $state('');
+  let spotify = $state('');
+
+  function submitSpotify(e: SubmitEvent) {
+    e.preventDefault();
+    if (spotify.trim()) imports.spotify(spotify.trim()).then(() => (spotify = ''));
+  }
 
   function submitText(e: SubmitEvent) {
     e.preventDefault();
@@ -34,6 +40,24 @@
       {#if imports.progress}{imports.progress.done} / {imports.progress.total}{/if}
     </div>
   {/if}
+
+  <section>
+    <h2>Import from Spotify</h2>
+    <p class="muted">
+      Paste the link of a public Spotify playlist or album (Share → Copy link). No Spotify account
+      needed. Each song plays from the best match Melody finds for it.
+    </p>
+    <form class="row" onsubmit={submitSpotify}>
+      <input
+        placeholder="https://open.spotify.com/playlist/…"
+        bind:value={spotify}
+        aria-label="Spotify link"
+      />
+      <button class="btn primary" type="submit" disabled={imports.busy || !spotify.trim()}>
+        <Icon name="import" size={16} /> Import
+      </button>
+    </form>
+  </section>
 
   <section>
     <h2>Import a playlist file</h2>

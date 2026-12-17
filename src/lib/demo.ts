@@ -52,6 +52,11 @@ const LYRICS: Record<string, string> = {
 [00:13.00]Click any line to jump right to it
 [00:17.00]Or press L to close this view
 [00:21.00]And keep listening`,
+  // Right-to-left scripts work too.
+  d3: `[00:01.00]أهلاً بك في ميلودي
+[00:05.00]الكلمات تظهر من اليمين إلى اليسار
+[00:09.00]وكل كلمة تضيء عندما تُغنّى
+[00:13.00]اضغط على أي سطر للانتقال إليه`,
 };
 
 export function installDemo() {
@@ -104,7 +109,6 @@ export function installDemo() {
     { id: 'p1', name: 'Demo mix', ids: ['d1', 'd4', 'd2'] },
   ];
   const saved: Record<string, string> = {};
-  let jamendoKey = '';
   let lbUser = '';
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const smart: any[] = [];
@@ -117,7 +121,7 @@ export function installDemo() {
       art: tracks.find((t) => t.album === a.album)!.art,
     }));
 
-  // Online sources (fake): radio stations, podcasts, a server and archive recordings.
+  // Online sources (fake): radio stations, podcasts, and a server.
   const online = (
     source: string,
     n: number,
@@ -289,9 +293,10 @@ export function installDemo() {
         playlists.forEach((p) => p.id === a.id && p.ids.push(...a.trackIds));
         return null;
       case 'get_lyrics': {
-        const text = saved[a.trackId] ?? LYRICS[a.trackId];
+        const id = a.track?.id ?? a.trackId;
+        const text = saved[id] ?? LYRICS[id];
         return text
-          ? { text, synced: text.includes('[0'), source: saved[a.trackId] ? 'saved' : 'demo' }
+          ? { text, synced: text.includes('[0'), source: saved[id] ? 'saved' : 'demo' }
           : null;
       }
       case 'save_lyrics':
@@ -332,27 +337,6 @@ export function installDemo() {
         }));
       case 'server_playlists':
         return [];
-      case 'audius_trending':
-        return tracks.map((t, i) => online('audius', i, `${t.title} (Audius mix)`, `producer${i}`));
-      case 'archive_search':
-        return [
-          {
-            id: 'gd1977',
-            kind: 'album',
-            title: 'Live at Barton Hall',
-            subtitle: 'The Demo Dead · 1977-05-08',
-            art: art(30, '77'),
-            source: 'archive',
-          },
-          {
-            id: 'jazz1959',
-            kind: 'album',
-            title: 'Club Session',
-            subtitle: 'Quartet · 1959-11-02',
-            art: art(200, '59'),
-            source: 'archive',
-          },
-        ];
       case 'open_item': {
         if (a.source === 'podcast') {
           const p = pods.find((x) => x.id === a.id) ?? pods[0];
@@ -497,6 +481,76 @@ export function installDemo() {
       case 'set_discord_app_id':
       case 'ytdlp_prefetch':
         return null;
+      case 'catalog_search': {
+        const q = String(a.query);
+        const songs = [
+          ['Golden Hour Drive', 'Neon Atlas', 'Night Roads', 214, 40],
+          ['Paper Satellites', 'Neon Atlas', 'Night Roads', 188, 40],
+          ['Golden', 'Mira Vale', 'Glass Houses', 201, 200],
+          ['Hold the Light', 'Neon Atlas', 'Static Hearts', 236, 280],
+          ['Midnight Arcade', 'The Low Tides', 'Pixel Summer', 175, 120],
+          ['Velvet Static', 'Mira Vale', 'Glass Houses', 222, 200],
+          ['Northern Lines', 'Neon Atlas', 'Night Roads', 245, 40],
+        ].map(([title, artist, album, duration, h], i) => ({
+          ...online('catalog', 100 + i, title as string, artist as string, {
+            album: album as string,
+            duration: duration as number,
+            art: art(h as number, (album as string).slice(0, 2).toUpperCase()),
+          }),
+        }));
+        return {
+          tracks: songs,
+          items: [
+            {
+              id: '1',
+              kind: 'artist',
+              title: 'Neon Atlas',
+              subtitle: 'Artist · 1.2M fans',
+              art: art(40, 'NA'),
+              source: 'catalog',
+            },
+            {
+              id: '2',
+              kind: 'artist',
+              title: 'Mira Vale',
+              subtitle: 'Artist · 640K fans',
+              art: art(200, 'MV'),
+              source: 'catalog',
+            },
+            {
+              id: '3',
+              kind: 'album',
+              title: 'Night Roads',
+              subtitle: 'Neon Atlas · 2024',
+              art: art(40, 'NI'),
+              source: 'catalog',
+            },
+            {
+              id: '4',
+              kind: 'album',
+              title: 'Glass Houses',
+              subtitle: 'Mira Vale · 2023',
+              art: art(200, 'GL'),
+              source: 'catalog',
+            },
+            {
+              id: '5',
+              kind: 'album',
+              title: 'Static Hearts',
+              subtitle: 'Neon Atlas · 2021',
+              art: art(280, 'ST'),
+              source: 'catalog',
+            },
+          ].filter((i) => i.kind !== 'artist' || q.length > 2),
+        };
+      }
+      case 'import_spotify_link':
+        throw 'Spotify import needs the desktop app';
+      case 'cache_info':
+        return { enabled: true, limit_mb: 2048, used_bytes: 412_000_000, songs: 97 };
+      case 'set_cache':
+      case 'clear_cache':
+        return null;
       case 'get_discord_app_id':
         return '';
       case 'update_check':
@@ -576,15 +630,6 @@ export function installDemo() {
       case 'set_listenbrainz_token':
         lbUser = a.token ? 'demo-listener' : '';
         return lbUser;
-      case 'get_jamendo_key':
-        return jamendoKey;
-      case 'set_jamendo_key':
-        jamendoKey = a.key;
-        return null;
-      case 'jamendo_popular':
-        return tracks.map((t, i) => online('jamendo', i, `${t.title} (CC)`, `artist${i}`));
-      case 'jamendo_search':
-        return { tracks: tracks.map((t, i) => online('jamendo', i, t.title, t.artist)), items: [] };
       case 'somafm_channels':
         return stations.slice(0, 3).map((s, i) => ({
           ...s,

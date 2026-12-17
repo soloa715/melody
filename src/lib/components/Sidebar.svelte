@@ -28,9 +28,6 @@
   const online: { route: Route; label: string; icon: string }[] = [
     { route: { name: 'radio' }, label: 'Radio', icon: 'radio' },
     { route: { name: 'podcasts' }, label: 'Podcasts', icon: 'podcast' },
-    { route: { name: 'audius' }, label: 'Audius', icon: 'wave' },
-    { route: { name: 'jamendo' }, label: 'Jamendo', icon: 'cc' },
-    { route: { name: 'archive' }, label: 'Internet Archive', icon: 'archive' },
     { route: { name: 'youtube' }, label: 'YouTube & more', icon: 'youtube' },
     { route: { name: 'spotify' }, label: 'Spotify', icon: 'spotify' },
     { route: { name: 'soundcloud' }, label: 'SoundCloud', icon: 'cloud' },

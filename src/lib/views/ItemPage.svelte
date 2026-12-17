@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Any opened online item: album, artist, playlist, podcast, archive recording…
+  // Any opened online item: album, artist, playlist, podcast…
   import { api, type Page } from '../api';
   import { library, toast } from '../state.svelte';
   import { Loader } from '../loader.svelte';
@@ -24,9 +24,7 @@
   let kindLabel = $derived(
     source === 'podcast'
       ? 'Podcast'
-      : source === 'archive'
-        ? 'Internet Archive'
-        : `${kind[0].toUpperCase()}${kind.slice(1)}${serverName ? ` · ${serverName}` : source === 'audius' ? ' · Audius' : source === 'jamendo' ? ' · Jamendo' : ''}`,
+      : `${kind[0].toUpperCase()}${kind.slice(1)}${serverName ? ` · ${serverName}` : ''}`,
   );
 
   async function toggleSub() {
@@ -49,7 +47,7 @@
     round={kind === 'artist'}
     tracks={p.tracks}
     unit={source === 'podcast' ? 'episode' : 'song'}
-    numbered={kind === 'album' && source !== 'archive'}
+    numbered={kind === 'album'}
     showAlbum={kind !== 'album' && source !== 'podcast'}
     empty={kind === 'artist' || (kind === 'folder' && !!p.items.length)
       ? ''

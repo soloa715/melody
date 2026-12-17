@@ -26,8 +26,12 @@
   --lyric-sung: var(--fg);
   --lyric-dim: rgb(243 238 228 / 0.35);
 
-  --font-display: 'Bricolage Grotesque Variable', 'Inter Variable', system-ui, sans-serif;
-  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display:
+    'Bricolage Grotesque Variable', 'Inter Variable', 'Noto Sans Arabic Variable',
+    'Noto Sans Hebrew Variable', system-ui, sans-serif;
+  --font-sans:
+    'Inter Variable', 'Inter', 'Noto Sans Arabic Variable', 'Noto Sans Hebrew Variable', system-ui,
+    -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Consolas, monospace;
   --radius-sm: 6px;
   --radius-md: 12px;

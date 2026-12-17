@@ -37,6 +37,8 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 
 ### Library tools
 
+- 👥 **One entry per artist and album**: the same artist or album from your files, YouTube, servers and the catalogue is merged ("Daft Punk", "Daft Punk - Topic", "DaftPunkVEVO" and "Daft Punk feat. …" are one artist; deluxe and remastered editions are one album).
+
 - ✨ **Smart playlists** from rules (genre, artist, year, plays, added or played in the last N days, favourites…), with any/all matching, order and limit. They update by themselves.
 - 🏷️ **Tag editor**: right-click songs → Edit info… to fix title, artist, album, year, genre and track numbers in the files, for one song or many at once.
 - 👯 **Duplicate finder** (Settings → Library tools).
@@ -53,13 +55,14 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 
 ### Online sources
 
+- 🔎 **One search, like a streaming app**: type a song, artist or album in the sidebar and get clean results (top result, songs, artists, albums) from Deezer's free public catalogue, plus matches in your own library. Press play and Melody finds the best recording of that exact song (YouTube Music first, then YouTube, checking title, artist, version and length), remembers the match and plays it.
+- 💾 **Song cache**: songs you play, and the next ones in your queue, are saved on disk so they start instantly and replay offline. Settings → Song cache sets the size (2 GB by default) or turns it off; the songs played longest ago make room for new ones.
+- 🟢 **Spotify playlist import**: paste a public Spotify playlist or album link (Import & links, or the Spotify page). No Spotify account needed; each song becomes a catalogue song that plays from its best match.
+
 - 📻 **Internet radio**: tens of thousands of stations from [Radio Browser](https://www.radio-browser.info), by genre, country or name, plus all [SomaFM](https://somafm.com) channels. Save favourite stations.
 - 🎙️ **Podcasts**: search the iTunes directory, subscribe, and pick up episodes where you stopped.
 - 🏠 **Your own server**: Navidrome / Subsonic-compatible servers (Airsonic, Gonic, Funkwhale, Ampache, Koel…), Jellyfin / Emby and Plex. Browse albums, artists and playlists, search, random mixes, server favourites. Plays are reported back to the server. Melody keeps only the login token, never your password.
 - 📁 **Shared folders (WebDAV)**: Nextcloud, ownCloud, Synology/QNAP/TrueNAS or any WebDAV share. Browse folders and play files with their cover art. (WebDAV has no tokens, so use an app password; it is kept on your computer.)
-- 🎼 **[Jamendo](https://www.jamendo.com)**: 600,000+ Creative Commons songs, popular charts by genre, search and albums (needs a free client id).
-- 🌊 **[Audius](https://audius.co)**: trending tracks by genre and search, free from independent artists.
-- 🏛️ **[Internet Archive](https://archive.org/details/audio)**: live concerts, 78 rpm records, old-time radio, netlabels and more.
 
 - ▶️ **YouTube, YouTube Music, SoundCloud and more (yt-dlp)**: search YouTube, YouTube Music or SoundCloud, or paste a link from any site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports (Bandcamp, Mixcloud, Vimeo, playlists, albums, channels). Songs play as audio in Melody's own player, so the equalizer, crossfade, ReplayGain, visualizer and queue all apply. Right-click a YouTube song for **Start song radio** (YouTube's mix of similar songs) or **Save to library** (downloads the audio into your music folder, tagged, with cover art). Settings → yt-dlp installs yt-dlp and Deno (which YouTube needs) from their GitHub releases, verified against their SHA-256 sums, or uses a yt-dlp you installed. Playlist import also falls back to YouTube Music for songs it can't find elsewhere. Note: this goes against YouTube's and SoundCloud's terms of service; it's meant for personal listening. Without yt-dlp, YouTube falls back to the official embedded player (Data API key optional).
 - 🟢 **Spotify**: browse your playlists and liked songs, search, and play them on any Spotify app (this computer, phone or speaker) with Melody as the remote. **Copy to Melody** turns a Spotify playlist into a Melody playlist matched to music Melody can play. Needs Spotify Premium and your own free client id from the Spotify developer dashboard, with redirect URI `http://127.0.0.1:8766/callback`.
