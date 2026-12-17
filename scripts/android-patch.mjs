@@ -3,7 +3,7 @@
 // - JitPack, where NewPipeExtractor is published;
 // - Java library desugaring, which NewPipeExtractor needs below Android 13;
 // - plain-HTTP access to 127.0.0.1, where Melody's own media server runs;
-// - release signing from ANDROID_KEYSTORE_* (see .github/workflows), or the debug key.
+// - release signing from the ANDROID_KEYSTORE_* variables android-build.sh sets.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -46,19 +46,10 @@ patch('app/build.gradle.kts', (s) => {
     // melody-patched
     signingConfigs {
         create("release") {
-            val ks = System.getenv("ANDROID_KEYSTORE_FILE")
-            if (ks != null && file(ks).exists()) {
-                storeFile = file(ks)
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
-            } else {
-                val debug = getByName("debug")
-                storeFile = debug.storeFile
-                storePassword = debug.storePassword
-                keyAlias = debug.keyAlias
-                keyPassword = debug.keyPassword
-            }
+            storeFile = file(System.getenv("ANDROID_KEYSTORE_FILE"))
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
         }
     }
     compileOptions {

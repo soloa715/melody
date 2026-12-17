@@ -4,7 +4,7 @@
 # aarch64-linux-android target. The Android project is generated fresh each time
 # (src-tauri/gen/android isn't kept in git) and adjusted by android-patch.mjs.
 # Set ANDROID_KEYSTORE_B64 (a base64 .jks), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
-# and ANDROID_KEY_PASSWORD to sign with the release key; otherwise the debug key is used.
+# and ANDROID_KEY_PASSWORD to sign with the release key; otherwise a temporary key is used.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -17,7 +17,13 @@ if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
   export ANDROID_KEYSTORE_FILE="$ks"
   echo "Signing with the release key"
 else
-  echo "No release key: signing with the debug key"
+  # No release key (forks, local builds): a throwaway key, so the APK still installs.
+  echo "No release key: signing with a temporary key"
+  ks="$(mktemp -d)/temporary.jks"
+  keytool -genkeypair -keystore "$ks" -alias melody -keyalg RSA -keysize 2048 -validity 3650 \
+    -storepass temporary -keypass temporary -dname "CN=Melody (unofficial build)" >/dev/null
+  export ANDROID_KEYSTORE_FILE="$ks" ANDROID_KEYSTORE_PASSWORD=temporary
+  export ANDROID_KEY_ALIAS=melody ANDROID_KEY_PASSWORD=temporary
 fi
 
 rm -rf src-tauri/gen/android
