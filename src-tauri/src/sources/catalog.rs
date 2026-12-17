@@ -282,32 +282,123 @@ pub async fn open(http: &reqwest::Client, kind: &str, id: &str) -> Result<Page> 
 }
 
 /// Looks a song up in the catalogue to fill in its album and cover (used for
-/// imported playlists, which only have titles and artists).
+/// imported playlists, which only have titles and artists). Tries an exact
+/// artist/title search first, then a plain one.
 pub async fn lookup(http: &reqwest::Client, w: &Wanted) -> Option<Track> {
-    let q = format!(
+    let strict = format!(
         "artist:\"{}\" track:\"{}\"",
         w.artist.replace('"', ""),
-        w.title.replace('"', "")
+        normalize(&w.title).replace('"', "")
     );
-    let v = get(http, format!("/search?q={}&limit=10", enc(&q)))
-        .await
-        .ok()?;
+    let loose = format!("{} {}", w.artist, normalize(&w.title));
+    for q in [strict, loose] {
+        let Ok(v) = get(http, format!("/search?q={}&limit=15", enc(&q))).await else {
+            continue;
+        };
+        let found: Vec<Track> = data(&v).iter().filter_map(|v| track_of(v, None)).collect();
+        if let Some(t) = closest(w, &found) {
+            return Some(t);
+        }
+    }
+    None
+}
+
+/// The catalogue song that is the same song as `w`, if any.
+fn closest(w: &Wanted, found: &[Track]) -> Option<Track> {
     let want_t = normalize(&w.title);
-    let mut best: Option<(f64, Track)> = None;
-    for t in data(&v).iter().filter_map(|v| track_of(v, None)) {
-        if normalize(&t.title) != want_t {
+    let want_a = crate::names::artist_key(&w.artist);
+    let mut best: Option<(u32, f64, &Track)> = None;
+    for t in found {
+        let got_t = normalize(&t.title);
+        let title = if got_t == want_t {
+            2
+        } else if !want_t.is_empty() && (got_t.contains(&want_t) || want_t.contains(&got_t)) {
+            1
+        } else {
+            continue;
+        };
+        let got_a = crate::names::artist_key(&t.artist);
+        if !want_a.is_empty() && !got_a.contains(&want_a) && !want_a.contains(&got_a) {
             continue;
         }
-        let off = if w.duration > 0.0 {
+        let off = if w.duration > 0.0 && t.duration > 0.0 {
             (t.duration - w.duration).abs()
         } else {
             0.0
         };
-        if off <= 5.0 && best.as_ref().is_none_or(|(b, _)| off < *b) {
-            best = Some((off, t));
+        if off > 10.0 {
+            continue;
+        }
+        if best.is_none_or(|(bt, bo, _)| (title, -off) > (bt, -bo)) {
+            best = Some((title, off, t));
         }
     }
-    best.map(|(_, t)| t)
+    best.map(|(_, _, t)| t.clone())
+}
+
+/// Gives saved catalogue songs without a cover (from imports) their cover and album,
+/// from the catalogue or else from the recording found for them. Runs in the
+/// background; each song is tried at most once a week. Returns how many changed.
+pub async fn fill_covers(db: &SharedDb, http: &reqwest::Client) -> usize {
+    let todo: Vec<Track> = {
+        let db = db.lock().unwrap();
+        let week_ago = crate::db::now() - 7 * 24 * 3600;
+        db.tracks_by_source(SOURCE)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|t| t.art.is_none())
+            .filter(|t| {
+                db.kv_get(&format!("cover-tried:{}", t.id))
+                    .ok()
+                    .flatten()
+                    .and_then(|v| v.parse::<i64>().ok())
+                    .is_none_or(|at| at < week_ago)
+            })
+            .take(500)
+            .collect()
+    };
+    let mut changed = 0;
+    for mut t in todo {
+        let Some(w) = parse_find(&t.uri) else {
+            continue;
+        };
+        let mut art = None;
+        if let Some(found) = lookup(http, &w).await {
+            art = found.art;
+            if t.album.is_empty() {
+                t.album = found.album;
+            }
+        }
+        if art.is_none() {
+            // The YouTube recording already found for it has a picture too.
+            let key = match_key(&w);
+            let matched = found()
+                .lock()
+                .unwrap()
+                .get(&key)
+                .cloned()
+                .or_else(|| db.lock().unwrap().kv_get(&key).ok().flatten());
+            art = matched
+                .and_then(|u| u.strip_prefix("youtube:").map(String::from))
+                .map(|id| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"));
+        }
+        {
+            let db = db.lock().unwrap();
+            let _ = db.kv_set(
+                &format!("cover-tried:{}", t.id),
+                &crate::db::now().to_string(),
+            );
+            if art.is_some() {
+                t.art = art;
+                if db.import_tracks(std::slice::from_ref(&t)).is_ok() {
+                    changed += 1;
+                }
+            }
+        }
+        // Deezer allows 50 requests every 5 seconds.
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    }
+    changed
 }
 
 // ---------- finding something to play ----------

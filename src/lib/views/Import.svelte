@@ -44,8 +44,9 @@
   <section>
     <h2>Import from Spotify</h2>
     <p class="muted">
-      Paste the link of a public Spotify playlist or album (Share → Copy link). No Spotify account
-      needed. Each song plays from the best match Melody finds for it.
+      Paste the link of a public Spotify playlist or album (Share → Copy link). Each song plays from
+      the best match Melody finds for it. Without a Spotify sign-in, Spotify only shares the first
+      100 songs; sign in under Spotify in the sidebar to bring in the whole list.
     </p>
     <form class="row" onsubmit={submitSpotify}>
       <input

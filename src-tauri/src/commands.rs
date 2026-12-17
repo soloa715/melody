@@ -658,6 +658,9 @@ async fn import_entries(
         }
     }
     let matched = tracks.len();
+    let needs_covers = tracks
+        .iter()
+        .any(|t| t.source == sources::catalog::SOURCE && t.art.is_none());
     let playlist = with_db(state, move |db| {
         db.import_tracks(&tracks)?;
         let p = db.create_playlist(&name)?;
@@ -669,6 +672,15 @@ async fn import_entries(
         })
     })
     .await?;
+    if needs_covers {
+        let (db, http, app) = (state.db.clone(), state.http.clone(), app.clone());
+        tauri::async_runtime::spawn(async move {
+            use tauri::Emitter;
+            if sources::catalog::fill_covers(&db, &http).await > 0 {
+                let _ = app.emit("covers-updated", ());
+            }
+        });
+    }
     Ok(ImportResult {
         playlist,
         matched,
@@ -1379,10 +1391,74 @@ pub async fn import_spotify_link(
     state: State<'_, AppState>,
     link: String,
 ) -> Res<ImportResult> {
-    let (name, entries) = sources::spotify_link::fetch(&state.http, &link)
-        .await
-        .map_err(err)?;
+    // Signed in to Spotify: the official Web API gives the whole list.
+    // Otherwise the public embed page, which stops at 100 songs.
+    let full = match (
+        sources::spotify_link::parse(&link),
+        spotify_token(&state).await,
+    ) {
+        (Some((kind, id)), Ok(token)) => spotify_full_list(&state, &token, kind, &id).await.ok(),
+        _ => None,
+    };
+    let (name, entries) = match full {
+        Some(v) => v,
+        None => sources::spotify_link::fetch(&state.http, &link)
+            .await
+            .map_err(err)?,
+    };
     import_entries(&app, &state, name, entries).await
+}
+
+async fn spotify_full_list(
+    state: &State<'_, AppState>,
+    token: &str,
+    kind: &str,
+    id: &str,
+) -> anyhow::Result<(String, Vec<sources::links::Entry>)> {
+    let http = &state.http;
+    let (name, album, first) = if kind == "album" {
+        let info = spotify::call(
+            http,
+            token,
+            reqwest::Method::GET,
+            &format!("{}/albums/{id}", spotify::API),
+            None,
+        )
+        .await?;
+        let name = info["name"].as_str().unwrap_or("Spotify album").to_string();
+        (
+            name.clone(),
+            Some(name),
+            format!("{}/albums/{id}/tracks?limit=50", spotify::API),
+        )
+    } else {
+        let info = spotify::call(
+            http,
+            token,
+            reqwest::Method::GET,
+            &format!("{}/playlists/{id}?fields=name", spotify::API),
+            None,
+        )
+        .await?;
+        (
+            info["name"].as_str().unwrap_or("Spotify playlist").to_string(),
+            None,
+            format!("{}/playlists/{id}/items?limit=50", spotify::API),
+        )
+    };
+    let tracks = spotify::all_tracks(http, token, &first, 10_000).await?;
+    anyhow::ensure!(!tracks.is_empty(), "no songs");
+    let entries = tracks
+        .into_iter()
+        .map(|t| sources::links::Entry {
+            location: None,
+            title: t.title,
+            artist: t.artist,
+            album: album.clone().unwrap_or(t.album),
+            duration: t.duration,
+        })
+        .collect();
+    Ok((name, entries))
 }
 
 #[derive(serde::Deserialize)]

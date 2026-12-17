@@ -64,9 +64,10 @@ pub fn read_embed(html: &str) -> Result<(String, Vec<Entry>)> {
         .filter_map(|t| {
             let title = t.get("title")?.as_str()?.trim().to_string();
             let artists = t.get("subtitle").and_then(Value::as_str).unwrap_or("");
-            // "Artist A,\u{a0}Artist B": the first is the main artist.
+            // "Artist A,\u{a0}Artist B": the first is the main artist. Only that
+            // separator counts: "Tyler, The Creator" is one artist.
             let artist = artists
-                .split(',')
+                .split(",\u{a0}")
                 .next()
                 .unwrap_or("")
                 .trim_matches(|c: char| c.is_whitespace() || c == '\u{a0}')
@@ -123,11 +124,12 @@ mod tests {
 
     #[test]
     fn reads_the_embed_page() {
-        let html = r#"<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"type":"playlist","name":"Today’s Top Hits","trackList":[{"title":"VOGUE (feat. Tame Impala & FKA Twigs)","subtitle":"Don Toliver,\u00a0Tame Impala","duration":187906},{"title":"","subtitle":"x"}]}}}}}}</script></html>"#;
+        let html = r#"<html><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"type":"playlist","name":"Today’s Top Hits","trackList":[{"title":"VOGUE (feat. Tame Impala & FKA Twigs)","subtitle":"Don Toliver,\u00a0Tame Impala","duration":187906},{"title":"EARFQUAKE","subtitle":"Tyler, The Creator,\u00a0Playboi Carti","duration":190000},{"title":"","subtitle":"x"}]}}}}}}</script></html>"#;
         let (name, e) = read_embed(html).unwrap();
         assert_eq!(name, "Today’s Top Hits");
-        assert_eq!(e.len(), 1);
+        assert_eq!(e.len(), 2);
         assert_eq!(e[0].artist, "Don Toliver");
+        assert_eq!(e[1].artist, "Tyler, The Creator");
         assert!((e[0].duration - 187.906).abs() < 0.01);
     }
 }
