@@ -114,7 +114,7 @@
     border: 1px solid var(--border);
     border-radius: 14px;
     padding: 20px;
-    box-shadow: 0 20px 60px rgb(0 0 0 / 0.5);
+    border: 1px solid var(--border);
   }
   h2 {
     margin: 0 0 4px;

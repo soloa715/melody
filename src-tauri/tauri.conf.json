@@ -1,12 +1,12 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Melody",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "com.melody.app",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build && node scripts/fetch-tools.mjs",
     "frontendDist": "../dist"
   },
   "app": {
@@ -39,6 +39,14 @@
     "linux": {
       "deb": {
         "depends": ["gstreamer1.0-plugins-good", "gstreamer1.0-plugins-bad", "gstreamer1.0-libav"]
+      }
+    },
+    "resources": {
+      "tools/*": "tools/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
       }
     }
   }

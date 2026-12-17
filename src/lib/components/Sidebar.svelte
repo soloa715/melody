@@ -31,7 +31,7 @@
     { route: { name: 'audius' }, label: 'Audius', icon: 'wave' },
     { route: { name: 'jamendo' }, label: 'Jamendo', icon: 'cc' },
     { route: { name: 'archive' }, label: 'Internet Archive', icon: 'archive' },
-    { route: { name: 'youtube' }, label: 'YouTube', icon: 'youtube' },
+    { route: { name: 'youtube' }, label: 'YouTube & more', icon: 'youtube' },
     { route: { name: 'spotify' }, label: 'Spotify', icon: 'spotify' },
     { route: { name: 'soundcloud' }, label: 'SoundCloud', icon: 'cloud' },
     { route: { name: 'import' }, label: 'Import & links', icon: 'link' },
@@ -92,7 +92,7 @@
 </script>
 
 <nav class="side">
-  <div class="brand">♫ <span>Melody</span></div>
+  <div class="brand">Melody<span class="dot" aria-hidden="true">•</span></div>
   <label class="search">
     <Icon name="search" size={16} />
     <input
@@ -231,25 +231,23 @@
     min-height: 0;
   }
   .brand {
-    font-size: 1.35em;
-    font-weight: 800;
-    padding: 0 10px 8px;
-    color: var(--accent);
-    letter-spacing: 0.02em;
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-weight: 700;
+    padding: 2px 10px 10px;
+    color: var(--fg);
+    letter-spacing: -0.02em;
   }
-  .brand span {
-    background: linear-gradient(90deg, var(--accent), var(--accent2));
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
+  .brand .dot {
+    color: var(--accent);
   }
   .search {
     display: flex;
     align-items: center;
     gap: 8px;
-    background: var(--card);
+    background: var(--raised);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-sm);
     padding: 0 10px;
     color: var(--muted);
     margin-bottom: 8px;
@@ -293,8 +291,9 @@
   }
   li button.active,
   .bottom > button.active {
-    color: var(--fg);
-    background: var(--selected);
+    color: var(--accent-text);
+    background: var(--hover);
+    font-weight: 600;
   }
   .section {
     display: flex;

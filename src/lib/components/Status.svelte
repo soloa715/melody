@@ -40,17 +40,4 @@
     margin: 0;
     flex-basis: 100%;
   }
-  .spin {
-    width: 16px;
-    height: 16px;
-    border: 2px solid var(--track);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.8s linear infinite;
-  }
-  @keyframes spin {
-    to {
-      transform: rotate(360deg);
-    }
-  }
 </style>

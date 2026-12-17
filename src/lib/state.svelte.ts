@@ -1,5 +1,7 @@
 // App-wide state: library data, navigation, settings and toasts.
 
+import { ytdlpMenu } from './ytdlp.svelte';
+
 import {
   api,
   onEvent,
@@ -196,7 +198,7 @@ export interface Settings {
 
 const DEFAULTS: Settings = {
   theme: 'dark',
-  accent: '#00d9ff',
+  accent: '#f0b44c',
   autoFetchLyrics: true,
   lyricSize: 1,
   lyricAnimations: true,
@@ -206,7 +208,10 @@ const DEFAULTS: Settings = {
 
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem('melody.settings') ?? '{}') };
+    const saved = { ...DEFAULTS, ...JSON.parse(localStorage.getItem('melody.settings') ?? '{}') };
+    // The old default accent moves to Lab gold with the new look.
+    if (saved.accent === '#00d9ff') saved.accent = DEFAULTS.accent;
+    return saved;
   } catch {
     return { ...DEFAULTS };
   }
@@ -363,6 +368,8 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
       { label: 'Go to artist', action: () => nav.go({ name: 'artist', artist: one.artist }) },
     );
   }
+  const online = ytdlpMenu(tracks);
+  if (online.length) items.push({ separator: true, label: '' }, ...online);
   if (extra.length) items.push({ separator: true, label: '' }, ...extra);
   return items;
 }

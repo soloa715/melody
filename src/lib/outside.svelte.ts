@@ -6,6 +6,7 @@ import { api, isTauri, type SpotifyDevice, type SpotifyState, type Track } from 
 import { untrack } from 'svelte';
 import { player, type VideoEngine } from './player.svelte';
 import { toast } from './state.svelte';
+import { playLink, ytdlp } from './ytdlp.svelte';
 
 // ---------- YouTube: official embedded player, driven by Melody's player ----------
 
@@ -256,9 +257,14 @@ player.external = (tracks, start) => {
   return false;
 };
 
-/** Plays a YouTube or SoundCloud link; returns false for other links. */
+/** Plays a YouTube or SoundCloud link; returns false for other links. With yt-dlp
+ * installed, links play in Melody's own player instead of the sites' embedded ones. */
 export async function playOutsideLink(link: string): Promise<boolean> {
   const url = link.trim();
+  if (ytdlp.ready && /^https?:\/\//i.test(url)) {
+    if (/soundcloud\.com\//i.test(url)) rememberSoundCloud(url);
+    return playLink(url);
+  }
   if (/^https?:\/\/([a-z0-9-]+\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(url)) {
     try {
       const t = await api.youtubeLink(url);

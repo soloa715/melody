@@ -13,7 +13,7 @@
     let raf = 0;
     let freq = new Uint8Array(0);
     let wave = new Uint8Array(0);
-    const accent = () => getComputedStyle(c).getPropertyValue('--accent').trim() || '#00d9ff';
+    const accent = () => getComputedStyle(c).getPropertyValue('--accent').trim() || '#f0b44c';
 
     const draw = () => {
       raf = requestAnimationFrame(draw);

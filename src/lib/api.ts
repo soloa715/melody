@@ -244,7 +244,37 @@ export function artUrl(art: string | null | undefined): string | null {
   return `${base()}/art/${encodeURIComponent(art)}`;
 }
 
-export const isLive = (t: Track | null | undefined) => t?.source === 'radio';
+export const isLive = (t: Track | null | undefined) =>
+  t?.source === 'radio' || (t?.extra === 'live' && isYtdlp(t));
+
+/** Songs that yt-dlp finds the audio for: YouTube, YouTube Music, SoundCloud, Bandcamp… */
+export const isYtdlp = (t: Track | null | undefined) =>
+  !!t && (t.uri.startsWith('youtube:') || t.uri.startsWith('ytdlp://'));
+
+/** What Settings shows about yt-dlp. */
+export interface YtdlpStatus {
+  path: string | null;
+  version: string | null;
+  js_runtime: string | null;
+  ffmpeg: boolean;
+  managed: boolean;
+  can_install: boolean;
+  installing: boolean;
+}
+
+/** What the updater found on GitHub. */
+export interface UpdateInfo {
+  current: string;
+  latest: string;
+  available: boolean;
+  notes: string;
+  url: string;
+  can_install: boolean;
+  size: number;
+}
+
+/** Where yt-dlp can search. */
+export type YtdlpSite = 'youtube' | 'music' | 'soundcloud';
 
 export const api = {
   getFolders: () => call<string[]>('get_folders'),
@@ -320,6 +350,19 @@ export const api = {
   removeFromLibrary: (ids: string[]) => call<void>('remove_from_library', { ids }),
   editTags: (ids: string[], edit: TagEdit) => call<Track[]>('edit_tags', { ids, edit }),
 
+  updateCheck: () => call<UpdateInfo>('update_check'),
+  updateInstall: () => call<string | null>('update_install'),
+  ytdlpStatus: () => call<YtdlpStatus>('ytdlp_status'),
+  ytdlpInstall: () => call<YtdlpStatus>('ytdlp_install'),
+  ytdlpUpdate: () => call<string>('ytdlp_update'),
+  ytdlpSetPath: (path: string) => call<YtdlpStatus>('ytdlp_set_path', { path }),
+  ytdlpSearch: (site: YtdlpSite, query: string) => call<Track[]>('ytdlp_search', { site, query }),
+  ytdlpOpen: (url: string) => call<Track[]>('ytdlp_open', { url }),
+  ytdlpRadio: (uri: string) => call<Track[]>('ytdlp_radio', { uri }),
+  ytdlpCheck: (uri: string) => call<void>('ytdlp_check', { uri }),
+  ytdlpDownload: (track: Track) => call<Track>('ytdlp_download', { track }),
+  downloadDir: () => call<string>('get_download_dir'),
+  setDownloadDir: (path: string) => call<void>('set_download_dir', { path }),
   youtubeKey: () => call<string>('get_youtube_key'),
   setYoutubeKey: (key: string) => call<void>('set_youtube_key', { key }),
   youtubeSearch: (query: string) => call<Track[]>('youtube_search', { query }),
@@ -364,10 +407,18 @@ export const api = {
   deleteSavedLyrics: (trackId: string) => call<void>('delete_saved_lyrics', { trackId }),
 };
 
-export async function pickFolder(): Promise<string | null> {
+export async function pickFolder(title = 'Add a music folder'): Promise<string | null> {
   if (!isTauri) return null;
   const { open } = await import('@tauri-apps/plugin-dialog');
-  const r = await open({ directory: true, multiple: false, title: 'Add a music folder' });
+  const r = await open({ directory: true, multiple: false, title });
+  return typeof r === 'string' ? r : null;
+}
+
+/** Lets the user pick a program file (for a yt-dlp they installed themselves). */
+export async function pickProgram(): Promise<string | null> {
+  if (!isTauri) return null;
+  const { open } = await import('@tauri-apps/plugin-dialog');
+  const r = await open({ directory: false, multiple: false, title: 'Choose yt-dlp' });
   return typeof r === 'string' ? r : null;
 }
 

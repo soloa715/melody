@@ -112,7 +112,7 @@
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 4px;
-    box-shadow: 0 12px 40px rgb(0 0 0 / 0.45);
+    border: 1px solid var(--border);
   }
   .menu button {
     display: flex;
@@ -196,7 +196,7 @@
     padding: 8px 16px;
     border-radius: 8px;
     font-weight: 500;
-    box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+    border: 1px solid var(--border);
     animation: pop 0.2s ease-out;
   }
   .toast.error {

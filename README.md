@@ -59,9 +59,9 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 - 🌊 **[Audius](https://audius.co)**: trending tracks by genre and search, free from independent artists.
 - 🏛️ **[Internet Archive](https://archive.org/details/audio)**: live concerts, 78 rpm records, old-time radio, netlabels and more.
 
-- ▶️ **YouTube**: search and popular music videos, played in YouTube's official embedded player. YouTube songs work like any other song: they join the queue, and the player bar, shortcuts and media keys control them. The video shows in a corner tile, or in place of the cover in Now Playing (YouTube requires it to stay visible; ads may play; EQ and crossfade don't apply). Search needs a free YouTube Data API key (Settings → Online services). YouTube links also work in "Play a link".
+- ▶️ **YouTube, YouTube Music, SoundCloud and more (yt-dlp)**: search YouTube, YouTube Music or SoundCloud, or paste a link from any site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports (Bandcamp, Mixcloud, Vimeo, playlists, albums, channels). Songs play as audio in Melody's own player, so the equalizer, crossfade, ReplayGain, visualizer and queue all apply. Right-click a YouTube song for **Start song radio** (YouTube's mix of similar songs) or **Save to library** (downloads the audio into your music folder, tagged, with cover art). Settings → yt-dlp installs yt-dlp and Deno (which YouTube needs) from their GitHub releases, verified against their SHA-256 sums, or uses a yt-dlp you installed. Playlist import also falls back to YouTube Music for songs it can't find elsewhere. Note: this goes against YouTube's and SoundCloud's terms of service; it's meant for personal listening. Without yt-dlp, YouTube falls back to the official embedded player (Data API key optional).
 - 🟢 **Spotify**: browse your playlists and liked songs, search, and play them on any Spotify app (this computer, phone or speaker) with Melody as the remote. **Copy to Melody** turns a Spotify playlist into a Melody playlist matched to music Melody can play. Needs Spotify Premium and your own free client id from the Spotify developer dashboard, with redirect URI `http://127.0.0.1:8766/callback`.
-- ☁️ **SoundCloud**: paste a SoundCloud link and it plays in SoundCloud's official player. SoundCloud's API rules don't allow mixing its tracks with other services, so it doesn't join the Melody queue.
+- ☁️ **SoundCloud**: with yt-dlp, search and links play in Melody's queue. Without it, links play in SoundCloud's official widget.
 
 - 🔗 **Links**: paste any stream, audio file or M3U/PLS playlist address and play it.
 - 📥 **Playlist import**: bring playlists from Spotify (Exportify CSV), Apple Music/iTunes (text or XML export), YouTube Music/Deezer/Tidal (TuneMyMusic or Soundiiz CSV), M3U/PLS/XSPF, or a pasted "Artist - Title" list. Melody matches each song to your library and connected servers and lists what it couldn't find. Export any playlist as M3U.
@@ -71,6 +71,16 @@ Online songs work like local ones: queue them, favourite them, add them to playl
 ### Coming next
 
 More sources (cloud drives, MusicBrainz artwork, previews), Last.fm, Discord status, casting and signed release builds. See the plan in the project.
+
+## Download and updates
+
+Every release is on the [releases page](https://github.com/soloa715/melody/releases/latest):
+`Melody_<version>_x64-setup.exe` for Windows, `.AppImage` or `.deb` for Linux, and `.dmg` for macOS.
+The installer already contains yt-dlp and Deno, so YouTube and the other yt-dlp sites work right away, and yt-dlp keeps itself up to date.
+
+Melody updates itself: it checks the latest GitHub release when it starts and every 12 hours, shows a banner when there's a new version, and **Install and restart** downloads it, checks it against the release's `SHA256SUMS`, installs it silently and starts the new version (Windows and AppImage; on macOS and .deb it opens the release page). Settings → Updates has **Check now**.
+
+**Making a release**: bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, and merge to `main`. [`.github/workflows/release.yml`](.github/workflows/release.yml) builds every platform and publishes release `v<version>` with checksums and notes from the merged pull requests.
 
 ## 🚀 Quick start
 

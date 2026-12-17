@@ -610,7 +610,15 @@ pub async fn somafm_channels(state: State<'_, AppState>) -> Res<Vec<Track>> {
 
 #[tauri::command]
 pub async fn open_link(state: State<'_, AppState>, url: String) -> Res<Vec<Track>> {
-    let t = links::open_link(&state.http, &url).await.map_err(err)?;
+    // Web pages (YouTube, SoundCloud, Bandcamp…) go to yt-dlp; audio files and
+    // playlists are read directly.
+    let t = match links::open_link(&state.http, &url).await {
+        Ok(t) => t,
+        Err(e) if crate::sources::ytdlp::available().await => crate::sources::ytdlp::open(&url)
+            .await
+            .map_err(|y| format!("{y} ({e})"))?,
+        Err(e) => return Err(err(e)),
+    };
     mark(&state, t).await
 }
 
@@ -667,6 +675,14 @@ async fn match_entry(
         };
         if let Ok(r) = r {
             if let Some(t) = best(e, &r.tracks) {
+                return Some(t.clone());
+            }
+        }
+    }
+    // Last stop: YouTube Music through yt-dlp, which has nearly everything.
+    if crate::sources::ytdlp::available().await {
+        if let Ok(found) = crate::sources::ytdlp::search("music", &q).await {
+            if let Some(t) = best(e, &found) {
                 return Some(t.clone());
             }
         }
@@ -1311,4 +1327,209 @@ pub async fn spotify_cmd(
     };
     spotify_call(&state, method, &path, body).await?;
     Ok(())
+}
+
+// ---------- yt-dlp (YouTube, YouTube Music, SoundCloud and more) ----------
+
+use crate::sources::ytdlp;
+
+const YTDLP_PATH: &str = "ytdlp_path";
+const DOWNLOAD_DIR: &str = "download_dir";
+
+#[tauri::command]
+pub async fn ytdlp_status() -> Res<ytdlp::Status> {
+    Ok(ytdlp::status().await)
+}
+
+/// Downloads Melody's own yt-dlp and Deno, or updates them.
+#[tauri::command]
+pub async fn ytdlp_install(state: State<'_, AppState>) -> Res<ytdlp::Status> {
+    set_kv(&state, YTDLP_PATH, String::new()).await?;
+    ytdlp::install(&state.http).await.map_err(err)
+}
+
+/// Updates the yt-dlp in use: re-downloads Melody's copy, or runs `yt-dlp -U` on one the
+/// user installed themselves.
+#[tauri::command]
+pub async fn ytdlp_update(state: State<'_, AppState>) -> Res<String> {
+    let s = ytdlp::status().await;
+    if s.managed || s.path.is_none() {
+        let s = ytdlp::install(&state.http).await.map_err(err)?;
+        return Ok(format!(
+            "yt-dlp {} is installed",
+            s.version.unwrap_or_default()
+        ));
+    }
+    ytdlp::self_update().await.map_err(err)
+}
+
+/// Uses a yt-dlp program the user picked; an empty path goes back to automatic.
+#[tauri::command]
+pub async fn ytdlp_set_path(state: State<'_, AppState>, path: String) -> Res<ytdlp::Status> {
+    let path = path.trim().to_string();
+    set_kv(&state, YTDLP_PATH, path.clone()).await?;
+    ytdlp::set_custom(Some(path));
+    let s = ytdlp::status().await;
+    if s.path.is_none() {
+        return Err("That program doesn't answer like yt-dlp".into());
+    }
+    Ok(s)
+}
+
+#[tauri::command]
+pub async fn ytdlp_search(
+    state: State<'_, AppState>,
+    site: String,
+    query: String,
+) -> Res<Vec<Track>> {
+    let t = ytdlp::search(&site, &query).await.map_err(err)?;
+    mark(&state, t).await
+}
+
+#[tauri::command]
+pub async fn ytdlp_open(state: State<'_, AppState>, url: String) -> Res<Vec<Track>> {
+    let t = ytdlp::open(&url).await.map_err(err)?;
+    mark(&state, t).await
+}
+
+/// Songs like a YouTube song (YouTube's "Mix" for it).
+#[tauri::command]
+pub async fn ytdlp_radio(state: State<'_, AppState>, uri: String) -> Res<Vec<Track>> {
+    let id = uri
+        .strip_prefix("youtube:")
+        .ok_or_else(|| "Song radio works for YouTube songs".to_string())?;
+    let t = ytdlp::radio(id).await.map_err(err)?;
+    mark(&state, t).await
+}
+
+/// Checks that a song can be played, and says why not if it can't.
+#[tauri::command]
+pub async fn ytdlp_check(uri: String) -> Res<()> {
+    ytdlp::resolve(&uri).await.map(|_| ()).map_err(err)
+}
+
+#[tauri::command]
+pub async fn get_download_dir(app: AppHandle, state: State<'_, AppState>) -> Res<String> {
+    let dir = kv(&state, DOWNLOAD_DIR).await?;
+    if !dir.is_empty() {
+        return Ok(dir);
+    }
+    use tauri::Manager;
+    let base = app
+        .path()
+        .audio_dir()
+        .or_else(|_| app.path().app_data_dir())
+        .map_err(err)?;
+    Ok(base.join("Melody").display().to_string())
+}
+
+#[tauri::command]
+pub async fn set_download_dir(state: State<'_, AppState>, path: String) -> Res<()> {
+    set_kv(&state, DOWNLOAD_DIR, path.trim().to_string()).await
+}
+
+/// Saves a YouTube / yt-dlp song as a file in the download folder and adds it to the
+/// library. Returns the new library track.
+#[tauri::command]
+pub async fn ytdlp_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track: Track,
+) -> Res<Track> {
+    let dir = get_download_dir(app.clone(), state.clone()).await?;
+    let path = ytdlp::download(&track.uri, std::path::Path::new(&dir))
+        .await
+        .map_err(err)?;
+
+    // Without ffmpeg yt-dlp can't tag the file, so Melody does it.
+    if !ytdlp::status().await.ffmpeg {
+        let edit = scanner::TagEdit {
+            title: Some(track.title.clone()),
+            artist: Some(track.artist.clone()),
+            album: Some(track.album.clone()),
+            year: track.year.map(|y| y.to_string()),
+            ..Default::default()
+        };
+        let p = path.clone();
+        let tagged =
+            tauri::async_runtime::spawn_blocking(move || scanner::write_tags(&p, &edit)).await;
+        if let Ok(Err(e)) = tagged {
+            log::info!("couldn't tag {}: {e}", path.display());
+        }
+        if let Some(art) = track.art.as_deref().filter(|a| a.starts_with("https://")) {
+            if let Ok(r) = state.http.get(art).send().await {
+                if let Ok(bytes) = r.bytes().await {
+                    let p = path.clone();
+                    let data = bytes.to_vec();
+                    let _ = tauri::async_runtime::spawn_blocking(move || {
+                        scanner::write_cover(&p, data)
+                    })
+                    .await;
+                }
+            }
+        }
+    }
+
+    let art_dir = state.art_dir.clone();
+    let p = path.clone();
+    let mut local = tauri::async_runtime::spawn_blocking(move || scanner::read_track(&p, &art_dir))
+        .await
+        .map_err(err)?
+        .map_err(err)?;
+    if local.title.is_empty() {
+        local.title = track.title.clone();
+    }
+    if local.artist.is_empty() {
+        local.artist = track.artist.clone();
+    }
+    local.favorite = track.favorite;
+    let (mtime, size) = scanner::stamp(&path);
+    let folder = dir.clone();
+    let saved = local.clone();
+    let added_folder = with_db(&state, move |db| {
+        db.upsert_track(&saved, mtime, size)?;
+        if saved.favorite {
+            db.set_favorite(&saved.id, true)?;
+        }
+        let folders = db.folders()?;
+        let inside = folders
+            .iter()
+            .any(|f| std::path::Path::new(&folder).starts_with(f));
+        if !inside {
+            db.add_folder(&folder)?;
+        }
+        Ok(!inside)
+    })
+    .await?;
+    if added_folder {
+        crate::watcher::restart(&app);
+    }
+    Ok(local)
+}
+
+// ---------- updating Melody ----------
+
+#[tauri::command]
+pub async fn update_check(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Res<crate::updater::UpdateInfo> {
+    let current = app.package_info().version.to_string();
+    crate::updater::check(&state.http, &current)
+        .await
+        .map_err(err)
+}
+
+/// Installs the newest release and quits, or returns the release page to open when
+/// this copy can't update itself.
+#[tauri::command]
+pub async fn update_install(app: AppHandle, state: State<'_, AppState>) -> Res<Option<String>> {
+    let current = app.package_info().version.to_string();
+    let page = crate::updater::install(&state.http, &current)
+        .await
+        .map_err(err)?;
+    if page.is_none() {
+        app.exit(0);
+    }
+    Ok(page)
 }
