@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { initServer, isTauri, onEvent } from './lib/api';
+  import { api, initServer, isPhone, isTauri, onEvent } from './lib/api';
   import { updates } from './lib/updates.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import { prefetch, ytdlp } from './lib/ytdlp.svelte';
@@ -60,6 +60,11 @@
       player.init();
       remote.init();
       await library.refresh();
+      // Android, first start: ask to read the phone's music and add its Music folder.
+      if (isPhone && !library.folders.length && !localStorage.getItem('phone-music-asked')) {
+        localStorage.setItem('phone-music-asked', '1');
+        if (await api.phoneMusicAccess().catch(() => false)) await library.refresh();
+      }
       // Pick up songs added or removed while Melody was closed.
       if (isTauri && library.folders.length) library.rescan(true);
     } catch (e) {
@@ -161,7 +166,11 @@
       <main bind:this={main}>
         <div class="update-slot"><UpdateBanner /></div>
         {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'connect', 'import', 'youtube', 'spotify', 'soundcloud', 'recap'].includes(nav.route.name)}
-          <button class="back icon" aria-label="Back" onclick={() => nav.back()}>
+          <button
+            class="back icon"
+            aria-label="Back"
+            onclick={() => (isPhone ? history.back() : nav.back())}
+          >
             <Icon name="back" size={22} />
           </button>
         {/if}

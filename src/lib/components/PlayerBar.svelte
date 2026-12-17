@@ -2,7 +2,7 @@
   import { player } from '../player.svelte';
   import { library, nav } from '../state.svelte';
   import { formatTime } from '../format';
-  import { isLive } from '../api';
+  import { isLive, isPhone } from '../api';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Seek from './Seek.svelte';
@@ -123,14 +123,16 @@
         size={18}
       />
     </button>
-    <button
-      class="icon small"
-      aria-label="Mini player"
-      title="Mini player (P)"
-      onclick={() => setMini(true)}
-    >
-      <Icon name="mini" size={18} />
-    </button>
+    {#if !isPhone}
+      <button
+        class="icon small"
+        aria-label="Mini player"
+        title="Mini player (P)"
+        onclick={() => setMini(true)}
+      >
+        <Icon name="mini" size={18} />
+      </button>
+    {/if}
     <button class="icon small" aria-label="Mute" onclick={() => player.toggleMute()}>
       <Icon name={volIcon} size={18} />
     </button>

@@ -45,7 +45,10 @@ class Updates {
       const page = await api.updateInstall();
       // Only returns when this copy can't update itself: open the release page.
       if (page) {
-        window.open(page, '_blank');
+        if (isTauri) {
+          const { openUrl } = await import('@tauri-apps/plugin-opener');
+          await openUrl(page);
+        } else window.open(page, '_blank');
         toast('Opened the download page for the new version');
       }
     } catch (e) {

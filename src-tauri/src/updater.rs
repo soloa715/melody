@@ -74,11 +74,15 @@ pub fn is_newer(latest: &str, current: &str) -> bool {
 pub enum Kind {
     WindowsSetup,
     AppImage,
+    /// The phone app: the browser downloads the new APK and Android installs it.
+    Android,
     Manual,
 }
 
 pub fn kind() -> Kind {
-    if cfg!(windows) {
+    if cfg!(target_os = "android") {
+        Kind::Android
+    } else if cfg!(windows) {
         Kind::WindowsSetup
     } else if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_some() {
         Kind::AppImage
@@ -94,6 +98,7 @@ pub fn asset_suffix(kind: Kind, arch: &str) -> Option<&'static str> {
         (Kind::WindowsSetup, "aarch64") => Some("_arm64-setup.exe"),
         (Kind::AppImage, "x86_64") => Some("_amd64.AppImage"),
         (Kind::AppImage, "aarch64") => Some("_aarch64.AppImage"),
+        (Kind::Android, _) => Some("_android.apk"),
         _ => None,
     }
 }
@@ -158,6 +163,10 @@ pub async fn install(http: &reqwest::Client, current: &str) -> Result<Option<Str
     let Some(asset) = pick(&rel) else {
         return Ok(Some(rel.html_url));
     };
+    if kind() == Kind::Android {
+        // Android only installs apps through its own installer.
+        return Ok(Some(asset.browser_download_url.clone()));
+    }
     let sums = rel
         .assets
         .iter()
@@ -189,7 +198,7 @@ pub async fn install(http: &reqwest::Client, current: &str) -> Result<Option<Str
     match kind() {
         Kind::WindowsSetup => hand_over_windows(&asset.name, &data)?,
         Kind::AppImage => hand_over_appimage(&data)?,
-        Kind::Manual => return Ok(Some(rel.html_url)),
+        Kind::Android | Kind::Manual => return Ok(Some(rel.html_url)),
     }
     Ok(None)
 }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, isTauri, pickFolder, pickProgram, type CacheInfo } from '../api';
+  import { api, isPhone, isTauri, pickFolder, pickProgram, type CacheInfo } from '../api';
   import YtdlpSetup from '../components/YtdlpSetup.svelte';
   import { ytdlp } from '../ytdlp.svelte';
   import { updates } from '../updates.svelte';
@@ -57,6 +57,14 @@
   }
 
   async function add() {
+    if (isPhone) {
+      // Android has no folder picker for apps like Melody: ask for the phone's music.
+      if (await api.phoneMusicAccess().catch(() => false)) {
+        await library.refresh();
+        library.rescan();
+      } else toast('Melody needs permission to read the music on this phone');
+      return;
+    }
     const p = await pickFolder();
     if (p) await library.addFolder(p);
   }
@@ -132,7 +140,8 @@
     </ul>
     <div class="row">
       <button class="btn primary" onclick={add} disabled={!isTauri}>
-        <Icon name="plus" size={16} /> Add folder
+        <Icon name="plus" size={16} />
+        {isPhone ? 'Find music on this phone' : 'Add folder'}
       </button>
       <button
         class="btn"
@@ -213,23 +222,23 @@
     {/if}
   </section>
 
-  <section>
-    <h2>Discord</h2>
-    <label class="field">
-      <span>Show what I'm listening to on my Discord profile</span>
-      <input type="checkbox" bind:checked={settings.discordPresence} />
-    </label>
-    {#if isTauri}
+  {#if !isPhone}<section>
+      <h2>Discord</h2>
       <label class="field">
-        <span>Discord application ID (leave empty to use Melody's)</span>
-        <input bind:value={discordId} onchange={saveDiscordId} placeholder="Application ID" />
+        <span>Show what I'm listening to on my Discord profile</span>
+        <input type="checkbox" bind:checked={settings.discordPresence} />
       </label>
-    {/if}
-    <p class="muted small">
-      Discord shows the song, artist, cover and time left while the Discord app is open on this
-      computer.
-    </p>
-  </section>
+      {#if isTauri}
+        <label class="field">
+          <span>Discord application ID (leave empty to use Melody's)</span>
+          <input bind:value={discordId} onchange={saveDiscordId} placeholder="Application ID" />
+        </label>
+      {/if}
+      <p class="muted small">
+        Discord shows the song, artist, cover and time left while the Discord app is open on this
+        computer.
+      </p>
+    </section>{/if}
 
   <section>
     <h2>Phone remote</h2>
@@ -328,33 +337,41 @@
     {/if}
   </section>
 
-  <section>
-    <h2>yt-dlp (YouTube, SoundCloud and more)</h2>
-    <YtdlpSetup compact />
-    {#if isTauri}
-      <div class="ytdlp-row">
-        <button class="btn" onclick={pickYtdlp}>Use my own yt-dlp…</button>
-        {#if ytdlp.status?.path && !ytdlp.status.managed}
-          <button class="btn" onclick={() => ytdlp.setPath('')}>Find it automatically</button>
-        {/if}
-      </div>
-    {/if}
-    <div class="field">
-      <span>Songs you save from YouTube and other sites go to</span>
-      <div class="ytdlp-row">
-        <code class="grow">{downloadDir || '…'}</code>
-        <button class="btn" onclick={pickDownloadDir}>Change…</button>
-      </div>
-    </div>
-    {#if ytdlp.status?.path}
+  {#if isPhone}
+    <section>
+      <h2>YouTube and SoundCloud</h2>
       <p class="muted small">
-        {ytdlp.status.ffmpeg
-          ? 'ffmpeg found: saved songs get tags and cover art from yt-dlp.'
-          : 'Saved songs are tagged by Melody. Install ffmpeg for the best results.'}
-        With yt-dlp, YouTube plays as audio in Melody's player, so the YouTube API key below is optional.
+        On Android, Melody finds and plays songs with NewPipeExtractor, built into the app. Nothing
+        to set up.
       </p>
-    {/if}
-  </section>
+    </section>
+  {:else}<section>
+      <h2>yt-dlp (YouTube, SoundCloud and more)</h2>
+      <YtdlpSetup compact />
+      {#if isTauri}
+        <div class="ytdlp-row">
+          <button class="btn" onclick={pickYtdlp}>Use my own yt-dlp…</button>
+          {#if ytdlp.status?.path && !ytdlp.status.managed}
+            <button class="btn" onclick={() => ytdlp.setPath('')}>Find it automatically</button>
+          {/if}
+        </div>
+      {/if}
+      <div class="field">
+        <span>Songs you save from YouTube and other sites go to</span>
+        <div class="ytdlp-row">
+          <code class="grow">{downloadDir || '…'}</code>
+          <button class="btn" onclick={pickDownloadDir}>Change…</button>
+        </div>
+      </div>
+      {#if ytdlp.status?.path}
+        <p class="muted small">
+          {ytdlp.status.ffmpeg
+            ? 'ffmpeg found: saved songs get tags and cover art from yt-dlp.'
+            : 'Saved songs are tagged by Melody. Install ffmpeg for the best results.'}
+          With yt-dlp, YouTube plays as audio in Melody's player, so the YouTube API key below is optional.
+        </p>
+      {/if}
+    </section>{/if}
 
   <section>
     <h2>Online services</h2>
@@ -394,7 +411,7 @@
     </p>
   </section>
 
-  <section>
+  <section class:hidden={isPhone}>
     <h2>Keyboard shortcuts</h2>
     <dl class="keys">
       <dt>Space</dt>
@@ -430,6 +447,9 @@
 </div>
 
 <style>
+  .hidden {
+    display: none;
+  }
   .ytdlp-row {
     display: flex;
     gap: 8px;

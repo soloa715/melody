@@ -387,6 +387,16 @@ impl Drop for Installing {
 }
 
 pub async fn status() -> Status {
+    if cfg!(target_os = "android") {
+        // On Android, NewPipeExtractor (built into the app) does yt-dlp's job.
+        return Status {
+            path: Some("NewPipeExtractor".into()),
+            version: Some("built in".into()),
+            js_runtime: Some("built in".into()),
+            managed: true,
+            ..Default::default()
+        };
+    }
     let t = tools().await;
     let (dir, bundled) = {
         let c = config().lock().unwrap();
@@ -412,11 +422,17 @@ pub async fn status() -> Status {
 }
 
 pub async fn available() -> bool {
+    if cfg!(target_os = "android") {
+        return true;
+    }
     tools().await.ytdlp.is_some()
 }
 
 /// A yt-dlp command with Melody's usual options.
 async fn ytdlp() -> Result<Command> {
+    if cfg!(target_os = "android") {
+        bail!("This isn't available on Android yet");
+    }
     let t = tools().await;
     let Some(path) = &t.ytdlp else {
         bail!("yt-dlp isn't installed yet. Install it in Settings → yt-dlp.");
@@ -657,6 +673,12 @@ pub async fn search(site: &str, query: &str) -> Result<Vec<Track>> {
     if q.is_empty() {
         return Ok(vec![]);
     }
+    #[cfg(target_os = "android")]
+    {
+        let v = android("search", serde_json::json!({ "site": site, "query": q })).await?;
+        return Ok(tracks_of(&v));
+    }
+    #[allow(unreachable_code)]
     let target = match site {
         "music" => format!(
             "https://music.youtube.com/search?q={}#songs",
@@ -682,16 +704,30 @@ pub async fn search(site: &str, query: &str) -> Result<Vec<Track>> {
 
 /// The songs behind any link yt-dlp understands: a song, album, playlist or channel.
 pub async fn open(url: &str) -> Result<Vec<Track>> {
+    open_max(url, 1000).await
+}
+
+async fn open_max(url: &str, max: usize) -> Result<Vec<Track>> {
     let url = url.trim();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         bail!("Paste a web address that starts with http:// or https://");
     }
+    #[cfg(target_os = "android")]
+    {
+        let v = android("open", serde_json::json!({ "url": url, "max": max })).await?;
+        let tracks = tracks_of(&v);
+        if tracks.is_empty() {
+            bail!("No songs found at that link");
+        }
+        return Ok(tracks);
+    }
+    #[allow(unreachable_code)]
     let v = run_json(
         &[
             "-J".into(),
             "--flat-playlist".into(),
             "--playlist-end".into(),
-            "1000".into(),
+            max.to_string(),
             "--".into(),
             url.into(),
         ],
@@ -710,9 +746,10 @@ pub async fn radio(video_id: &str) -> Result<Vec<Track>> {
     if video_id.len() != 11 {
         bail!("Song radio works for YouTube songs");
     }
-    let mut t = open(&format!(
-        "https://www.youtube.com/watch?v={video_id}&list=RD{video_id}"
-    ))
+    let mut t = open_max(
+        &format!("https://www.youtube.com/watch?v={video_id}&list=RD{video_id}"),
+        50,
+    )
     .await?;
     t.truncate(50);
     Ok(t)
@@ -812,6 +849,15 @@ pub async fn resolve(uri: &str) -> Result<Stream> {
         };
         let got = slot
             .get_or_init(|| async {
+                #[cfg(target_os = "android")]
+                {
+                    let v = android("resolve", serde_json::json!({ "url": page }))
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let stream = stream_of(&v, &page).map_err(|e| e.to_string())?;
+                    return Ok((stream, Instant::now()));
+                }
+                #[allow(unreachable_code)]
                 let v = run_json(
                     &[
                         "-J".into(),
@@ -842,6 +888,31 @@ pub async fn resolve(uri: &str) -> Result<Stream> {
                 bail!(e);
             }
         }
+    }
+}
+
+/// Asks the Android plugin (NewPipeExtractor) for a yt-dlp-shaped answer.
+#[cfg(target_os = "android")]
+async fn android(command: &str, args: Value) -> Result<Value> {
+    tauri_plugin_newpipe::json(command, args)
+        .await
+        .map_err(|e| anyhow!(friendly_android_error(&e)))
+}
+
+/// Turns NewPipeExtractor's exception text into something a person can act on.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+fn friendly_android_error(e: &str) -> String {
+    let l = e.to_lowercase();
+    if l.contains("sign in to confirm") || l.contains("recaptcha") {
+        "YouTube wants to check this phone isn't a bot. Try again in a few minutes.".into()
+    } else if l.contains("age") && l.contains("restrict") {
+        "This video is age-restricted, so Melody can't play it.".into()
+    } else if l.contains("unavailable") || l.contains("private") {
+        "This song isn't available on YouTube anymore.".into()
+    } else if l.contains("unable to resolve host") || l.contains("unknownhost") {
+        "No internet connection.".into()
+    } else {
+        e.to_string()
     }
 }
 
@@ -1106,6 +1177,9 @@ async fn install_deno(http: &reqwest::Client) -> Result<()> {
 
 /// Downloads (or updates) Melody's own yt-dlp and Deno from their GitHub releases.
 pub async fn install(http: &reqwest::Client) -> Result<Status> {
+    if cfg!(target_os = "android") {
+        return Ok(status().await);
+    }
     let _busy = Installing::start();
     install_ytdlp(http).await?;
     install_deno(http).await?;
@@ -1134,6 +1208,9 @@ async fn latest_ytdlp(http: &reqwest::Client) -> Result<String> {
 /// Melody's yt-dlp current (YouTube changes often, and old versions stop working).
 /// Checks for a new yt-dlp at most once a day.
 pub async fn keep_ready(http: &reqwest::Client) {
+    if cfg!(target_os = "android") {
+        return;
+    }
     let s = status().await;
     if assets().is_none() {
         return;
