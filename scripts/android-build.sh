@@ -8,6 +8,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# GitHub's Ubuntu runners have the NDK, named by ANDROID_NDK_LATEST_HOME.
+export NDK_HOME="${NDK_HOME:-${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}}"
+
 if [ -n "${ANDROID_KEYSTORE_B64:-}" ]; then
   ks="$(mktemp -d)/melody.jks"
   echo "$ANDROID_KEYSTORE_B64" | base64 -d > "$ks"
