@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The Discord application Melody's presence belongs to (its name and icon come from
 /// there). Settings can override it.
-pub const APP_ID: &str = "";
+pub const APP_ID: &str = "1052611023280017468";
 
 /// What the player is doing, as the frontend reports it.
 #[derive(Debug, Clone, Deserialize, PartialEq, Default)]
