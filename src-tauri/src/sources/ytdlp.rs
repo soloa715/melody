@@ -246,8 +246,11 @@ fn own_candidates(dir: &Path, bundled: Option<&Path>) -> Vec<PathBuf> {
         }
     }
     if let Some(b) = bundled {
+        let copy = dir.join("yt-dlp-bundled");
         if let Some(p) = program_in(&b.join("yt-dlp")) {
-            out.extend(runnable_dir(p, &dir.join("yt-dlp-bundled")));
+            out.extend(runnable_dir(p, &copy));
+        } else if let Some(p) = unpack_bundled(&b.join("yt-dlp.zip"), &copy) {
+            out.push(p);
         }
     }
     let single = dir.join(exe("yt-dlp"));
@@ -255,6 +258,37 @@ fn own_candidates(dir: &Path, bundled: Option<&Path>) -> Vec<PathBuf> {
         out.push(single);
     }
     out
+}
+
+/// On Linux the installer carries yt-dlp's unpacked build as a zip (the AppImage
+/// bundler rejects its Python libraries). It is unpacked into Melody's folder the first
+/// time, and again whenever an update brings a different zip.
+fn unpack_bundled(zip: &Path, to: &Path) -> Option<PathBuf> {
+    let meta = std::fs::metadata(zip).ok()?;
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let stamp = format!("{} {}", meta.len(), mtime);
+    let stamp_file = to.join(".from-zip");
+    if std::fs::read_to_string(&stamp_file).ok().as_deref() != Some(stamp.as_str()) {
+        let data = std::fs::read(zip).ok()?;
+        let part = to.with_extension("part");
+        let _ = std::fs::remove_dir_all(&part);
+        unzip_all(&data, &part).ok()?;
+        let program = program_in(&part)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).ok()?;
+        }
+        std::fs::write(part.join(".from-zip"), &stamp).ok()?;
+        let _ = std::fs::remove_dir_all(to);
+        std::fs::rename(&part, to).ok()?;
+    }
+    program_in(to)
 }
 
 /// Like `runnable`, for the unpacked build: if the bundled program lost its executable
@@ -1349,6 +1383,49 @@ mod discovery_tests {
             s.path.as_deref(),
             Some(own.join("yt-dlp").to_str().unwrap())
         );
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    /// On Linux the installer ships yt-dlp zipped; it is unpacked once and again only
+    /// when the zip changes.
+    #[tokio::test]
+    async fn unpacks_the_bundled_zip_once() {
+        use std::io::Write;
+        let root = std::env::temp_dir().join(format!("melody-zip-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let make = |version: &str| {
+            let mut buf = std::io::Cursor::new(Vec::new());
+            let mut z = zip::ZipWriter::new(&mut buf);
+            let opts = zip::write::SimpleFileOptions::default().unix_permissions(0o644);
+            z.start_file("yt-dlp_linux", opts).unwrap();
+            write!(z, "#!/bin/sh\necho {version}\n").unwrap();
+            z.start_file("_internal/lib.so", opts).unwrap();
+            z.finish().unwrap();
+            std::fs::write(root.join("yt-dlp.zip"), buf.into_inner()).unwrap();
+        };
+        make("2026.01.01");
+        let to = root.join("yt-dlp-bundled");
+        let p = super::unpack_bundled(&root.join("yt-dlp.zip"), &to).unwrap();
+        assert_eq!(p, to.join("yt-dlp_linux"));
+        let mode = std::fs::metadata(&p).unwrap().permissions().mode();
+        assert_eq!(mode & 0o755, 0o755);
+        assert!(to.join("_internal/lib.so").is_file());
+        assert!(super::version_of(&p).await.unwrap().contains("2026.01.01"));
+
+        std::fs::write(to.join("marker"), "").unwrap();
+        super::unpack_bundled(&root.join("yt-dlp.zip"), &to).unwrap();
+        assert!(
+            to.join("marker").is_file(),
+            "unchanged zip is not unpacked again"
+        );
+
+        make("2026.02.02.1");
+        super::unpack_bundled(&root.join("yt-dlp.zip"), &to).unwrap();
+        assert!(!to.join("marker").exists());
+        assert!(super::version_of(&p)
+            .await
+            .unwrap()
+            .contains("2026.02.02.1"));
         std::fs::remove_dir_all(root).ok();
     }
 }

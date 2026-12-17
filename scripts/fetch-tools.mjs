@@ -52,6 +52,9 @@ function plan(triple) {
   if (triple.includes('linux') && !triple.includes('android'))
     return {
       ytdlp: arm ? 'yt-dlp_linux_aarch64.zip' : 'yt-dlp_linux.zip',
+      // Kept zipped: the AppImage bundler checks every program it finds for missing
+      // libraries, and yt-dlp's own Python libraries trip it. Melody unpacks it once.
+      zipped: true,
       deno: [[`${arm ? 'aarch64' : 'x86_64'}-unknown-linux-gnu`, 'deno']],
     };
   return null;
@@ -119,7 +122,7 @@ async function main() {
   mkdirSync(out, { recursive: true });
   const stamp = join(out, '.stamp');
   const today = `${triple} ${new Date().toISOString().slice(0, 10)}`;
-  const names = ['yt-dlp', ...p.deno.map(([, n]) => n)];
+  const names = [p.zipped ? 'yt-dlp.zip' : 'yt-dlp', ...p.deno.map(([, n]) => n)];
   if (
     existsSync(stamp) &&
     readFileSync(stamp, 'utf8') === today &&
@@ -131,10 +134,16 @@ async function main() {
   const ytdir = join(out, 'yt-dlp');
   rmSync(ytdir, { recursive: true, force: true });
   rmSync(join(out, 'yt-dlp.exe'), { force: true });
+  rmSync(join(out, 'yt-dlp.zip'), { force: true });
   const zip = await verified(`${YT}/${p.ytdlp}`, `${YT}/SHA2-256SUMS`, p.ytdlp);
-  unzip(zip, ytdir);
-  for (const f of readdirSync(ytdir)) if (f.startsWith('yt-dlp')) chmodSync(join(ytdir, f), 0o755);
-  console.log(`  yt-dlp/ (${(zip.length / 1e6).toFixed(1)} MB zipped)`);
+  if (p.zipped) {
+    save('yt-dlp.zip', zip);
+  } else {
+    unzip(zip, ytdir);
+    for (const f of readdirSync(ytdir))
+      if (f.startsWith('yt-dlp')) chmodSync(join(ytdir, f), 0o755);
+  }
+  console.log(`  yt-dlp${p.zipped ? '.zip' : '/'} (${(zip.length / 1e6).toFixed(1)} MB zipped)`);
   for (const [t, name] of p.deno) {
     const zip = `deno-${t}.zip`;
     const data = await verified(`${DENO}/${zip}`, `${DENO}/${zip}.sha256sum`, zip);
