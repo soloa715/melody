@@ -17,6 +17,11 @@
   let raf = 0;
   let wordEls: HTMLElement[][] = [];
 
+  // Arabic, Hebrew, Persian, Urdu… Their letters join to their neighbours, so they
+  // can't be split into separate letters; those lines are revealed word by word.
+  const RTL = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
+  const isRtl = (text: string) => RTL.test(text);
+
   function wordsOf(lineEl: Element | undefined): HTMLElement[] {
     return lineEl ? Array.from(lineEl.querySelectorAll<HTMLElement>('.word')) : [];
   }
@@ -83,18 +88,29 @@
   ontouchmove={() => (userScrolledAt = Date.now())}
 >
   {#each lyrics.lines as line, i}
+    {@const rtl = isRtl(line.text || line.words.map((w) => w.text).join(' '))}
     <!-- svelte-ignore a11y_click_events_have_key_events -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="line"
       class:current={i === lineIdx}
       class:past={lyrics.synced && i < lineIdx}
+      class:rtl
+      dir={rtl ? 'rtl' : 'auto'}
       onclick={() => seekLine(i)}
     >
       {#if !lyrics.synced}
         {line.text}
       {:else if !line.words.length}
         <span class="gap">♪</span>
+      {:else if rtl}
+        {#each line.words as w}
+          <span
+            class="word joined {w.anim ? `anim-${w.anim}` : ''}"
+            style:--c={w.color ?? null}
+            style:--p={i < lineIdx ? 1 : 0}>{w.text}</span
+          >{' '}
+        {/each}
       {:else}
         {#each line.words as w}
           <span
@@ -172,6 +188,26 @@
     transform: translateY(calc((1 - var(--r)) * 0.12em));
     text-shadow: 0 0 calc(var(--r) * 18px)
       color-mix(in srgb, var(--c, var(--accent)) calc(var(--r) * 45%), transparent);
+  }
+  /* Right-to-left scripts: the whole word fills with colour from the right as it's sung. */
+  .line.rtl {
+    transform-origin: right center;
+    text-align: right;
+  }
+  .joined {
+    white-space: pre;
+    /* Room for marks above and below the letters, which the fill would otherwise cut off
+       (the margin takes the padding back out of the layout). */
+    padding: 0.3em 0;
+    margin: -0.3em 0;
+    color: transparent;
+    background: linear-gradient(
+      to left,
+      var(--c, var(--lyric-sung)) calc(var(--p, 0) * 100%),
+      var(--lyric-dim) calc(var(--p, 0) * 100%)
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
   }
   .past .letter {
     text-shadow: none;

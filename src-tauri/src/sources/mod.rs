@@ -8,6 +8,7 @@
 
 pub mod archive;
 pub mod audius;
+pub mod catalog;
 pub mod jamendo;
 pub mod jellyfin;
 pub mod links;
@@ -17,6 +18,7 @@ pub mod podcasts;
 pub mod radio;
 pub mod somafm;
 pub mod spotify;
+pub mod spotify_link;
 pub mod subsonic;
 pub mod webdav;
 pub mod youtube;

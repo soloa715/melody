@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, isTauri, pickFolder, pickProgram } from '../api';
+  import { api, isTauri, pickFolder, pickProgram, type CacheInfo } from '../api';
   import YtdlpSetup from '../components/YtdlpSetup.svelte';
   import { ytdlp } from '../ytdlp.svelte';
   import { updates } from '../updates.svelte';
@@ -25,6 +25,22 @@
     await api.setDiscordAppId(discordId);
     toast('Discord status updated');
   }
+
+  let cache = $state<CacheInfo | null>(null);
+  const loadCache = () => api.cacheInfo().then((c) => (cache = c));
+  loadCache();
+  async function saveCache() {
+    if (!cache) return;
+    await api.setCache(cache.enabled, cache.limit_mb);
+    loadCache();
+  }
+  async function clearCache() {
+    await api.clearCache();
+    toast('Song cache cleared');
+    loadCache();
+  }
+  const sizeOf = (b: number) =>
+    b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
 
   let downloadDir = $state('');
   api.downloadDir().then((d) => (downloadDir = d));
@@ -284,6 +300,37 @@
       </p>
     {:else}
       <p class="muted small">Updates work in the desktop app.</p>
+    {/if}
+  </section>
+
+  <section>
+    <h2>Song cache</h2>
+    {#if cache}
+      <label class="field">
+        <span
+          >Keep songs on this computer so they start instantly (and the next ones in the queue)</span
+        >
+        <input type="checkbox" bind:checked={cache.enabled} onchange={saveCache} />
+      </label>
+      <label class="field">
+        <span>Use up to</span>
+        <select bind:value={cache.limit_mb} onchange={saveCache} disabled={!cache.enabled}>
+          <option value={512}>500 MB (about 100 songs)</option>
+          <option value={1024}>1 GB (about 250 songs)</option>
+          <option value={2048}>2 GB (about 500 songs)</option>
+          <option value={5120}>5 GB (about 1,200 songs)</option>
+          <option value={10240}>10 GB (about 2,500 songs)</option>
+          <option value={20480}>20 GB (about 5,000 songs)</option>
+        </select>
+      </label>
+      <div class="ytdlp-row">
+        <span class="muted grow">
+          {cache.songs}
+          {cache.songs === 1 ? 'song' : 'songs'} · {sizeOf(cache.used_bytes)} used. The songs played longest
+          ago make room for new ones.
+        </span>
+        <button class="btn" onclick={clearCache} disabled={!cache.songs}>Clear</button>
+      </div>
     {/if}
   </section>
 

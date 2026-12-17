@@ -1,5 +1,6 @@
 //! Melody – music client with letter-by-letter lyric rendering.
 
+mod audiocache;
 mod commands;
 mod db;
 mod discord;
@@ -59,6 +60,17 @@ fn init_state(app: &tauri::App) -> anyhow::Result<AppState> {
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| discord::APP_ID.to_string());
     discord::start(discord_id);
+    {
+        let db = db.lock().unwrap();
+        let get = |k: &str| db.kv_get(k).ok().flatten().unwrap_or_default();
+        audiocache::init(
+            cache.join("audio"),
+            get("cache_enabled") != "0",
+            get("cache_limit_mb")
+                .parse()
+                .unwrap_or(audiocache::DEFAULT_LIMIT_MB),
+        );
+    }
     let bundled = app.path().resource_dir().ok().map(|r| r.join("tools"));
     sources::ytdlp::init(data.join("tools"), bundled, ytdlp_path);
     let http = reqwest::Client::builder()
@@ -234,6 +246,11 @@ pub fn run() {
             commands::ytdlp_radio,
             commands::ytdlp_check,
             commands::ytdlp_prefetch,
+            commands::catalog_search,
+            commands::import_spotify_link,
+            commands::cache_info,
+            commands::set_cache,
+            commands::clear_cache,
             commands::ytdlp_download,
             commands::get_download_dir,
             commands::set_download_dir,

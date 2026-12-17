@@ -53,6 +53,10 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 
 ### Online sources
 
+- 🔎 **One search, like a streaming app**: type a song, artist or album in the sidebar and get clean results (top result, songs, artists, albums) from Deezer's free public catalogue, plus matches in your own library. Press play and Melody finds the best recording of that exact song (YouTube Music first, then YouTube, checking title, artist, version and length), remembers the match and plays it.
+- 💾 **Song cache**: songs you play, and the next ones in your queue, are saved on disk so they start instantly and replay offline. Settings → Song cache sets the size (2 GB by default) or turns it off; the songs played longest ago make room for new ones.
+- 🟢 **Spotify playlist import**: paste a public Spotify playlist or album link (Import & links, or the Spotify page). No Spotify account needed; each song becomes a catalogue song that plays from its best match.
+
 - 📻 **Internet radio**: tens of thousands of stations from [Radio Browser](https://www.radio-browser.info), by genre, country or name, plus all [SomaFM](https://somafm.com) channels. Save favourite stations.
 - 🎙️ **Podcasts**: search the iTunes directory, subscribe, and pick up episodes where you stopped.
 - 🏠 **Your own server**: Navidrome / Subsonic-compatible servers (Airsonic, Gonic, Funkwhale, Ampache, Koel…), Jellyfin / Emby and Plex. Browse albums, artists and playlists, search, random mixes, server favourites. Plays are reported back to the server. Melody keeps only the login token, never your password.

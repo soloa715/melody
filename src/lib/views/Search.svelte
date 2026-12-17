@@ -1,62 +1,264 @@
 <script lang="ts">
-  import { api, type Track } from '../api';
+  // One search for everything, like a streaming app: songs, artists and albums from the
+  // music catalogue, then matches in your own library. Pressing play on a catalogue song
+  // makes Melody find the best recording of it.
+  import { api, type Item, type SearchResults, type Track } from '../api';
   import { library, nav } from '../state.svelte';
+  import { player } from '../player.svelte';
+  import { prefetch } from '../ytdlp.svelte';
+  import { formatTime } from '../format';
   import Cover from '../components/Cover.svelte';
+  import ItemGrid from '../components/ItemGrid.svelte';
+  import Icon from '../components/Icon.svelte';
   import TrackList from '../components/TrackList.svelte';
 
   let { query }: { query: string } = $props();
-  let tracks = $state<Track[]>([]);
+
+  let local = $state<Track[]>([]);
+  let found = $state<SearchResults | null>(null);
+  let loading = $state(false);
+  let failed = $state(false);
 
   $effect(() => {
     const q = query;
+    found = null;
+    failed = false;
+    loading = true;
     api.search(q).then((r) => {
-      if (q === query) tracks = r;
+      if (q === query) local = r;
     });
+    api
+      .catalogSearch(q)
+      .then((r) => {
+        if (q !== query) return;
+        found = r;
+        prefetch(r.tracks.slice(0, 2));
+      })
+      .catch(() => q === query && (failed = true))
+      .finally(() => q === query && (loading = false));
   });
 
+  const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  let songs = $derived(found?.tracks ?? []);
+  let artists = $derived(found?.items.filter((i) => i.kind === 'artist') ?? []);
+  let albums = $derived(found?.items.filter((i) => i.kind === 'album') ?? []);
+  // The artist when the search is their name, otherwise the best song.
+  let topArtist = $derived<Item | null>(artists.find((a) => norm(a.title) === norm(query)) ?? null);
+  let top = $derived<Track | null>(topArtist ? null : (songs[0] ?? null));
+
   let q = $derived(query.toLowerCase());
-  let albums = $derived(
+  let localAlbums = $derived(
     library.albums
       .filter((a) => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q))
-      .slice(0, 12),
+      .slice(0, 8),
   );
-  let artists = $derived(
-    library.artists.filter((a) => a.name.toLowerCase().includes(q)).slice(0, 12),
-  );
+
+  function openItem(i: Item) {
+    nav.go({ name: 'item', source: i.source, kind: i.kind, id: i.id, title: i.title });
+  }
 </script>
 
 <div class="page">
-  <header class="page-head"><h1>Results for “{query}”</h1></header>
+  {#if loading && !found}
+    <p class="muted searching"><span class="spin"></span> Searching for “{query}”…</p>
+  {/if}
+
+  {#if songs.length}
+    <div class="top-row">
+      <section class="top">
+        <h2>Top result</h2>
+        {#if topArtist}
+          <button class="top-card" onclick={() => openItem(topArtist!)}>
+            <div class="top-art round">
+              <Cover art={topArtist.art} seed={topArtist.title} round />
+            </div>
+            <span class="top-title">{topArtist.title}</span>
+            <span class="muted">Artist</span>
+          </button>
+        {:else if top}
+          <div class="top-card">
+            <div class="top-art"><Cover art={top.art} seed={top.album || top.title} /></div>
+            <span class="top-title">{top.title}</span>
+            <span class="muted">Song · {top.artist}</span>
+            <button
+              class="play-fab"
+              aria-label="Play {top.title}"
+              onclick={() => player.playTracks(songs, 0)}
+            >
+              <Icon name="play" size={22} />
+            </button>
+          </div>
+        {/if}
+      </section>
+      <section class="songs">
+        <h2>Songs</h2>
+        {#each songs.slice(0, 5) as t, i (t.id)}
+          <button
+            class="song"
+            class:now={player.current?.id === t.id}
+            onclick={() => player.playTracks(songs, i)}
+            onmouseenter={() => prefetch([t])}
+          >
+            <div class="song-art"><Cover art={t.art} seed={t.album || t.title} radius="4px" /></div>
+            <span class="song-text">
+              <span class="song-title">{t.title}</span>
+              <span class="muted">{t.artist}</span>
+            </span>
+            <span class="muted time">{formatTime(t.duration)}</span>
+          </button>
+        {/each}
+      </section>
+    </div>
+  {/if}
+
   {#if artists.length}
     <h2>Artists</h2>
-    <div class="grid small">
-      {#each artists as a (a.name)}
-        <button class="card center" onclick={() => nav.go({ name: 'artist', artist: a.name })}>
-          <Cover art={a.art} seed={a.name} round />
-          <span class="card-title">{a.name}</span>
-        </button>
-      {/each}
-    </div>
+    <ItemGrid items={artists} small />
   {/if}
+
   {#if albums.length}
     <h2>Albums</h2>
-    <div class="grid small">
-      {#each albums as a (a.name + a.artist)}
-        <button
-          class="card"
-          onclick={() => nav.go({ name: 'album', album: a.name, artist: a.artist })}
-        >
-          <Cover art={a.art} seed={a.name} />
-          <span class="card-title">{a.name}</span>
-          <span class="card-sub">{a.artist}</span>
-        </button>
-      {/each}
-    </div>
+    <ItemGrid items={albums} small />
   {/if}
-  <h2>Songs</h2>
-  {#if tracks.length}
-    <TrackList {tracks} />
-  {:else}
-    <p class="muted">No songs match.</p>
+
+  {#if songs.length > 5}
+    <h2>More songs</h2>
+    <TrackList tracks={songs.slice(5)} />
+  {/if}
+
+  {#if local.length || localAlbums.length}
+    <h2>In your library</h2>
+    {#if localAlbums.length}
+      <div class="grid small">
+        {#each localAlbums as a (a.name + a.artist)}
+          <button
+            class="card"
+            onclick={() => nav.go({ name: 'album', album: a.name, artist: a.artist })}
+          >
+            <Cover art={a.art} seed={a.name} />
+            <span class="card-title">{a.name}</span>
+            <span class="card-sub">{a.artist}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+    {#if local.length}<TrackList tracks={local} />{/if}
+  {/if}
+
+  {#if !loading && !songs.length && !local.length}
+    <p class="muted">
+      {failed
+        ? "Couldn't reach the music catalogue. Check your internet connection."
+        : `Nothing found for “${query}”.`}
+    </p>
   {/if}
 </div>
+
+<style>
+  .searching {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .top-row {
+    display: grid;
+    grid-template-columns: minmax(240px, 2fr) 3fr;
+    gap: 24px;
+    margin-bottom: 8px;
+  }
+  @media (max-width: 860px) {
+    .top-row {
+      grid-template-columns: 1fr;
+    }
+  }
+  .top-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    width: 100%;
+    padding: 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: var(--card);
+    text-align: left;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+  }
+  .top-card:hover {
+    background: var(--raised);
+  }
+  .top-art {
+    width: 104px;
+    margin-bottom: 10px;
+  }
+  .top-title {
+    font-family: var(--font-display);
+    font-size: 28px;
+    font-weight: 700;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+  .play-fab {
+    position: absolute;
+    right: 18px;
+    bottom: 18px;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    border: 0;
+    display: grid;
+    place-items: center;
+    background: var(--accent);
+    color: var(--on-accent);
+    cursor: pointer;
+  }
+  .play-fab:hover {
+    filter: brightness(1.08);
+  }
+  .songs {
+    min-width: 0;
+  }
+  .song {
+    display: grid;
+    grid-template-columns: 44px 1fr auto;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .song:hover {
+    background: var(--raised);
+  }
+  .song.now .song-title {
+    color: var(--accent);
+  }
+  .song-art {
+    width: 44px;
+  }
+  .song-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .song-text > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .song-title {
+    font-weight: 600;
+  }
+  .time {
+    font-variant-numeric: tabular-nums;
+  }
+</style>

@@ -249,7 +249,19 @@ export const isLive = (t: Track | null | undefined) =>
 
 /** Songs that yt-dlp finds the audio for: YouTube, YouTube Music, SoundCloud, Bandcamp… */
 export const isYtdlp = (t: Track | null | undefined) =>
-  !!t && (t.uri.startsWith('youtube:') || t.uri.startsWith('ytdlp://'));
+  !!t &&
+  (t.uri.startsWith('youtube:') || t.uri.startsWith('ytdlp://') || t.uri.startsWith('find:'));
+
+/** A song from the search catalogue; the best recording is found when it's played. */
+export const isCatalog = (t: Track | null | undefined) => !!t && t.uri.startsWith('find:');
+
+/** What Settings shows about the song cache. */
+export interface CacheInfo {
+  enabled: boolean;
+  limit_mb: number;
+  used_bytes: number;
+  songs: number;
+}
 
 /** What Settings shows about yt-dlp. */
 export interface YtdlpStatus {
@@ -378,6 +390,12 @@ export const api = {
   ytdlpRadio: (uri: string) => call<Track[]>('ytdlp_radio', { uri }),
   ytdlpCheck: (uri: string) => call<void>('ytdlp_check', { uri }),
   ytdlpPrefetch: (uris: string[]) => call<void>('ytdlp_prefetch', { uris }),
+  catalogSearch: (query: string) => call<SearchResults>('catalog_search', { query }),
+  importSpotifyLink: (link: string) => call<ImportResult>('import_spotify_link', { link }),
+  cacheInfo: () => call<CacheInfo>('cache_info'),
+  setCache: (enabled: boolean, limitMb: number) =>
+    call<void>('set_cache', { settings: { enabled, limit_mb: limitMb } }),
+  clearCache: () => call<void>('clear_cache'),
   ytdlpDownload: (track: Track) => call<Track>('ytdlp_download', { track }),
   downloadDir: () => call<string>('get_download_dir'),
   setDownloadDir: (path: string) => call<void>('set_download_dir', { path }),

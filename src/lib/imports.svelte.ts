@@ -44,6 +44,11 @@ class Imports {
   async text(name: string, text: string) {
     await this.finish(() => api.importPlaylistText(name, text));
   }
+
+  /** A public Spotify playlist or album, from its share link. */
+  async spotify(link: string) {
+    await this.finish(() => api.importSpotifyLink(link));
+  }
 }
 
 export const imports = new Imports();

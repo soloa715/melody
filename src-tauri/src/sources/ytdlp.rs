@@ -745,6 +745,10 @@ pub struct Stream {
     pub format_id: String,
     pub mime: &'static str,
     pub page: String,
+    /// File extension of the audio (m4a, webm…), used to name cached copies.
+    pub ext: String,
+    /// Seconds, 0 when unknown; used to check that a found song is the right one.
+    pub duration: f64,
 }
 
 pub fn mime_for(ext: &str) -> &'static str {
@@ -780,6 +784,8 @@ pub fn stream_of(v: &Value, page: &str) -> Result<Stream> {
         format_id: s(v, "format_id").unwrap_or("bestaudio").to_string(),
         mime: mime_for(s(v, "ext").unwrap_or("")),
         page: page.to_string(),
+        ext: s(v, "ext").unwrap_or("bin").to_string(),
+        duration: v.get("duration").and_then(Value::as_f64).unwrap_or(0.0),
     })
 }
 
