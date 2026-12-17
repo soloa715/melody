@@ -136,9 +136,15 @@ class Player {
         this.error = `Can't play "${t?.title ?? 'track'}"`;
         // Ask yt-dlp why, so the message says something useful.
         if (t && isYtdlp(t))
-          api.ytdlpCheck(t.uri).catch((e) => {
-            if (this.current?.id === t.id) this.error = `"${t.title}": ${e}`;
-          });
+          api
+            .ytdlpCheck(t.uri)
+            .then(() => {
+              if (this.current?.id === t.id)
+                this.error = `${t.source === 'youtube' ? 'YouTube' : 'The site'} wouldn't send the audio for "${t.title}". Try again in a moment.`;
+            })
+            .catch((e) => {
+              if (this.current?.id === t.id) this.error = `"${t.title}": ${e}`;
+            });
       });
       return { audio: a, rg: null, fade: null };
     };
@@ -521,7 +527,11 @@ class Player {
     try {
       await this.audio.play();
     } catch (e) {
-      if ((e as Error).name !== 'AbortError') this.error = String((e as Error).message ?? e);
+      const err = e as Error;
+      // A song that can't load is reported by the audio element's error event, which
+      // also asks yt-dlp for the reason; the browser's own wording says nothing useful.
+      if (err.name !== 'AbortError' && err.name !== 'NotSupportedError')
+        this.error = String(err.message ?? e);
     }
   }
 
