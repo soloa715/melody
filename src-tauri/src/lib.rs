@@ -166,10 +166,19 @@ pub fn run() {
             app.manage(state);
             // yt-dlp ready without any setup, and kept up to date.
             let handle = app.handle().clone();
+            let (db, http2) = (app.state::<AppState>().db.clone(), http.clone());
             tauri::async_runtime::spawn(async move {
                 use tauri::Emitter;
                 sources::ytdlp::keep_ready(&http).await;
                 let _ = handle.emit("ytdlp-changed", ());
+            });
+            // Covers for imported songs that didn't get one yet.
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                use tauri::Emitter;
+                if sources::catalog::fill_covers(&db, &http2).await > 0 {
+                    let _ = handle.emit("covers-updated", ());
+                }
             });
             #[cfg(desktop)]
             watcher::restart(app.handle());

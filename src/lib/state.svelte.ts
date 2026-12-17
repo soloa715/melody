@@ -121,6 +121,9 @@ onEvent<ScanProgress>('scan-progress', (p) => {
   library.scan = p;
 });
 
+// Imported songs got their covers in the background.
+onEvent('covers-updated', () => library.refresh());
+
 // Files changed in a watched folder and the backend already rescanned.
 onEvent<ScanProgress>('library-changed', async (p) => {
   await library.refresh();

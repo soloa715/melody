@@ -308,10 +308,13 @@ pub fn page_tracks(page: &Value) -> Vec<Track> {
             items
                 .iter()
                 .filter_map(|i| {
+                    // Playlist pages wrap the track; album pages don't.
                     let t = if i["item"].is_object() {
                         &i["item"]
-                    } else {
+                    } else if i["track"].is_object() {
                         &i["track"]
+                    } else {
+                        i
                     };
                     to_track(t)
                 })
