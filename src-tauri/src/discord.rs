@@ -12,6 +12,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// there). Settings can override it.
 pub const APP_ID: &str = "1052611023280017468";
 
+/// Where the "Get Melody" button on the status leads.
+const GITHUB: &str = "https://github.com/soloa715/melody";
+
 /// What the player is doing, as the frontend reports it.
 #[derive(Debug, Clone, Deserialize, PartialEq, Default)]
 pub struct Presence {
@@ -174,10 +177,13 @@ fn run(rx: std::sync::mpsc::Receiver<Msg>, mut app_id: String) {
                     a = a.timestamps(Timestamps::new().start(start).end(end));
                 }
                 let label;
+                let mut buttons = Vec::new();
                 if let (Some(url), Some(l)) = (&p.url, &p.url_label) {
                     label = clip(l, 32);
-                    a = a.buttons(vec![Button::new(label.as_str(), url.as_str())]);
+                    buttons.push(Button::new(label.as_str(), url.as_str()));
                 }
+                buttons.push(Button::new("Get Melody", GITHUB));
+                a = a.buttons(buttons);
                 c.set_activity(a)
             }
         };

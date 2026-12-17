@@ -107,10 +107,17 @@ async fn play_ytdlp(http: &reqwest::Client, uri: &str, headers: &HeaderMap) -> R
             return pipe(&s).await;
         }
         let r = forward(http, &s.url, headers, &s.headers).await;
+        let refused = matches!(r.status().as_u16(), 403 | 404 | 410);
         // An expired or refused address: ask yt-dlp again once.
-        if attempt == 0 && matches!(r.status().as_u16(), 403 | 404 | 410) {
+        if attempt == 0 && refused {
             ytdlp::forget_stream(uri);
             continue;
+        }
+        // Still refused (YouTube sometimes won't hand the address to anyone but
+        // yt-dlp's own downloader): let yt-dlp fetch it and pass the audio through.
+        if refused {
+            log::warn!("audio host refused {uri}; letting yt-dlp download it");
+            return pipe(&s).await;
         }
         return r;
     }
@@ -165,11 +172,19 @@ async fn forward(
     if !matches!(url.scheme(), "http" | "https") {
         return StatusCode::BAD_REQUEST.into_response();
     }
+    let youtube = url
+        .host_str()
+        .is_some_and(|h| h.ends_with(".googlevideo.com"));
     let mut req = http.get(url);
     for (k, v) in extra {
         req = req.header(k.as_str(), v.as_str());
     }
-    if let Some(range) = headers.get(header::RANGE) {
+    let range = headers.get(header::RANGE).and_then(|r| r.to_str().ok());
+    if youtube {
+        // YouTube refuses (403) open-ended requests for many songs; ask for it in
+        // pieces like yt-dlp does. The player asks for the next piece by itself.
+        req = req.header(header::RANGE, youtube_range(range));
+    } else if let Some(range) = range {
         req = req.header(header::RANGE, range);
     }
     let upstream = match req.send().await {
@@ -191,6 +206,26 @@ async fn forward(
     let stream = upstream.bytes_stream().map_err(std::io::Error::other);
     out.body(Body::from_stream(stream))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+/// YouTube's audio host serves at most this much per request (yt-dlp's chunk size).
+const YOUTUBE_CHUNK: u64 = 10 * 1024 * 1024;
+
+/// The player's Range header, with an open or oversized end capped to one chunk.
+fn youtube_range(range: Option<&str>) -> String {
+    let parsed = range
+        .and_then(|r| r.trim().strip_prefix("bytes="))
+        .filter(|r| !r.contains(','))
+        .and_then(|r| r.split_once('-'))
+        .and_then(|(a, b)| {
+            let start: u64 = a.trim().parse().ok()?;
+            let end = b.trim().parse::<u64>().ok();
+            Some((start, end))
+        });
+    let (start, end) = parsed.unwrap_or((0, None));
+    let cap = start + YOUTUBE_CHUNK - 1;
+    let end = end.map_or(cap, |e| e.min(cap));
+    format!("bytes={start}-{end}")
 }
 
 /// Starts the server on a free port and returns that port.
@@ -343,6 +378,28 @@ mod tests {
             .unwrap();
         assert_eq!(r.bytes().await.unwrap().as_ref(), b"0123456789");
         std::fs::remove_dir_all(dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod range_tests {
+    #[test]
+    fn caps_youtube_ranges_to_one_chunk() {
+        let mb10 = 10 * 1024 * 1024;
+        assert_eq!(super::youtube_range(None), format!("bytes=0-{}", mb10 - 1));
+        assert_eq!(
+            super::youtube_range(Some("bytes=0-")),
+            format!("bytes=0-{}", mb10 - 1)
+        );
+        assert_eq!(
+            super::youtube_range(Some("bytes=500-")),
+            format!("bytes=500-{}", 500 + mb10 - 1)
+        );
+        assert_eq!(super::youtube_range(Some("bytes=10-99")), "bytes=10-99");
+        assert_eq!(
+            super::youtube_range(Some("junk")),
+            format!("bytes=0-{}", mb10 - 1)
+        );
     }
 }
 
