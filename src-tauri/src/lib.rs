@@ -6,6 +6,7 @@ mod db;
 mod discord;
 mod import;
 mod lyrics;
+mod names;
 mod remote;
 mod scanner;
 mod server;
@@ -220,13 +221,6 @@ pub fn run() {
             commands::server_playlists,
             commands::server_search,
             commands::open_item,
-            commands::audius_trending,
-            commands::audius_search,
-            commands::archive_search,
-            commands::get_jamendo_key,
-            commands::set_jamendo_key,
-            commands::jamendo_popular,
-            commands::jamendo_search,
             commands::get_youtube_key,
             commands::set_youtube_key,
             commands::youtube_search,

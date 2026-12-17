@@ -361,54 +361,43 @@ impl Db {
         )
     }
 
+    /// Albums, with the same album from different sources merged (see names.rs).
     pub fn albums(&self) -> Result<Vec<Album>> {
-        let mut st = self.conn.prepare(
-            "SELECT album, COALESCE(album_artist, artist) AS aa, MAX(year), COUNT(*), MAX(art)
-             FROM tracks WHERE source NOT IN ('radio', 'podcast') GROUP BY album COLLATE NOCASE, aa COLLATE NOCASE
-             ORDER BY aa COLLATE NOCASE, MAX(year), album COLLATE NOCASE",
-        )?;
-        let rows = st.query_map([], |r| {
-            Ok(Album {
-                name: r.get(0)?,
-                artist: r.get(1)?,
-                year: r.get(2)?,
-                track_count: r.get(3)?,
-                art: r.get(4)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        Ok(crate::names::albums(&self.tracks()?))
     }
 
     pub fn album_tracks(&self, album: &str, artist: &str) -> Result<Vec<Track>> {
-        self.query_tracks(
-            "WHERE album = ?1 COLLATE NOCASE AND COALESCE(album_artist, artist) = ?2 COLLATE NOCASE
-             ORDER BY disc_number, track_number, title",
-            [album, artist],
-        )
+        let mut t: Vec<Track> = self
+            .tracks()?
+            .into_iter()
+            .filter(|t| crate::names::is_on(t, album, artist))
+            .collect();
+        t.sort_by(|a, b| {
+            (a.disc_number, a.track_number)
+                .cmp(&(b.disc_number, b.track_number))
+                .then_with(|| a.title.cmp(&b.title))
+        });
+        Ok(t)
     }
 
+    /// Artists, with the same artist from different sources merged (see names.rs).
     pub fn artists(&self) -> Result<Vec<Artist>> {
-        let mut st = self.conn.prepare(
-            "SELECT artist, COUNT(DISTINCT album), COUNT(*), MAX(art) FROM tracks
-             WHERE source NOT IN ('radio', 'podcast') GROUP BY artist COLLATE NOCASE ORDER BY artist COLLATE NOCASE",
-        )?;
-        let rows = st.query_map([], |r| {
-            Ok(Artist {
-                name: r.get(0)?,
-                album_count: r.get(1)?,
-                track_count: r.get(2)?,
-                art: r.get(3)?,
-            })
-        })?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        Ok(crate::names::artists(&self.tracks()?))
     }
 
     pub fn artist_tracks(&self, artist: &str) -> Result<Vec<Track>> {
-        self.query_tracks(
-            "WHERE artist = ?1 COLLATE NOCASE OR album_artist = ?1 COLLATE NOCASE
-             ORDER BY year, album COLLATE NOCASE, disc_number, track_number",
-            [artist],
-        )
+        let mut t: Vec<Track> = self
+            .tracks()?
+            .into_iter()
+            .filter(|t| crate::names::is_by(t, artist))
+            .collect();
+        t.sort_by(|a, b| {
+            a.year
+                .cmp(&b.year)
+                .then_with(|| a.album.to_lowercase().cmp(&b.album.to_lowercase()))
+                .then((a.disc_number, a.track_number).cmp(&(b.disc_number, b.track_number)))
+        });
+        Ok(t)
     }
 
     pub fn recently_added(&self, limit: i64) -> Result<Vec<Track>> {

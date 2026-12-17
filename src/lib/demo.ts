@@ -109,7 +109,6 @@ export function installDemo() {
     { id: 'p1', name: 'Demo mix', ids: ['d1', 'd4', 'd2'] },
   ];
   const saved: Record<string, string> = {};
-  let jamendoKey = '';
   let lbUser = '';
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const smart: any[] = [];
@@ -122,7 +121,7 @@ export function installDemo() {
       art: tracks.find((t) => t.album === a.album)!.art,
     }));
 
-  // Online sources (fake): radio stations, podcasts, a server and archive recordings.
+  // Online sources (fake): radio stations, podcasts, and a server.
   const online = (
     source: string,
     n: number,
@@ -338,27 +337,6 @@ export function installDemo() {
         }));
       case 'server_playlists':
         return [];
-      case 'audius_trending':
-        return tracks.map((t, i) => online('audius', i, `${t.title} (Audius mix)`, `producer${i}`));
-      case 'archive_search':
-        return [
-          {
-            id: 'gd1977',
-            kind: 'album',
-            title: 'Live at Barton Hall',
-            subtitle: 'The Demo Dead · 1977-05-08',
-            art: art(30, '77'),
-            source: 'archive',
-          },
-          {
-            id: 'jazz1959',
-            kind: 'album',
-            title: 'Club Session',
-            subtitle: 'Quartet · 1959-11-02',
-            art: art(200, '59'),
-            source: 'archive',
-          },
-        ];
       case 'open_item': {
         if (a.source === 'podcast') {
           const p = pods.find((x) => x.id === a.id) ?? pods[0];
@@ -652,15 +630,6 @@ export function installDemo() {
       case 'set_listenbrainz_token':
         lbUser = a.token ? 'demo-listener' : '';
         return lbUser;
-      case 'get_jamendo_key':
-        return jamendoKey;
-      case 'set_jamendo_key':
-        jamendoKey = a.key;
-        return null;
-      case 'jamendo_popular':
-        return tracks.map((t, i) => online('jamendo', i, `${t.title} (CC)`, `artist${i}`));
-      case 'jamendo_search':
-        return { tracks: tracks.map((t, i) => online('jamendo', i, t.title, t.artist)), items: [] };
       case 'somafm_channels':
         return stations.slice(0, 3).map((s, i) => ({
           ...s,

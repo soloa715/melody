@@ -25,12 +25,9 @@
   import Settings from './lib/views/Settings.svelte';
   import Radio from './lib/views/Radio.svelte';
   import Podcasts from './lib/views/Podcasts.svelte';
-  import Audius from './lib/views/Audius.svelte';
-  import Archive from './lib/views/Archive.svelte';
   import ServerView from './lib/views/ServerView.svelte';
   import ItemPage from './lib/views/ItemPage.svelte';
   import Connect from './lib/views/Connect.svelte';
-  import Jamendo from './lib/views/Jamendo.svelte';
   import YouTube from './lib/views/YouTube.svelte';
   import Spotify from './lib/views/Spotify.svelte';
   import SoundCloud from './lib/views/SoundCloud.svelte';
@@ -163,7 +160,7 @@
     <div class="content">
       <main bind:this={main}>
         <div class="update-slot"><UpdateBanner /></div>
-        {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'audius', 'archive', 'connect', 'jamendo', 'import', 'youtube', 'spotify', 'soundcloud', 'recap'].includes(nav.route.name)}
+        {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'connect', 'import', 'youtube', 'spotify', 'soundcloud', 'recap'].includes(nav.route.name)}
           <button class="back icon" aria-label="Back" onclick={() => nav.back()}>
             <Icon name="back" size={22} />
           </button>
@@ -198,10 +195,6 @@
           <Radio />
         {:else if nav.route.name === 'podcasts'}
           <Podcasts />
-        {:else if nav.route.name === 'audius'}
-          <Audius />
-        {:else if nav.route.name === 'archive'}
-          <Archive />
         {:else if nav.route.name === 'server'}
           {#key nav.route.id}
             <ServerView id={nav.route.id} />
@@ -215,8 +208,6 @@
               title={nav.route.title}
             />
           {/key}
-        {:else if nav.route.name === 'jamendo'}
-          <Jamendo />
         {:else if nav.route.name === 'youtube'}
           <YouTube />
         {:else if nav.route.name === 'spotify'}

@@ -92,17 +92,11 @@
     lbUser = '';
   }
 
-  let jamendo = $state('');
-  api.jamendoKey().then((k) => (jamendo = k));
   let youtube = $state('');
   api.youtubeKey().then((k) => (youtube = k));
   async function saveYoutube() {
     await api.setYoutubeKey(youtube);
     toast(youtube.trim() ? 'YouTube API key saved' : 'YouTube API key removed');
-  }
-  async function saveJamendo() {
-    await api.setJamendoKey(jamendo);
-    toast(jamendo.trim() ? 'Jamendo client id saved' : 'Jamendo client id removed');
   }
 
   $effect(() => {
@@ -364,16 +358,6 @@
 
   <section>
     <h2>Online services</h2>
-    <label class="field">
-      <span
-        >Jamendo client id (free from <a
-          href="https://devportal.jamendo.com"
-          target="_blank"
-          rel="noreferrer">devportal.jamendo.com</a
-        >)</span
-      >
-      <input bind:value={jamendo} onchange={saveJamendo} placeholder="Client ID" />
-    </label>
     <label class="field">
       <span
         >YouTube API key (free from <a

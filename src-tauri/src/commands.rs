@@ -256,8 +256,8 @@ pub async fn delete_saved_lyrics(state: State<'_, AppState>, track_id: String) -
 // ---------- online sources ----------
 
 use crate::sources::{
-    self, archive, audius, jamendo, jellyfin, links, plex, podcasts, radio, somafm, subsonic,
-    webdav, Item, Page, SearchResults, Server,
+    self, jellyfin, links, plex, podcasts, radio, somafm, subsonic, webdav, Item, Page,
+    SearchResults, Server,
 };
 use std::collections::HashSet;
 
@@ -504,9 +504,6 @@ pub async fn open_item(
 ) -> Res<Page> {
     let p = match source.as_str() {
         "podcast" => podcasts::feed(&state.http, &id).await,
-        "archive" => archive::open(&state.http, &id).await,
-        "audius" => audius::playlist(&state.http, &id).await,
-        "jamendo" => jamendo::album(&state.http, &jamendo_key(&state).await?, &id).await,
         "catalog" => sources::catalog::open(&state.http, &kind, &id).await,
         sid => {
             let s = sources::server(&state.db, sid).map_err(err)?;
@@ -520,83 +517,6 @@ pub async fn open_item(
     }
     .map_err(err)?;
     mark_page(&state, p).await
-}
-
-// Audius
-
-#[tauri::command]
-pub async fn audius_trending(
-    state: State<'_, AppState>,
-    genre: String,
-    time: String,
-) -> Res<Vec<Track>> {
-    let t = audius::trending(&state.http, &genre, &time)
-        .await
-        .map_err(err)?;
-    mark(&state, t).await
-}
-
-#[tauri::command]
-pub async fn audius_search(state: State<'_, AppState>, query: String) -> Res<SearchResults> {
-    let r = audius::search(&state.http, &query).await.map_err(err)?;
-    mark_results(&state, r).await
-}
-
-// Internet Archive
-
-#[tauri::command]
-pub async fn archive_search(
-    state: State<'_, AppState>,
-    query: String,
-    collection: String,
-    page: u32,
-) -> Res<Vec<Item>> {
-    archive::search(&state.http, &query, &collection, page)
-        .await
-        .map_err(err)
-}
-
-// Jamendo
-
-const JAMENDO_KEY: &str = "jamendo_client_id";
-
-async fn jamendo_key(state: &State<'_, AppState>) -> Res<String> {
-    Ok(with_db(state, |db| db.kv_get(JAMENDO_KEY))
-        .await?
-        .unwrap_or_default())
-}
-
-#[tauri::command]
-pub async fn get_jamendo_key(state: State<'_, AppState>) -> Res<String> {
-    jamendo_key(&state).await
-}
-
-#[tauri::command]
-pub async fn set_jamendo_key(state: State<'_, AppState>, key: String) -> Res<()> {
-    let key = key.trim().to_string();
-    with_db(&state, move |db| db.kv_set(JAMENDO_KEY, &key)).await
-}
-
-#[tauri::command]
-pub async fn jamendo_popular(
-    state: State<'_, AppState>,
-    tag: String,
-    order: String,
-) -> Res<Vec<Track>> {
-    let key = jamendo_key(&state).await?;
-    let t = jamendo::popular(&state.http, &key, &tag, &order)
-        .await
-        .map_err(err)?;
-    mark(&state, t).await
-}
-
-#[tauri::command]
-pub async fn jamendo_search(state: State<'_, AppState>, query: String) -> Res<SearchResults> {
-    let key = jamendo_key(&state).await?;
-    let r = jamendo::search(&state.http, &key, &query)
-        .await
-        .map_err(err)?;
-    mark_results(&state, r).await
 }
 
 // SomaFM

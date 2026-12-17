@@ -345,18 +345,6 @@ export const api = {
   openItem: (source: string, kind: string, id: string) =>
     call<Page>('open_item', { source, kind, id }),
 
-  audiusTrending: (genre: string, time: string) =>
-    call<Track[]>('audius_trending', { genre, time }),
-  audiusSearch: (query: string) => call<SearchResults>('audius_search', { query }),
-
-  archiveSearch: (query: string, collection: string, page = 1) =>
-    call<Item[]>('archive_search', { query, collection, page }),
-
-  jamendoKey: () => call<string>('get_jamendo_key'),
-  setJamendoKey: (key: string) => call<void>('set_jamendo_key', { key }),
-  jamendoPopular: (tag: string, order: string) => call<Track[]>('jamendo_popular', { tag, order }),
-  jamendoSearch: (query: string) => call<SearchResults>('jamendo_search', { query }),
-
   somafm: () => call<Track[]>('somafm_channels'),
   openLink: (url: string) => call<Track[]>('open_link', { url }),
   importPlaylistFile: (path: string) => call<ImportResult>('import_playlist_file', { path }),

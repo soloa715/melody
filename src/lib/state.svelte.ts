@@ -145,12 +145,9 @@ export type Route =
   | { name: 'settings' }
   | { name: 'radio' }
   | { name: 'podcasts' }
-  | { name: 'audius' }
-  | { name: 'archive' }
   | { name: 'server'; id: string }
   | { name: 'item'; source: string; kind: string; id: string; title?: string }
   | { name: 'connect' }
-  | { name: 'jamendo' }
   | { name: 'import' }
   | { name: 'smart'; id: string }
   | { name: 'duplicates' }
