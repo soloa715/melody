@@ -88,7 +88,31 @@
   }
 </script>
 
-<nav class="side">
+<nav class="side" class:sheet={nav.sheet}>
+  <!-- Phones: four tabs; "Library" opens everything else as a sheet. -->
+  <div class="tabs">
+    <button
+      class:active={!nav.sheet && nav.route.name === 'home'}
+      onclick={() => nav.go({ name: 'home' })}
+    >
+      <Icon name="home" size={20} /><span>Home</span>
+    </button>
+    <button
+      class:active={!nav.sheet && nav.route.name === 'search'}
+      onclick={() => nav.go({ name: 'search', query: '' })}
+    >
+      <Icon name="search" size={20} /><span>Search</span>
+    </button>
+    <button class:active={nav.sheet} onclick={() => (nav.sheet = !nav.sheet)}>
+      <Icon name="playlist" size={20} /><span>Library</span>
+    </button>
+    <button
+      class:active={!nav.sheet && nav.route.name === 'settings'}
+      onclick={() => nav.go({ name: 'settings' })}
+    >
+      <Icon name="settings" size={20} /><span>Settings</span>
+    </button>
+  </div>
   <div class="brand">
     <svg class="mark" viewBox="200 290 680 460" aria-hidden="true">
       <rect x="202" y="412" width="96" height="320" rx="48" />
@@ -332,35 +356,64 @@
     color: var(--accent);
     padding: 4px 10px;
   }
+  .tabs {
+    display: none;
+  }
   @media (max-width: 700px) {
     .side {
       width: 100%;
-      flex-direction: row;
-      padding: 6px 4px calc(6px + env(safe-area-inset-bottom));
+      padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
       border-right: none;
       border-top: 1px solid var(--border);
       gap: 0;
+      position: relative;
     }
     .brand,
     .search,
-    .scroll,
-    .scan {
+    .scan,
+    .bottom {
       display: none;
     }
-    .main {
+    .main,
+    .scroll {
+      display: none;
+    }
+    .tabs {
+      display: flex;
+    }
+    .tabs button.active {
+      color: var(--accent);
+    }
+    .tabs button {
       display: flex;
       flex: 1;
-    }
-    .main li {
-      flex: 1;
-    }
-    li button,
-    .bottom > button {
       flex-direction: column;
       gap: 2px;
-      font-size: 0.68em;
+      font-size: 0.7em;
       padding: 6px 2px;
       align-items: center;
+    }
+    /* The library sheet: the whole sidebar, full screen, tabs still at the bottom. */
+    .side.sheet {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      overflow-y: auto;
+      padding-top: calc(16px + env(safe-area-inset-top));
+    }
+    .sheet .main,
+    .sheet .scroll {
+      display: block;
+      padding: 0 8px;
+    }
+    .sheet .tabs {
+      order: 99;
+      position: sticky;
+      bottom: 0;
+      margin-top: auto;
+      background: var(--side);
+      border-top: 1px solid var(--border);
+      padding-bottom: env(safe-area-inset-bottom);
     }
   }
 </style>

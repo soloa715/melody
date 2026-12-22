@@ -1,0 +1,190 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package com.melody.newpipe
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
+import android.webkit.WebView
+import app.tauri.annotation.Command
+import app.tauri.annotation.InvokeArg
+import app.tauri.annotation.Permission
+import app.tauri.annotation.PermissionCallback
+import app.tauri.annotation.TauriPlugin
+import app.tauri.plugin.Invoke
+import app.tauri.plugin.JSObject
+import app.tauri.plugin.Plugin
+import java.util.concurrent.Executors
+
+@InvokeArg
+class SearchArgs {
+  lateinit var site: String
+  lateinit var query: String
+}
+
+@InvokeArg
+class OpenArgs {
+  lateinit var url: String
+  var max: Int = 1000
+}
+
+@InvokeArg
+class UrlArgs {
+  lateinit var url: String
+}
+
+@InvokeArg
+class NowPlayingArgs {
+  var title: String = ""
+  var artist: String = ""
+  var playing: Boolean = false
+  var stop: Boolean = false
+  var art: String? = null
+  var duration: Double = 0.0
+  var position: Double = 0.0
+}
+
+/**
+ * Melody's Android side: YouTube and SoundCloud through NewPipeExtractor, and the
+ * playback service that keeps music going with the screen off.
+ */
+@TauriPlugin(
+  permissions = [
+    Permission(strings = [Manifest.permission.READ_MEDIA_AUDIO], alias = "audio"),
+    Permission(strings = [Manifest.permission.READ_EXTERNAL_STORAGE], alias = "storage"),
+    Permission(strings = [Manifest.permission.POST_NOTIFICATIONS], alias = "notifications"),
+  ]
+)
+class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
+  // Network work can't run on the thread commands arrive on.
+  private val pool = Executors.newFixedThreadPool(4)
+
+  override fun load(webView: WebView) {
+    super.load(webView)
+    // The player moves to the next song on its own, without a tap.
+    webView.settings.mediaPlaybackRequiresUserGesture = false
+    keepClearOfSystemBars(webView)
+  }
+
+  /**
+   * Newer Android draws apps under the status and navigation bars. Pads the page's
+   * container so nothing hides behind them, and paints the strips in Melody's colour.
+   */
+  private fun keepClearOfSystemBars(webView: WebView) {
+    val parent = webView.parent as? ViewGroup ?: return
+    parent.setBackgroundColor(Color.parseColor("#101214"))
+    parent.setOnApplyWindowInsetsListener { v: View, insets: WindowInsets ->
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        // Handled here, so the page's own safe-area padding doesn't double it.
+        WindowInsets.CONSUMED
+      } else {
+        @Suppress("DEPRECATION")
+        v.setPadding(
+          insets.systemWindowInsetLeft,
+          insets.systemWindowInsetTop,
+          insets.systemWindowInsetRight,
+          insets.systemWindowInsetBottom
+        )
+        @Suppress("DEPRECATION")
+        insets.consumeSystemWindowInsets()
+      }
+    }
+    parent.requestApplyInsets()
+  }
+
+  private fun answer(invoke: Invoke, work: () -> String) {
+    pool.execute {
+      try {
+        val out = JSObject()
+        out.put("json", work())
+        invoke.resolve(out)
+      } catch (e: Throwable) {
+        invoke.reject(e.message ?: e.javaClass.simpleName)
+      }
+    }
+  }
+
+  @Command
+  fun search(invoke: Invoke) {
+    val a = invoke.parseArgs(SearchArgs::class.java)
+    answer(invoke) { Extract.search(a.site, a.query) }
+  }
+
+  @Command
+  fun open(invoke: Invoke) {
+    val a = invoke.parseArgs(OpenArgs::class.java)
+    answer(invoke) { Extract.open(a.url, a.max) }
+  }
+
+  @Command
+  fun resolve(invoke: Invoke) {
+    val a = invoke.parseArgs(UrlArgs::class.java)
+    answer(invoke) { Extract.resolve(a.url) }
+  }
+
+  /** Asks for the music-library (and, on Android 13+, notification) permission. */
+  @Command
+  fun askPermissions(invoke: Invoke) {
+    val aliases = if (Build.VERSION.SDK_INT >= 33) arrayOf("audio", "notifications")
+      else arrayOf("storage")
+    if (aliases.all { getPermissionState(it) == app.tauri.PermissionState.GRANTED }) {
+      permsDone(invoke)
+    } else {
+      requestPermissionForAliases(aliases, invoke, "permsDone")
+    }
+  }
+
+  @PermissionCallback
+  private fun permsDone(invoke: Invoke) {
+    val music = if (Build.VERSION.SDK_INT >= 33) "audio" else "storage"
+    val out = JSObject()
+    out.put("music", getPermissionState(music) == app.tauri.PermissionState.GRANTED)
+    invoke.resolve(out)
+  }
+
+  /** Waits for the next button press in the notification or on a headset. */
+  @Command
+  fun nextAction(invoke: Invoke) {
+    Actions.wait { action ->
+      val out = JSObject()
+      out.put("action", action)
+      invoke.resolve(out)
+    }
+  }
+
+  /** Shows what's playing in the notification, starting or stopping the service. */
+  @Command
+  fun nowPlaying(invoke: Invoke) {
+    val a = invoke.parseArgs(NowPlayingArgs::class.java)
+    val ctx = activity.applicationContext
+    val intent = Intent(ctx, PlaybackService::class.java)
+      .setAction(if (a.stop) PlaybackService.STOP else PlaybackService.UPDATE)
+      .putExtra("title", a.title)
+      .putExtra("artist", a.artist)
+      .putExtra("playing", a.playing)
+      .putExtra("art", a.art)
+      .putExtra("duration", (a.duration * 1000).toLong())
+      .putExtra("position", (a.position * 1000).toLong())
+    try {
+      if (a.stop || PlaybackService.running) {
+        // A running service just takes the update (no new-service limits apply).
+        if (a.stop && !PlaybackService.running) return invoke.resolve()
+        ctx.startService(intent)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        ctx.startForegroundService(intent)
+      } else {
+        ctx.startService(intent)
+      }
+      invoke.resolve()
+    } catch (e: Exception) {
+      // Android refuses a new foreground service while the app is in the background.
+      invoke.reject(e.message ?: "service")
+    }
+  }
+}

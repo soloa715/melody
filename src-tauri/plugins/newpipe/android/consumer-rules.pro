@@ -1,0 +1,13 @@
+## NewPipeExtractor (JavaScript engine used to read YouTube's player code)
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter
+-dontwarn org.mozilla.javascript.tools.**
+-keep class com.melody.newpipe.** { *; }
+-keep class org.schabi.newpipe.extractor.** { *; }
+-keep class com.grack.nanojson.** { *; }
+-dontwarn java.beans.**
+-dontwarn javax.script.**
+-dontwarn javax.annotation.**
+-dontwarn jdk.dynalink.**
+-dontwarn org.jspecify.**
+-dontwarn org.mozilla.javascript.**

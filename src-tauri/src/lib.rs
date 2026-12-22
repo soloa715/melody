@@ -143,6 +143,30 @@ fn register_media_keys(app: &tauri::App) {
     }
 }
 
+/// Android: passes presses in the media notification (and on headsets) to the frontend
+/// as the same `media-key` events desktop media keys send.
+#[cfg(target_os = "android")]
+fn phone_buttons(app: tauri::AppHandle) {
+    use tauri::Emitter;
+    #[derive(serde::Deserialize)]
+    struct Press {
+        action: String,
+    }
+    tauri::async_runtime::spawn(async move {
+        loop {
+            match tauri_plugin_newpipe::call::<Press>("nextAction", serde_json::json!({})).await {
+                Ok(p) => {
+                    let _ = app.emit("media-key", p.action);
+                }
+                Err(e) => {
+                    log::warn!("media buttons: {e}");
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                }
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("melody_lib=info"))
@@ -151,6 +175,11 @@ pub fn run() {
     let mut builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init());
+
+    #[cfg(target_os = "android")]
+    {
+        builder = builder.plugin(tauri_plugin_newpipe::init());
+    }
 
     #[cfg(desktop)]
     {
@@ -180,6 +209,8 @@ pub fn run() {
                     let _ = handle.emit("covers-updated", ());
                 }
             });
+            #[cfg(target_os = "android")]
+            phone_buttons(app.handle().clone());
             #[cfg(desktop)]
             watcher::restart(app.handle());
             #[cfg(desktop)]
@@ -212,6 +243,9 @@ pub fn run() {
             commands::get_lyrics,
             commands::save_lyrics,
             commands::delete_saved_lyrics,
+            commands::lyrics_choices,
+            commands::choose_lyrics,
+            commands::lyrics_query,
             commands::import_tracks,
             commands::record_track_play,
             commands::radio_top,
@@ -236,6 +270,9 @@ pub fn run() {
             commands::youtube_popular,
             commands::youtube_link,
             commands::discord_update,
+            commands::is_phone,
+            commands::phone_now_playing,
+            commands::phone_music_access,
             commands::get_discord_app_id,
             commands::set_discord_app_id,
             commands::update_check,

@@ -1,7 +1,16 @@
 // Web remote, mini player and album-art theme: small features that tie the player,
 // the window and the backend together.
 
-import { api, artUrl, isLive, isTauri, onEvent, type DiscordPresence, type Track } from './api';
+import {
+  api,
+  artUrl,
+  isLive,
+  isPhone,
+  isTauri,
+  onEvent,
+  type DiscordPresence,
+  type Track,
+} from './api';
 import { accentFromImage } from './artColor';
 import { isVideo, player } from './player.svelte';
 import { nav, settings, toast } from './state.svelte';
@@ -109,7 +118,40 @@ function discordTick() {
   api.discordUpdate(presence).catch(() => {});
 }
 
-if (isTauri) setInterval(discordTick, 1500);
+// ---------- Android media notification ----------
+
+let phoneKey = '';
+let phonePos = 0;
+let phoneAt = 0;
+
+/** Keeps the phone's media notification (and with it, background playback) in step. */
+function phoneTick() {
+  const t = player.current;
+  const key = t ? `${t.id}|${player.playing}|${Math.round(player.duration)}` : 'off';
+  // Also resend after a seek, so the lock screen's progress bar stays right.
+  const expected = player.playing ? phonePos + (Date.now() - phoneAt) / 1000 : phonePos;
+  if (key === phoneKey && Math.abs(player.position - expected) < 3) return;
+  phoneKey = key;
+  phonePos = player.position;
+  phoneAt = Date.now();
+  if (!t) {
+    api.phoneNowPlaying({ title: '', artist: '', playing: false, stop: true }).catch(() => {});
+    return;
+  }
+  api
+    .phoneNowPlaying({
+      title: t.title || 'Unknown song',
+      artist: t.artist || '',
+      playing: player.playing,
+      art: artUrl(t.art),
+      duration: isLive(t) ? 0 : player.duration || t.duration || 0,
+      position: player.position,
+    })
+    .catch(() => (phoneKey = ''));
+}
+
+if (isPhone) setInterval(phoneTick, 1000);
+else if (isTauri) setInterval(discordTick, 1500);
 
 // ---------- mini player ----------
 

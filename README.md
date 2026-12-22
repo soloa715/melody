@@ -83,6 +83,12 @@ Every release is on the [releases page](https://github.com/soloa715/melody/relea
 `Melody_<version>_x64-setup.exe` for Windows, `.AppImage` or `.deb` for Linux, and `.dmg` for macOS.
 The installer already contains yt-dlp and Deno, so YouTube and the other yt-dlp sites work right away, and yt-dlp keeps itself up to date.
 
+### 📱 Android
+
+`Melody_<version>_android.apk` is the Android app (64-bit phones, Android 7 or newer). Open it on the phone and allow installing from your browser when Android asks. yt-dlp can't run on Android, so the phone app finds and plays YouTube, YouTube Music and SoundCloud songs with [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), built into the app. Music keeps playing with the screen off, with controls in the notification, on the lock screen and on headsets. On first start Melody asks to read the phone's music and adds its Music and Download folders. When a new version is out, the update banner downloads the new APK for Android to install. Desktop-only parts (Discord status, the mini player, keyboard shortcuts, saving YouTube songs to files) are left out.
+
+Build it yourself with the Android SDK and NDK: `bash scripts/android-build.sh`.
+
 Melody updates itself: it checks the latest GitHub release when it starts and every 12 hours, shows a banner when there's a new version, and **Install and restart** downloads it, checks it against the release's `SHA256SUMS`, installs it silently and starts the new version (Windows and AppImage; on macOS and .deb it opens the release page). Settings → Updates has **Check now**.
 
 **Making a release**: bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, and merge to `main`. [`.github/workflows/release.yml`](.github/workflows/release.yml) builds every platform and publishes release `v<version>` with checksums and notes from the merged pull requests.
@@ -147,4 +153,4 @@ Standard `.lrc` files work as they are. For word timing, colours and animations,
 
 ## 📄 License
 
-MIT OR Apache-2.0
+[GPL-3.0-or-later](LICENSE). Melody uses [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0) in its Android app, so Melody as a whole is GPL-3.0 too.

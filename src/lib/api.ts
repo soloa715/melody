@@ -103,6 +103,17 @@ export interface ScanProgress {
   done: boolean;
 }
 
+export interface LyricsChoice {
+  id: number;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  synced: boolean;
+  instrumental: boolean;
+  preview: string;
+}
+
 export interface FoundLyrics {
   text: string;
   synced: boolean;
@@ -197,7 +208,23 @@ export interface Recap {
 /** Songs that play in another app (Spotify), so they can't join Melody's queue. */
 export const isExternal = (t?: Track | null) => t?.source === 'spotify';
 
+/** What the Android media notification shows. */
+export interface PhoneNowPlaying {
+  title: string;
+  artist: string;
+  playing: boolean;
+  stop?: boolean;
+  /** A cover address the phone can load (https or Melody's local server). */
+  art?: string | null;
+  /** Seconds. */
+  duration?: number;
+  position?: number;
+}
+
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+/** The Android app: no yt-dlp, Discord, mini player or folder picker. */
+export const isPhone =
+  isTauri && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
 let mock: ((cmd: string, args: Record<string, unknown>) => unknown) | null = null;
 
@@ -364,6 +391,8 @@ export const api = {
   removeFromLibrary: (ids: string[]) => call<void>('remove_from_library', { ids }),
   editTags: (ids: string[], edit: TagEdit) => call<Track[]>('edit_tags', { ids, edit }),
 
+  phoneNowPlaying: (now: PhoneNowPlaying) => call<void>('phone_now_playing', { now }),
+  phoneMusicAccess: () => call<boolean>('phone_music_access'),
   discordUpdate: (presence: DiscordPresence | null) => call<void>('discord_update', { presence }),
   discordAppId: () => call<string>('get_discord_app_id'),
   setDiscordAppId: (id: string) => call<void>('set_discord_app_id', { id }),
@@ -429,6 +458,11 @@ export const api = {
     call<FoundLyrics | null>('get_lyrics', { track, online }),
   saveLyrics: (trackId: string, text: string) => call<void>('save_lyrics', { trackId, text }),
   deleteSavedLyrics: (trackId: string) => call<void>('delete_saved_lyrics', { trackId }),
+  lyricsChoices: (query: string, duration: number) =>
+    call<LyricsChoice[]>('lyrics_choices', { query, duration }),
+  chooseLyrics: (trackId: string, id: number) =>
+    call<FoundLyrics>('choose_lyrics', { trackId, id }),
+  lyricsQuery: (title: string, artist: string) => call<string>('lyrics_query', { title, artist }),
 };
 
 export async function pickFolder(title = 'Add a music folder'): Promise<string | null> {

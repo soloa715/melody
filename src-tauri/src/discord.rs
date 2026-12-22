@@ -2,6 +2,8 @@
 //! with the artist, cover art and a progress bar. Talks to the Discord app running on
 //! the same computer over its local IPC socket; nothing is sent anywhere else, and if
 //! Discord isn't running Melody quietly tries again later.
+// Phones have no Discord app to talk to, so most of this goes unused there.
+#![cfg_attr(mobile, allow(dead_code, unused_imports))]
 
 use serde::Deserialize;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};

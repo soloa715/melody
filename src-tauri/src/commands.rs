@@ -244,6 +244,38 @@ pub async fn save_lyrics(state: State<'_, AppState>, track_id: String, text: Str
     std::fs::write(lyrics::saved_path(&state.lyrics_dir, &track_id), text).map_err(err)
 }
 
+/// LRCLIB results for a typed search, to pick the right lyrics by hand.
+#[tauri::command]
+pub async fn lyrics_choices(
+    state: State<'_, AppState>,
+    query: String,
+    duration: f64,
+) -> Res<Vec<lyrics::LyricsChoice>> {
+    lyrics::choices(&state.http, &query, duration)
+        .await
+        .map_err(err)
+}
+
+/// Saves the chosen LRCLIB result as this song's lyrics.
+#[tauri::command]
+pub async fn choose_lyrics(
+    state: State<'_, AppState>,
+    track_id: String,
+    id: i64,
+) -> Res<FoundLyrics> {
+    let mut f = lyrics::by_id(&state.http, id).await.map_err(err)?;
+    std::fs::write(lyrics::saved_path(&state.lyrics_dir, &track_id), &f.text).map_err(err)?;
+    f.source = "saved".into();
+    Ok(f)
+}
+
+/// The song's title and artist as a lyrics search would use them.
+#[tauri::command]
+pub fn lyrics_query(title: String, artist: String) -> String {
+    let (t, a) = lyrics::clean_names(&title, &artist);
+    format!("{a} {t}").trim().to_string()
+}
+
 #[tauri::command]
 pub async fn delete_saved_lyrics(state: State<'_, AppState>, track_id: String) -> Res<()> {
     let p = lyrics::saved_path(&state.lyrics_dir, &track_id);
@@ -1631,6 +1663,55 @@ pub async fn update_install(app: AppHandle, state: State<'_, AppState>) -> Res<O
 }
 
 // ---------- Discord status ----------
+
+/// True in the Android app, where some desktop features don't exist.
+#[tauri::command]
+pub fn is_phone() -> bool {
+    cfg!(mobile)
+}
+
+/// Android: what's playing, for the media notification that keeps music going with
+/// the screen off (`stop` removes it).
+#[tauri::command]
+pub async fn phone_now_playing(now: serde_json::Value) -> Res<()> {
+    // Passed through as is: title, artist, playing, stop, art, duration, position.
+    #[cfg(target_os = "android")]
+    tauri_plugin_newpipe::call::<serde_json::Value>("nowPlaying", now)
+        .await
+        .map(|_| ())?;
+    #[cfg(not(target_os = "android"))]
+    let _ = now;
+    Ok(())
+}
+
+/// Android: asks for access to the phone's music and adds its Music folder.
+/// Answers whether access was given.
+#[tauri::command]
+pub async fn phone_music_access(app: AppHandle, state: State<'_, AppState>) -> Res<bool> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            music: bool,
+        }
+        let a: Answer = tauri_plugin_newpipe::call("askPermissions", serde_json::json!({})).await?;
+        if !a.music {
+            return Ok(false);
+        }
+        let existing = with_db(&state, |db| db.folders()).await?;
+        for dir in ["/storage/emulated/0/Music", "/storage/emulated/0/Download"] {
+            if std::path::Path::new(dir).is_dir() && !existing.iter().any(|f| f == dir) {
+                add_folder(app.clone(), state.clone(), dir.to_string()).await?;
+            }
+        }
+        Ok(true)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, state);
+        Ok(false)
+    }
+}
 
 /// What's playing, for Discord's "Listening to" status (`None` clears it).
 #[tauri::command]
