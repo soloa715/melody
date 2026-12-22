@@ -66,7 +66,14 @@
     const i = lineIdx;
     if (!container || i < 0 || Date.now() - userScrolledAt < 3000) return;
     const el = container.children[i] as HTMLElement | undefined;
-    el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (!el) return;
+    // Scroll only the lyrics box. scrollIntoView would also scroll every box around it,
+    // even ones with hidden overflow, which pushed the whole Now Playing screen up on
+    // phones and left the cover and header off screen.
+    const box = container.getBoundingClientRect();
+    const line = el.getBoundingClientRect();
+    const top = container.scrollTop + line.top - box.top - (box.height - line.height) / 2;
+    container.scrollTo({ top, behavior: 'smooth' });
   });
 
   function seekLine(i: number) {
