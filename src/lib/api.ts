@@ -197,6 +197,19 @@ export interface Recap {
 /** Songs that play in another app (Spotify), so they can't join Melody's queue. */
 export const isExternal = (t?: Track | null) => t?.source === 'spotify';
 
+/** What the Android media notification shows. */
+export interface PhoneNowPlaying {
+  title: string;
+  artist: string;
+  playing: boolean;
+  stop?: boolean;
+  /** A cover address the phone can load (https or Melody's local server). */
+  art?: string | null;
+  /** Seconds. */
+  duration?: number;
+  position?: number;
+}
+
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 /** The Android app: no yt-dlp, Discord, mini player or folder picker. */
 export const isPhone =
@@ -367,8 +380,7 @@ export const api = {
   removeFromLibrary: (ids: string[]) => call<void>('remove_from_library', { ids }),
   editTags: (ids: string[], edit: TagEdit) => call<Track[]>('edit_tags', { ids, edit }),
 
-  phoneNowPlaying: (title: string, artist: string, playing: boolean, stop = false) =>
-    call<void>('phone_now_playing', { title, artist, playing, stop }),
+  phoneNowPlaying: (now: PhoneNowPlaying) => call<void>('phone_now_playing', { now }),
   phoneMusicAccess: () => call<boolean>('phone_music_access'),
   discordUpdate: (presence: DiscordPresence | null) => call<void>('discord_update', { presence }),
   discordAppId: () => call<string>('get_discord_app_id'),

@@ -1641,21 +1641,14 @@ pub fn is_phone() -> bool {
 /// Android: what's playing, for the media notification that keeps music going with
 /// the screen off (`stop` removes it).
 #[tauri::command]
-pub async fn phone_now_playing(
-    title: String,
-    artist: String,
-    playing: bool,
-    stop: bool,
-) -> Res<()> {
+pub async fn phone_now_playing(now: serde_json::Value) -> Res<()> {
+    // Passed through as is: title, artist, playing, stop, art, duration, position.
     #[cfg(target_os = "android")]
-    tauri_plugin_newpipe::call::<serde_json::Value>(
-        "nowPlaying",
-        serde_json::json!({ "title": title, "artist": artist, "playing": playing, "stop": stop }),
-    )
-    .await
-    .map(|_| ())?;
+    tauri_plugin_newpipe::call::<serde_json::Value>("nowPlaying", now)
+        .await
+        .map(|_| ())?;
     #[cfg(not(target_os = "android"))]
-    let _ = (title, artist, playing, stop);
+    let _ = now;
     Ok(())
 }
 

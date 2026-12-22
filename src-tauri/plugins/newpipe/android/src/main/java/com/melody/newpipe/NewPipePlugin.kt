@@ -39,6 +39,9 @@ class NowPlayingArgs {
   var artist: String = ""
   var playing: Boolean = false
   var stop: Boolean = false
+  var art: String? = null
+  var duration: Double = 0.0
+  var position: Double = 0.0
 }
 
 /**
@@ -132,6 +135,9 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
       .putExtra("title", a.title)
       .putExtra("artist", a.artist)
       .putExtra("playing", a.playing)
+      .putExtra("art", a.art)
+      .putExtra("duration", (a.duration * 1000).toLong())
+      .putExtra("position", (a.position * 1000).toLong())
     try {
       if (a.stop || PlaybackService.running) {
         // A running service just takes the update (no new-service limits apply).

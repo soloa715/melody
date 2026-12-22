@@ -121,19 +121,32 @@ function discordTick() {
 // ---------- Android media notification ----------
 
 let phoneKey = '';
+let phonePos = 0;
+let phoneAt = 0;
 
 /** Keeps the phone's media notification (and with it, background playback) in step. */
 function phoneTick() {
   const t = player.current;
-  const key = t ? `${t.id}|${player.playing}` : 'off';
-  if (key === phoneKey) return;
+  const key = t ? `${t.id}|${player.playing}|${Math.round(player.duration)}` : 'off';
+  // Also resend after a seek, so the lock screen's progress bar stays right.
+  const expected = player.playing ? phonePos + (Date.now() - phoneAt) / 1000 : phonePos;
+  if (key === phoneKey && Math.abs(player.position - expected) < 3) return;
   phoneKey = key;
+  phonePos = player.position;
+  phoneAt = Date.now();
   if (!t) {
-    api.phoneNowPlaying('', '', false, true).catch(() => {});
+    api.phoneNowPlaying({ title: '', artist: '', playing: false, stop: true }).catch(() => {});
     return;
   }
   api
-    .phoneNowPlaying(t.title || 'Unknown song', t.artist || '', player.playing)
+    .phoneNowPlaying({
+      title: t.title || 'Unknown song',
+      artist: t.artist || '',
+      playing: player.playing,
+      art: artUrl(t.art),
+      duration: isLive(t) ? 0 : player.duration || t.duration || 0,
+      position: player.position,
+    })
     .catch(() => (phoneKey = ''));
 }
 

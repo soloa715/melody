@@ -34,6 +34,10 @@ class PlaybackService : Service() {
   private var title = ""
   private var artist = ""
   private var playing = false
+  private var duration = 0L
+  private var position = 0L
+  private var artUrl: String? = null
+  private var art: android.graphics.Bitmap? = null
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -69,6 +73,14 @@ class PlaybackService : Service() {
         title = intent.getStringExtra("title") ?: ""
         artist = intent.getStringExtra("artist") ?: ""
         playing = intent.getBooleanExtra("playing", false)
+        duration = intent.getLongExtra("duration", 0L)
+        position = intent.getLongExtra("position", 0L)
+        val url = intent.getStringExtra("art")
+        if (url != artUrl) {
+          artUrl = url
+          art = null
+          if (url != null) loadArt(url)
+        }
       }
     }
     show()
@@ -84,8 +96,8 @@ class PlaybackService : Service() {
       )
       .setState(
         if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-        PlaybackState.PLAYBACK_POSITION_UNKNOWN,
-        1f
+        position,
+        if (playing) 1f else 0f
       )
       .build()
     session?.setPlaybackState(state)
@@ -93,6 +105,8 @@ class PlaybackService : Service() {
       android.media.MediaMetadata.Builder()
         .putString(android.media.MediaMetadata.METADATA_KEY_TITLE, title)
         .putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, artist)
+        .putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration)
+        .putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, art)
         .build()
     )
 
@@ -108,6 +122,7 @@ class PlaybackService : Service() {
       .setSmallIcon(applicationInfo.icon)
       .setContentTitle(title.ifEmpty { "Melody" })
       .setContentText(artist)
+      .setLargeIcon(art)
       .setContentIntent(open)
       .setOngoing(playing)
       .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -136,6 +151,38 @@ class PlaybackService : Service() {
       // Android can refuse foreground mode from the background; still show the controls.
       getSystemService(NotificationManager::class.java).notify(ID, n)
     }
+  }
+
+  /** Fetches the cover (from the web or Melody's local server), then shows it. */
+  private fun loadArt(url: String) {
+    Thread {
+      val bmp = try {
+        val c = java.net.URL(url).openConnection() as java.net.HttpURLConnection
+        c.connectTimeout = 10_000
+        c.readTimeout = 15_000
+        c.inputStream.use { android.graphics.BitmapFactory.decodeStream(it) }
+      } catch (e: Exception) {
+        null
+      }
+      if (bmp != null) {
+        android.os.Handler(mainLooper).post {
+          if (url == artUrl) {
+            art = scaled(bmp)
+            show()
+          }
+        }
+      }
+    }.start()
+  }
+
+  /** Notifications don't need a huge bitmap; keeps memory and IPC small. */
+  private fun scaled(b: android.graphics.Bitmap): android.graphics.Bitmap {
+    val max = 512
+    if (b.width <= max && b.height <= max) return b
+    val f = max.toFloat() / maxOf(b.width, b.height)
+    return android.graphics.Bitmap.createScaledBitmap(
+      b, (b.width * f).toInt(), (b.height * f).toInt(), true
+    )
   }
 
   private fun button(icon: Int, label: String, action: String, code: Int): Notification.Action {
