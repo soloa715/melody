@@ -98,6 +98,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+      # Caches Gradle's downloads, so builds don't hit Maven Central's rate limit.
+      - uses: gradle/actions/setup-gradle@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
