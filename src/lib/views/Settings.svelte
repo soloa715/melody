@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DevicesSettings from '../components/DevicesSettings.svelte';
   import { api, isPhone, isTauri, pickFolder, pickProgram, type CacheInfo } from '../api';
   import YtdlpSetup from '../components/YtdlpSetup.svelte';
   import { ytdlp } from '../ytdlp.svelte';
@@ -155,6 +156,8 @@
       <progress max={library.scan.total || 1} value={library.scan.scanned}></progress>
     {/if}
   </section>
+
+  <DevicesSettings />
 
   <section>
     <h2>Appearance</h2>

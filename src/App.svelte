@@ -41,6 +41,8 @@
   import Recap from './lib/views/Recap.svelte';
   import MiniPlayer from './lib/components/MiniPlayer.svelte';
   import { remote, setMini, theme, updateArtAccent } from './lib/extras.svelte';
+  import './lib/sync.svelte';
+  import DevicesSheet from './lib/components/DevicesSheet.svelte';
 
   let main: HTMLElement | undefined = $state();
   let ready = $state(false);
@@ -252,6 +254,7 @@
 <VideoDock />
 <SoundCloudTile />
 <Overlays />
+{#if nav.devicesOpen}<DevicesSheet />{/if}
 <TagEditor />
 
 <style>

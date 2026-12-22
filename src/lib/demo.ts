@@ -224,6 +224,35 @@ export function installDemo() {
   setMock((cmd, args) => {
     const a = args as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
     switch (cmd) {
+      case 'sync_status':
+        return {
+          lan: {
+            enabled: true,
+            id: 'demo',
+            name: 'Living room PC',
+            code: '482913',
+            code_seconds: 240,
+            peers: [
+              {
+                id: 'phone',
+                name: 'Galaxy A56',
+                online: true,
+                last_sync: Math.floor(Date.now() / 1000) - 20,
+                error: null,
+                now: { queue: tracks.slice(0, 3), index: 1, position: 40, playing: true },
+              },
+            ],
+            nearby: [{ id: 'laptop', name: 'Work laptop' }],
+          },
+          drive: {
+            signed_in: false,
+            client_id: '',
+            last_sync: null,
+            error: null,
+            busy: false,
+            devices: [],
+          },
+        };
       case 'get_tracks':
         return tracks.slice();
       case 'get_track':

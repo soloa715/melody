@@ -170,6 +170,14 @@
       {#if t}
         <button
           class="icon"
+          title="Play on another device"
+          aria-label="Your devices"
+          onclick={() => (nav.devicesOpen = true)}
+        >
+          <Icon name="devices" size={18} />
+        </button>
+        <button
+          class="icon"
           title="Wrong lyrics? Choose others"
           aria-label="Choose other lyrics"
           onclick={startPick}

@@ -158,7 +158,9 @@ pub async fn get_favorites(state: State<'_, AppState>) -> Res<Vec<Track>> {
 
 #[tauri::command]
 pub async fn set_favorite(state: State<'_, AppState>, id: String, favorite: bool) -> Res<()> {
-    with_db(&state, move |db| db.set_favorite(&id, favorite)).await
+    let r = with_db(&state, move |db| db.set_favorite(&id, favorite)).await;
+    crate::sync::changed();
+    r
 }
 
 // ---------- playlists ----------
@@ -170,17 +172,23 @@ pub async fn get_playlists(state: State<'_, AppState>) -> Res<Vec<Playlist>> {
 
 #[tauri::command]
 pub async fn create_playlist(state: State<'_, AppState>, name: String) -> Res<Playlist> {
-    with_db(&state, move |db| db.create_playlist(&name)).await
+    let r = with_db(&state, move |db| db.create_playlist(&name)).await;
+    crate::sync::changed();
+    r
 }
 
 #[tauri::command]
 pub async fn rename_playlist(state: State<'_, AppState>, id: String, name: String) -> Res<()> {
-    with_db(&state, move |db| db.rename_playlist(&id, &name)).await
+    let r = with_db(&state, move |db| db.rename_playlist(&id, &name)).await;
+    crate::sync::changed();
+    r
 }
 
 #[tauri::command]
 pub async fn delete_playlist(state: State<'_, AppState>, id: String) -> Res<()> {
-    with_db(&state, move |db| db.delete_playlist(&id)).await
+    let r = with_db(&state, move |db| db.delete_playlist(&id)).await;
+    crate::sync::changed();
+    r
 }
 
 #[tauri::command]
@@ -194,7 +202,9 @@ pub async fn set_playlist_tracks(
     id: String,
     track_ids: Vec<String>,
 ) -> Res<()> {
-    with_db(&state, move |db| db.set_playlist_tracks(&id, &track_ids)).await
+    let r = with_db(&state, move |db| db.set_playlist_tracks(&id, &track_ids)).await;
+    crate::sync::changed();
+    r
 }
 
 #[tauri::command]
@@ -203,7 +213,9 @@ pub async fn add_to_playlist(
     id: String,
     track_ids: Vec<String>,
 ) -> Res<()> {
-    with_db(&state, move |db| db.add_to_playlist(&id, &track_ids)).await
+    let r = with_db(&state, move |db| db.add_to_playlist(&id, &track_ids)).await;
+    crate::sync::changed();
+    r
 }
 
 // ---------- lyrics ----------
@@ -318,7 +330,9 @@ async fn mark_results(state: &State<'_, AppState>, mut r: SearchResults) -> Res<
 /// Saves online tracks so they can be favourited or put in playlists.
 #[tauri::command]
 pub async fn import_tracks(state: State<'_, AppState>, tracks: Vec<Track>) -> Res<()> {
-    with_db(&state, move |db| db.import_tracks(&tracks)).await
+    let r = with_db(&state, move |db| db.import_tracks(&tracks)).await;
+    crate::sync::changed();
+    r
 }
 
 /// Counts a play. Online tracks are saved first so they show up in history, and the
@@ -333,6 +347,7 @@ pub async fn record_track_play(state: State<'_, AppState>, track: Track) -> Res<
         db.record_play(&t.id)
     })
     .await?;
+    crate::sync::changed();
     if let Some((scheme, rest)) = track.uri.split_once("://") {
         if let Some((sid, id)) = rest.split_once('/') {
             if let Ok(s) = sources::server(&state.db, sid) {
@@ -698,6 +713,7 @@ async fn import_entries(
         let p = db.create_playlist(&name)?;
         let ids: Vec<String> = tracks.iter().map(|t| t.id.clone()).collect();
         db.set_playlist_tracks(&p.id, &ids)?;
+        crate::sync::changed();
         Ok(Playlist {
             track_count: ids.len() as i64,
             ..p
@@ -1739,4 +1755,114 @@ pub async fn set_discord_app_id(state: State<'_, AppState>, id: String) -> Res<(
         id
     });
     Ok(())
+}
+
+// ---------- syncing between devices ----------
+
+fn hub() -> Res<&'static crate::sync::Hub> {
+    crate::sync::hub().ok_or_else(|| "Sync isn't running".to_string())
+}
+
+#[derive(serde::Serialize)]
+pub struct SyncStatus {
+    lan: crate::sync::lan::Status,
+    drive: crate::sync::drive::Status,
+}
+
+#[tauri::command]
+pub fn sync_status() -> Res<SyncStatus> {
+    let h = hub()?;
+    Ok(SyncStatus {
+        lan: h.lan.status(),
+        drive: h.drive.status(),
+    })
+}
+
+#[tauri::command]
+pub fn sync_set_lan(on: bool) -> Res<()> {
+    hub()?.lan.set_enabled(on);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sync_set_name(name: String) -> Res<()> {
+    hub()?.lan.set_name(&name);
+    Ok(())
+}
+
+/// What this device is playing (or None), for other devices.
+#[tauri::command]
+pub fn sync_set_now(now: Option<crate::sync::NowPlaying>) -> Res<()> {
+    hub()?.lan.set_now(now);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sync_pair_code() -> Res<String> {
+    Ok(hub()?.lan.new_code())
+}
+
+#[tauri::command]
+pub async fn sync_pair(peer_id: String, code: String) -> Res<String> {
+    hub()?.lan.pair(&peer_id, &code).await.map_err(err)
+}
+
+#[tauri::command]
+pub async fn sync_unpair(peer_id: String) -> Res<()> {
+    hub()?.lan.unpair(&peer_id).await;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn sync_now() -> Res<()> {
+    crate::sync::changed();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn sync_play_on(peer_id: String, now: crate::sync::NowPlaying) -> Res<()> {
+    hub()?.lan.play_on(&peer_id, now).await.map_err(err)
+}
+
+/// Takes over what another device is playing: returns its queue and pauses it there.
+#[tauri::command]
+pub async fn sync_take(peer_id: String) -> Res<Option<crate::sync::NowPlaying>> {
+    let lan = &hub()?.lan;
+    let now = lan.now_on(&peer_id).await.map_err(err)?;
+    if now.as_ref().is_some_and(|n| n.playing) {
+        let _ = lan.control(&peer_id, "pause").await;
+    }
+    Ok(now)
+}
+
+#[tauri::command]
+pub async fn sync_control(peer_id: String, c: String) -> Res<()> {
+    hub()?.lan.control(&peer_id, &c).await.map_err(err)
+}
+
+/// Starts the Google sign-in in the browser and waits for it to finish.
+#[tauri::command]
+pub async fn drive_sign_in(app: AppHandle, client_id: String, client_secret: String) -> Res<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let drive = hub()?.drive.clone();
+    let login = drive
+        .start_login(&client_id, &client_secret)
+        .await
+        .map_err(err)?;
+    app.opener()
+        .open_url(&login.url, None::<&str>)
+        .map_err(err)?;
+    drive.finish_login(login).await.map_err(err)
+}
+
+#[tauri::command]
+pub fn drive_sign_out() -> Res<()> {
+    hub()?.drive.sign_out();
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn drive_sync() -> Res<()> {
+    let drive = hub()?.drive.clone();
+    drive.sync_now().await.map_err(err)
 }

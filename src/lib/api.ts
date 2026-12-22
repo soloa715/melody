@@ -103,6 +103,43 @@ export interface ScanProgress {
   done: boolean;
 }
 
+export interface SyncNow {
+  queue: Track[];
+  index: number;
+  position: number;
+  playing: boolean;
+  at?: number;
+}
+
+export interface SyncPeer {
+  id: string;
+  name: string;
+  online: boolean;
+  last_sync: number | null;
+  error: string | null;
+  now: SyncNow | null;
+}
+
+export interface SyncStatus {
+  lan: {
+    enabled: boolean;
+    id: string;
+    name: string;
+    code: string | null;
+    code_seconds: number;
+    peers: SyncPeer[];
+    nearby: { id: string; name: string }[];
+  };
+  drive: {
+    signed_in: boolean;
+    client_id: string;
+    last_sync: number | null;
+    error: string | null;
+    busy: boolean;
+    devices: { id: string; name: string; at: number; now: SyncNow | null }[];
+  };
+}
+
 export interface LyricsChoice {
   id: number;
   title: string;
@@ -462,6 +499,21 @@ export const api = {
     call<LyricsChoice[]>('lyrics_choices', { query, duration }),
   chooseLyrics: (trackId: string, id: number) =>
     call<FoundLyrics>('choose_lyrics', { trackId, id }),
+  syncStatus: () => call<SyncStatus>('sync_status'),
+  syncSetLan: (on: boolean) => call<void>('sync_set_lan', { on }),
+  syncSetName: (name: string) => call<void>('sync_set_name', { name }),
+  syncSetNow: (now: SyncNow | null) => call<void>('sync_set_now', { now }),
+  syncPairCode: () => call<string>('sync_pair_code'),
+  syncPair: (peerId: string, code: string) => call<string>('sync_pair', { peerId, code }),
+  syncUnpair: (peerId: string) => call<void>('sync_unpair', { peerId }),
+  syncNow: () => call<void>('sync_now'),
+  syncPlayOn: (peerId: string, now: SyncNow) => call<void>('sync_play_on', { peerId, now }),
+  syncTake: (peerId: string) => call<SyncNow | null>('sync_take', { peerId }),
+  syncControl: (peerId: string, c: string) => call<void>('sync_control', { peerId, c }),
+  driveSignIn: (clientId: string, clientSecret: string) =>
+    call<void>('drive_sign_in', { clientId, clientSecret }),
+  driveSignOut: () => call<void>('drive_sign_out'),
+  driveSync: () => call<void>('drive_sync'),
   lyricsQuery: (title: string, artist: string) => call<string>('lyrics_query', { title, artist }),
 };
 

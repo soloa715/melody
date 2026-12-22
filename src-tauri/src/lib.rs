@@ -12,6 +12,7 @@ mod scanner;
 mod server;
 mod smart;
 mod sources;
+mod sync;
 mod updater;
 mod watcher;
 
@@ -209,6 +210,11 @@ pub fn run() {
                     let _ = handle.emit("covers-updated", ());
                 }
             });
+            sync::start(
+                app.state::<AppState>().db.clone(),
+                app.handle().clone(),
+                app.state::<AppState>().http.clone(),
+            );
             #[cfg(target_os = "android")]
             phone_buttons(app.handle().clone());
             #[cfg(desktop)]
@@ -246,6 +252,20 @@ pub fn run() {
             commands::lyrics_choices,
             commands::choose_lyrics,
             commands::lyrics_query,
+            commands::sync_status,
+            commands::sync_set_lan,
+            commands::sync_set_name,
+            commands::sync_set_now,
+            commands::sync_pair_code,
+            commands::sync_pair,
+            commands::sync_unpair,
+            commands::sync_now,
+            commands::sync_play_on,
+            commands::sync_take,
+            commands::sync_control,
+            commands::drive_sign_in,
+            commands::drive_sign_out,
+            commands::drive_sync,
             commands::import_tracks,
             commands::record_track_play,
             commands::radio_top,
