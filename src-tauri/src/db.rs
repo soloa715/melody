@@ -207,16 +207,6 @@ impl Db {
                 name TEXT NOT NULL,
                 rules TEXT NOT NULL
             );
-            -- Changes other devices need to hear about: favourites switched on or off
-            -- and deleted playlists, with when they happened.
-            CREATE TABLE IF NOT EXISTS sync_marks (
-                kind TEXT NOT NULL,
-                key TEXT NOT NULL,
-                value TEXT NOT NULL,
-                at INTEGER NOT NULL,
-                PRIMARY KEY (kind, key)
-            );
-            CREATE INDEX IF NOT EXISTS idx_plays_track ON plays(track_id, played_at);
             CREATE TABLE IF NOT EXISTS podcasts (
                 feed_url TEXT PRIMARY KEY,
                 title TEXT NOT NULL,
@@ -443,29 +433,7 @@ impl Db {
             "UPDATE tracks SET favorite = ? WHERE id = ?",
             params![fav as i64, id],
         )?;
-        if let Some(t) = self.track(id)? {
-            self.set_mark("fav", &crate::sync::track_ref(&t), if fav { "1" } else { "0" }, now())?;
-        }
         Ok(())
-    }
-
-    // ---------- sync marks ----------
-
-    pub fn set_mark(&self, kind: &str, key: &str, value: &str, at: i64) -> Result<()> {
-        self.conn.execute(
-            "INSERT OR REPLACE INTO sync_marks(kind, key, value, at) VALUES (?, ?, ?, ?)",
-            params![kind, key, value, at],
-        )?;
-        Ok(())
-    }
-
-    /// (key, value, at) of every mark of one kind.
-    pub fn marks(&self, kind: &str) -> Result<Vec<(String, String, i64)>> {
-        let mut st = self
-            .conn
-            .prepare("SELECT key, value, at FROM sync_marks WHERE kind = ?")?;
-        let rows = st.query_map([kind], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn record_play(&self, id: &str) -> Result<()> {
@@ -546,7 +514,6 @@ impl Db {
     pub fn delete_playlist(&self, id: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM playlists WHERE id = ?", [id])?;
-        self.set_mark("playlist-deleted", id, "", now())?;
         Ok(())
     }
 
