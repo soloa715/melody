@@ -103,6 +103,17 @@ export interface ScanProgress {
   done: boolean;
 }
 
+export interface LyricsChoice {
+  id: number;
+  title: string;
+  artist: string;
+  album: string;
+  duration: number;
+  synced: boolean;
+  instrumental: boolean;
+  preview: string;
+}
+
 export interface FoundLyrics {
   text: string;
   synced: boolean;
@@ -447,6 +458,11 @@ export const api = {
     call<FoundLyrics | null>('get_lyrics', { track, online }),
   saveLyrics: (trackId: string, text: string) => call<void>('save_lyrics', { trackId, text }),
   deleteSavedLyrics: (trackId: string) => call<void>('delete_saved_lyrics', { trackId }),
+  lyricsChoices: (query: string, duration: number) =>
+    call<LyricsChoice[]>('lyrics_choices', { query, duration }),
+  chooseLyrics: (trackId: string, id: number) =>
+    call<FoundLyrics>('choose_lyrics', { trackId, id }),
+  lyricsQuery: (title: string, artist: string) => call<string>('lyrics_query', { title, artist }),
 };
 
 export async function pickFolder(title = 'Add a music folder'): Promise<string | null> {

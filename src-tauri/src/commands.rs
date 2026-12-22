@@ -244,6 +244,38 @@ pub async fn save_lyrics(state: State<'_, AppState>, track_id: String, text: Str
     std::fs::write(lyrics::saved_path(&state.lyrics_dir, &track_id), text).map_err(err)
 }
 
+/// LRCLIB results for a typed search, to pick the right lyrics by hand.
+#[tauri::command]
+pub async fn lyrics_choices(
+    state: State<'_, AppState>,
+    query: String,
+    duration: f64,
+) -> Res<Vec<lyrics::LyricsChoice>> {
+    lyrics::choices(&state.http, &query, duration)
+        .await
+        .map_err(err)
+}
+
+/// Saves the chosen LRCLIB result as this song's lyrics.
+#[tauri::command]
+pub async fn choose_lyrics(
+    state: State<'_, AppState>,
+    track_id: String,
+    id: i64,
+) -> Res<FoundLyrics> {
+    let mut f = lyrics::by_id(&state.http, id).await.map_err(err)?;
+    std::fs::write(lyrics::saved_path(&state.lyrics_dir, &track_id), &f.text).map_err(err)?;
+    f.source = "saved".into();
+    Ok(f)
+}
+
+/// The song's title and artist as a lyrics search would use them.
+#[tauri::command]
+pub fn lyrics_query(title: String, artist: String) -> String {
+    let (t, a) = lyrics::clean_names(&title, &artist);
+    format!("{a} {t}").trim().to_string()
+}
+
 #[tauri::command]
 pub async fn delete_saved_lyrics(state: State<'_, AppState>, track_id: String) -> Res<()> {
     let p = lyrics::saved_path(&state.lyrics_dir, &track_id);

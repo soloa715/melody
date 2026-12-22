@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, artUrl, isLive, type Track } from '../api';
+  import { api, artUrl, isLive, type LyricsChoice, type Track } from '../api';
   import { parseLyrics, type Lyrics } from '../lyrics';
   import { isVideo, player } from '../player.svelte';
   import { video } from '../outside.svelte';
@@ -15,6 +15,10 @@
   let lyrics = $state<Lyrics | null>(null);
   let status = $state<'idle' | 'loading' | 'none' | 'instrumental' | 'error'>('idle');
   let editing = $state(false);
+  let picking = $state(false);
+  let pickQuery = $state('');
+  let choices = $state<LyricsChoice[] | null>(null);
+  let pickBusy = $state(false);
   let draft = $state('');
   let loadedFor = '';
 
@@ -28,10 +32,19 @@
     }
     status = 'loading';
     try {
-      const found = await api.getLyrics($state.snapshot(track) as Track, online);
+      const snap = $state.snapshot(track) as Track;
+      // Online matching needs the song's length to tell same-named songs apart; songs
+      // from search often only learn it once playback starts.
+      if (online && !snap.duration) {
+        for (let i = 0; i < 20 && !player.duration && player.current?.id === id; i++)
+          await new Promise((r) => setTimeout(r, 250));
+        if (player.current?.id !== id) return;
+        if (isFinite(player.duration)) snap.duration = player.duration;
+      }
+      const found = await api.getLyrics(snap, online);
       if (player.current?.id !== id) return;
       if (!found) status = 'none';
-      else if (!found.text.trim()) status = 'instrumental';
+      else if (!found.text.trim()) status = found.source === 'saved' ? 'none' : 'instrumental';
       else {
         lyrics = parseLyrics(found.text, found.source);
         status = 'idle';
@@ -47,6 +60,7 @@
     if (id && id !== loadedFor) {
       loadedFor = id;
       editing = false;
+      picking = false;
       load(id, settings.autoFetchLyrics);
     }
   });
@@ -75,6 +89,62 @@
     toast('Lyrics saved');
   }
 
+  async function startPick() {
+    if (!t) return;
+    editing = false;
+    picking = true;
+    choices = null;
+    pickQuery = await api
+      .lyricsQuery(t.title, t.artist)
+      .catch(() => `${t?.artist ?? ''} ${t?.title ?? ''}`.trim());
+    searchChoices();
+  }
+
+  async function searchChoices() {
+    if (!pickQuery.trim()) return;
+    pickBusy = true;
+    try {
+      choices = await api.lyricsChoices(pickQuery, player.duration || t?.duration || 0);
+    } catch (e) {
+      choices = [];
+      toast(`Couldn't search lyrics: ${e}`);
+    } finally {
+      pickBusy = false;
+    }
+  }
+
+  async function choose(c: LyricsChoice) {
+    if (!t) return;
+    const id = t.id;
+    pickBusy = true;
+    try {
+      const found = await api.chooseLyrics(id, c.id);
+      if (player.current?.id !== id) return;
+      picking = false;
+      if (!found.text.trim()) {
+        lyrics = null;
+        status = 'instrumental';
+      } else {
+        lyrics = parseLyrics(found.text, found.source);
+        status = 'idle';
+      }
+      toast('Lyrics saved for this song');
+    } catch (e) {
+      toast(`Couldn't load those lyrics: ${e}`);
+    } finally {
+      pickBusy = false;
+    }
+  }
+
+  async function noLyrics() {
+    if (!t) return;
+    await api.saveLyrics(t.id, '');
+    picking = false;
+    lyrics = null;
+    status = 'none';
+    toast('Lyrics hidden for this song');
+  }
+
   async function refetch() {
     if (!t) return;
     await api.deleteSavedLyrics(t.id);
@@ -98,6 +168,14 @@
     <span class="label">Now playing</span>
     <div class="tools">
       {#if t}
+        <button
+          class="icon"
+          title="Wrong lyrics? Choose others"
+          aria-label="Choose other lyrics"
+          onclick={startPick}
+        >
+          <Icon name="search" size={18} />
+        </button>
         <button class="icon" title="Edit lyrics" aria-label="Edit lyrics" onclick={startEdit}>
           <Icon name="edit" size={18} />
         </button>
@@ -185,7 +263,42 @@
       </aside>
 
       <div class="lyr">
-        {#if editing}
+        {#if picking}
+          <div class="editor pick">
+            <form
+              class="row"
+              onsubmit={(e) => {
+                e.preventDefault();
+                searchChoices();
+              }}
+            >
+              <input bind:value={pickQuery} placeholder="Artist and song" spellcheck="false" />
+              <button class="btn primary" disabled={pickBusy}>Search</button>
+            </form>
+            <div class="choices">
+              {#if choices === null || (pickBusy && !choices.length)}
+                <p class="hint">Searching…</p>
+              {:else if !choices.length}
+                <p class="hint">Nothing found. Try the artist and song name in another spelling.</p>
+              {:else}
+                {#each choices as c (c.id)}
+                  <button class="choice" disabled={pickBusy} onclick={() => choose(c)}>
+                    <b>{c.title}</b>
+                    <span class="meta"
+                      >{c.artist}{c.album ? ` · ${c.album}` : ''} · {formatTime(c.duration)}
+                      {#if c.instrumental}· instrumental{:else if c.synced}· synced{/if}</span
+                    >
+                    {#if c.preview}<span class="preview" dir="auto">{c.preview}</span>{/if}
+                  </button>
+                {/each}
+              {/if}
+            </div>
+            <div class="row">
+              <button class="btn" onclick={noLyrics}>No lyrics for this song</button>
+              <button class="btn" onclick={() => (picking = false)}>Cancel</button>
+            </div>
+          </div>
+        {:else if editing}
           <div class="editor">
             <p class="hint">
               One line per lyric. Add timestamps like <code>[01:23.45]</code> to sync lines, or
@@ -421,6 +534,49 @@
   }
   .editor .row {
     justify-content: flex-end;
+  }
+  .pick form {
+    display: flex;
+    gap: 8px;
+  }
+  .pick input {
+    flex: 1;
+    min-width: 0;
+  }
+  .choices {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .choice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: start;
+    padding: 10px 12px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .choice:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .choice .meta {
+    color: var(--muted);
+    font-size: 0.85em;
+  }
+  .choice .preview {
+    color: var(--muted);
+    font-size: 0.8em;
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   @media (max-width: 900px) {
     .body {
