@@ -3,6 +3,7 @@
   import { library, nav } from '../state.svelte';
   import { formatTime } from '../format';
   import { isLive, isPhone } from '../api';
+  import { devices } from '../sync.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Seek from './Seek.svelte';
@@ -90,6 +91,15 @@
   </div>
 
   <div class="right">
+    <button
+      class="icon small"
+      class:on={nav.devicesOpen || devices.online.length > 0}
+      aria-label="Your devices"
+      title="Play on another device"
+      onclick={() => (nav.devicesOpen = !nav.devicesOpen)}
+    >
+      <Icon name="devices" size={18} />
+    </button>
     <button
       class="icon small"
       class:on={nav.nowPlaying}

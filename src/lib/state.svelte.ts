@@ -166,6 +166,7 @@ class Nav {
   nowPlaying = $state(false);
   queueOpen = $state(false);
   soundOpen = $state(false);
+  devicesOpen = $state(false);
   /** Compact always-on-top window. */
   mini = $state(false);
 

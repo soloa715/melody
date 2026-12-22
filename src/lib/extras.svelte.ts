@@ -63,6 +63,7 @@ export const remote = new RemoteControl();
 
 onEvent<{ c: string; v?: number }>('remote-command', ({ c, v }) => {
   if (c === 'toggle') player.toggle();
+  else if (c === 'pause') player.pause();
   else if (c === 'next') player.next();
   else if (c === 'prev') player.prev();
   else if (c === 'volume' && typeof v === 'number') player.setVolume(v);
