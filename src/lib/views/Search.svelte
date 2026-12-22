@@ -175,7 +175,7 @@
     {#if local.length}<TrackList tracks={local} />{/if}
   {/if}
 
-  {#if !loading && !songs.length && !local.length}
+  {#if query.trim() && !loading && !songs.length && !local.length}
     <p class="muted">
       {failed
         ? "Couldn't reach the music catalogue. Check your internet connection."

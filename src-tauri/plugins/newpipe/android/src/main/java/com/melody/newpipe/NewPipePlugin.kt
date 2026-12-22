@@ -4,7 +4,11 @@ package com.melody.newpipe
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Color
 import android.os.Build
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowInsets
 import android.webkit.WebView
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -63,6 +67,35 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     super.load(webView)
     // The player moves to the next song on its own, without a tap.
     webView.settings.mediaPlaybackRequiresUserGesture = false
+    keepClearOfSystemBars(webView)
+  }
+
+  /**
+   * Newer Android draws apps under the status and navigation bars. Pads the page's
+   * container so nothing hides behind them, and paints the strips in Melody's colour.
+   */
+  private fun keepClearOfSystemBars(webView: WebView) {
+    val parent = webView.parent as? ViewGroup ?: return
+    parent.setBackgroundColor(Color.parseColor("#101214"))
+    parent.setOnApplyWindowInsetsListener { v: View, insets: WindowInsets ->
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+        v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        // Handled here, so the page's own safe-area padding doesn't double it.
+        WindowInsets.CONSUMED
+      } else {
+        @Suppress("DEPRECATION")
+        v.setPadding(
+          insets.systemWindowInsetLeft,
+          insets.systemWindowInsetTop,
+          insets.systemWindowInsetRight,
+          insets.systemWindowInsetBottom
+        )
+        @Suppress("DEPRECATION")
+        insets.consumeSystemWindowInsets()
+      }
+    }
+    parent.requestApplyInsets()
   }
 
   private fun answer(invoke: Invoke, work: () -> String) {
