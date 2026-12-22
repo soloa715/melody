@@ -62,9 +62,11 @@
 
   let q = $derived(query.toLowerCase());
   let localAlbums = $derived(
-    library.albums
-      .filter((a) => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q))
-      .slice(0, 8),
+    !q.trim()
+      ? []
+      : library.albums
+          .filter((a) => a.name.toLowerCase().includes(q) || a.artist.toLowerCase().includes(q))
+          .slice(0, 8),
   );
 
   function openItem(i: Item) {
