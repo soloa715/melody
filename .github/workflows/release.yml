@@ -1,13 +1,14 @@
 name: Release
 
 # Bump "version" in src-tauri/tauri.conf.json (and Cargo.toml / package.json) and merge
-# to main: this builds Windows, Linux and macOS and publishes GitHub release
-# v<version>, which Melody's built-in updater installs from. Nothing happens if that
-# release exists already. It can also be started by hand (Actions, Release, Run workflow).
+# to main: this builds Windows, Linux and Android and publishes GitHub release
+# v<version>, which Melody's built-in updater installs from. The Mac version joins the
+# release when it is built, because GitHub's Mac machines are often taken. Nothing
+# happens if that release exists already. It can also be started by hand (Actions, Release, Run workflow).
 on:
   push:
     branches: [main]
-    paths: [src-tauri/tauri.conf.json]
+    paths: [src-tauri/tauri.conf.json, .github/workflows/release.yml]
   workflow_dispatch:
 
 permissions:
@@ -58,10 +59,6 @@ jobs:
           - name: Linux
             os: ubuntu-22.04
             args: --bundles appimage,deb
-          - name: macOS
-            os: macos-latest
-            args: --target universal-apple-darwin --bundles dmg
-            targets: aarch64-apple-darwin,x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -75,8 +72,6 @@ jobs:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -91,7 +86,6 @@ jobs:
             src-tauri/target/**/release/bundle/nsis/*-setup.exe
             src-tauri/target/**/release/bundle/appimage/*.AppImage
             src-tauri/target/**/release/bundle/deb/*.deb
-            src-tauri/target/**/release/bundle/dmg/*.dmg
 
   android:
     name: Build (Android)
@@ -131,6 +125,33 @@ jobs:
           if-no-files-found: error
           path: dist-android/*.apk
 
+  # Its own job, so that the others don't wait for it. If no machine was free or it
+  # failed, "Re-run failed jobs" adds the Mac version later.
+  macos:
+    name: Build (macOS)
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npx tauri build --target universal-apple-darwin --bundles dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          if-no-files-found: error
+          path: src-tauri/target/**/release/bundle/dmg/*.dmg
+
   publish:
     name: Publish
     needs: [prepare, build, android]
@@ -144,7 +165,7 @@ jobs:
       - name: Collect files and checksums
         run: |
           mkdir out
-          find artifacts -type f \( -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.apk' \) -exec cp {} out/ \;
+          find artifacts -type f \( -name '*-setup.exe' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.apk' \) -exec cp {} out/ \;
           cd out
           # The updater refuses a download that doesn't match these.
           sha256sum * > SHA256SUMS
@@ -158,3 +179,26 @@ jobs:
             --title "Melody $v" \
             --target "$GITHUB_SHA" \
             --generate-notes
+
+  add-macos:
+    name: Add the Mac version
+    needs: [prepare, publish, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: mac
+      - name: Add it and its checksum to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          v=v${{ needs.prepare.outputs.version }}
+          mkdir out
+          find mac -type f -name '*.dmg' -exec cp {} out/ \;
+          gh release download "$v" -p SHA256SUMS -D .
+          grep -v '\.dmg$' SHA256SUMS > out/SHA256SUMS
+          (cd out && sha256sum *.dmg >> SHA256SUMS && cat SHA256SUMS)
+          gh release upload "$v" out/*.dmg
+          gh release upload "$v" out/SHA256SUMS --clobber
