@@ -525,14 +525,18 @@ impl Db {
     }
 
     pub fn create_playlist(&self, name: &str) -> Result<Playlist> {
-        let id = uuid::Uuid::new_v4().to_string();
+        self.create_playlist_as(&uuid::Uuid::new_v4().to_string(), name)
+    }
+
+    /// Makes a playlist with an id of the caller's choice.
+    pub fn create_playlist_as(&self, id: &str, name: &str) -> Result<Playlist> {
         let ts = now();
         self.conn.execute(
             "INSERT INTO playlists(id, name, created_at, updated_at) VALUES (?, ?, ?, ?)",
             params![id, name, ts, ts],
         )?;
         Ok(Playlist {
-            id,
+            id: id.to_string(),
             name: name.to_string(),
             created_at: ts,
             updated_at: ts,

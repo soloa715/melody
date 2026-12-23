@@ -243,6 +243,19 @@ export interface SpotifyLink {
   partial: boolean;
 }
 
+/** Whether the account's playlists come over by themselves, and how that goes. */
+export interface SpotifyAuto {
+  on: boolean;
+  error: string | null;
+}
+
+/** The playlist being brought in from Spotify right now. */
+export interface SpotifyProgress {
+  done: number;
+  total: number;
+  name: string;
+}
+
 export interface SpotifyStatus {
   client_id: string;
   user: string | null;
@@ -502,6 +515,8 @@ export const api = {
   youtubeSearch: (query: string) => call<Track[]>('youtube_search', { query }),
   youtubePopular: (region: string) => call<Track[]>('youtube_popular', { region }),
   youtubeLink: (url: string) => call<Track>('youtube_link', { url }),
+  spotifyAuto: () => call<SpotifyAuto>('spotify_auto'),
+  setSpotifyAuto: (on: boolean) => call<void>('set_spotify_auto', { on }),
   spotifyStatus: () => call<SpotifyStatus>('spotify_status'),
   spotifyLogin: (clientId: string) => call<string>('spotify_login', { clientId }),
   spotifyLogout: () => call<void>('spotify_logout'),

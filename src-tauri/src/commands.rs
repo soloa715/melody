@@ -1065,6 +1065,8 @@ pub async fn youtube_link(state: State<'_, AppState>, url: String) -> Res<Track>
 const SPOTIFY_CLIENT: &str = "spotify_client_id";
 const SPOTIFY_TOKENS: &str = "spotify_tokens";
 const SPOTIFY_USER: &str = "spotify_user";
+const SPOTIFY_ACCOUNT: &str = "spotify_account";
+const SPOTIFY_AUTO: &str = "spotify_auto";
 
 #[derive(Serialize)]
 pub struct SpotifyStatus {
@@ -1100,6 +1102,9 @@ async fn save_tokens(state: &State<'_, AppState>, t: &spotify::Tokens) -> Res<()
 }
 
 async fn spotify_token(state: &State<'_, AppState>) -> Res<String> {
+    // Spotify's refresh tokens work once, so two callers must not use the same one.
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = ONE.lock().await;
     let raw = kv(state, SPOTIFY_TOKENS).await?;
     let t: spotify::Tokens = serde_json::from_str(&raw)
         .map_err(|_| "Sign in to Spotify in Settings first".to_string())?;
@@ -1158,12 +1163,15 @@ pub async fn spotify_login(
         .unwrap_or("Spotify user")
         .to_string();
     set_kv(&state, SPOTIFY_USER, name.clone()).await?;
+    let id = me["id"].as_str().unwrap_or_default().to_string();
+    set_kv(&state, SPOTIFY_ACCOUNT, id).await?;
     Ok(name)
 }
 
 #[tauri::command]
 pub async fn spotify_logout(state: State<'_, AppState>) -> Res<()> {
     set_kv(&state, SPOTIFY_TOKENS, String::new()).await?;
+    set_kv(&state, SPOTIFY_ACCOUNT, String::new()).await?;
     set_kv(&state, SPOTIFY_USER, String::new()).await
 }
 
@@ -1462,8 +1470,12 @@ async fn read_spotify(
         return Ok((name, entries, false));
     }
     if let (Some((kind, id)), Ok(token)) = (sources::spotify_link::parse(link), token) {
-        if let Ok((name, entries)) = spotify_full_list(state, &token, kind, &id).await {
-            return Ok((name, entries, false));
+        match spotify_full_list(state, &token, kind, &id).await {
+            Ok((name, entries)) => return Ok((name, entries, false)),
+            // The public page would give only a part of a list that can be read in full
+            // a little later.
+            Err(e) if spotify::wait_seconds() > 0 => return Err(err(e)),
+            Err(_) => {}
         }
     }
     let (name, entries) = sources::spotify_link::fetch(&state.http, link)
@@ -1509,22 +1521,44 @@ pub async fn import_spotify_link(
             }))
     })
     .await?;
-    follow_spotify(&app, &state, linked).await.map(|r| r.0)
+    follow_spotify(&app, &state, linked, None)
+        .await
+        .map(|r| r.0)
 }
 
-/// Brings a linked playlist up to date (making it when it's new). Also answers whether
-/// anything changed.
+/// Brings a linked playlist up to date (making it when it's new). `original` is how the
+/// signed-in account lists it. Also answers whether anything changed.
 async fn follow_spotify(
     app: &AppHandle,
     state: &State<'_, AppState>,
     link: crate::spotify_sync::Link,
+    original: Option<(crate::spotify_sync::Original, String)>,
 ) -> Res<(ImportResult, bool)> {
     use crate::spotify_sync::{key, known, merge, put, Link, Song};
     // One at a time, so a manual sync and the regular one don't cross.
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _one = ONE.lock().await;
-    let (name, entries, partial) = read_spotify(state, &link.address()).await?;
-    if entries.is_empty() && link.songs.is_empty() {
+    // Another sync may have changed it while this one waited.
+    let link = with_db(state, move |db| {
+        Ok(crate::spotify_sync::links(db)
+            .into_iter()
+            .find(|l| {
+                l.spotify == link.spotify
+                    && (link.playlist.is_empty() || l.playlist == link.playlist)
+            })
+            .unwrap_or(link))
+    })
+    .await?;
+    let empty = original.as_ref().is_some_and(|(o, _)| o.empty);
+    let (mut name, entries, partial) = if empty {
+        (String::new(), Vec::new(), false)
+    } else {
+        read_spotify(state, &link.address()).await?
+    };
+    if let Some((o, _)) = &original {
+        name = o.name.clone();
+    }
+    if entries.is_empty() && link.songs.is_empty() && !empty {
         return Err("No songs found in that playlist".into());
     }
     let entries: Vec<_> = entries.into_iter().take(5000).collect();
@@ -1572,9 +1606,8 @@ async fn follow_spotify(
         let mut list = db.playlists()?.into_iter();
         let (mut p, new) = match list.find(|p| p.id == link.playlist) {
             Some(p) => (p, false),
-            None if link.playlist.is_empty() || link.songs.is_empty() => {
-                (db.create_playlist(&name)?, true)
-            }
+            None if link.playlist.is_empty() => (db.create_playlist(&name)?, true),
+            None if link.songs.is_empty() => (db.create_playlist_as(&link.playlist, &name)?, true),
             // Deleted here since the last look.
             None => {
                 crate::spotify_sync::remove(db, &link.playlist)?;
@@ -1600,6 +1633,10 @@ async fn follow_spotify(
             changed = true;
         }
         p.track_count = next.len() as i64;
+        let (snapshot, account) = match original {
+            Some((o, account)) => (o.snapshot, Some(account)),
+            None => (String::new(), link.account.clone()),
+        };
         put(
             db,
             Link {
@@ -1610,6 +1647,10 @@ async fn follow_spotify(
                 checked: crate::db::now(),
                 error: None,
                 partial,
+                snapshot,
+                read: crate::db::now(),
+                account,
+                gone: false,
             },
         )?;
         Ok((p, changed))
@@ -1645,61 +1686,247 @@ pub async fn spotify_links(state: State<'_, AppState>) -> Res<Vec<crate::spotify
 /// Stops following Spotify; the playlist stays as it is.
 #[tauri::command]
 pub async fn spotify_unlink(state: State<'_, AppState>, playlist: String) -> Res<()> {
-    with_db(&state, move |db| crate::spotify_sync::remove(db, &playlist)).await
+    with_db(&state, move |db| {
+        if let Some(l) = crate::spotify_sync::links(db)
+            .iter()
+            .find(|l| l.playlist == playlist)
+        {
+            crate::spotify_sync::leave_out(db, &l.spotify)?;
+        }
+        crate::spotify_sync::remove(db, &playlist)
+    })
+    .await
 }
 
-/// Brings linked playlists (or just one) up to date now. Answers how many changed.
+/// Why the last look at the Spotify account failed.
+static SPOTIFY_TROUBLE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+#[derive(Serialize)]
+pub struct SpotifyAuto {
+    /// All playlists of the account come over by themselves.
+    pub on: bool,
+    pub error: Option<String>,
+}
+
+#[tauri::command]
+pub async fn spotify_auto(state: State<'_, AppState>) -> Res<SpotifyAuto> {
+    let on = with_db(&state, |db| db.kv_get(SPOTIFY_AUTO)).await?;
+    Ok(SpotifyAuto {
+        on: on.as_deref() != Some("0"),
+        error: SPOTIFY_TROUBLE.lock().unwrap().clone(),
+    })
+}
+
+#[tauri::command]
+pub async fn set_spotify_auto(state: State<'_, AppState>, on: bool) -> Res<()> {
+    set_kv(&state, SPOTIFY_AUTO, if on { "1" } else { "0" }.into()).await
+}
+
+/// The signed-in account's playlists and liked songs, or None when signed out.
+async fn spotify_account(state: &State<'_, AppState>) -> Res<Option<crate::spotify_sync::Account>> {
+    if spotify_status(state.clone()).await?.user.is_none() {
+        return Ok(None);
+    }
+    let get =
+        |url: String| async move { spotify_call(state, reqwest::Method::GET, &url, None).await };
+    let mut id = with_db(state, |db| db.kv_get(SPOTIFY_ACCOUNT))
+        .await?
+        .unwrap_or_default();
+    if id.is_empty() {
+        let me = get("/me".into()).await?;
+        id = me["id"]
+            .as_str()
+            .ok_or("Spotify didn't say which account this is")?
+            .to_string();
+        set_kv(state, SPOTIFY_ACCOUNT, id.clone()).await?;
+    }
+    let mut lists = Vec::new();
+    let mut complete = true;
+    let mut next = Some("/me/playlists?limit=50".to_string());
+    while let Some(url) = next.take() {
+        let page = get(url).await?;
+        let items = page["items"]
+            .as_array()
+            .ok_or("Spotify's playlists couldn't be read")?;
+        // An entry Spotify didn't show could be any playlist.
+        complete &= items.iter().all(|v| v["id"].is_string());
+        lists.extend(items.iter().filter_map(spotify::to_original));
+        next = page["next"].as_str().map(String::from);
+        if lists.len() >= 1000 {
+            complete &= next.is_none();
+            break;
+        }
+    }
+    match get("/me/tracks?limit=1".into()).await {
+        Ok(page) => lists.extend(spotify::liked_original(&page)),
+        Err(e) => {
+            log::info!("spotify liked songs: {e}");
+            complete = false;
+        }
+    }
+    Ok(Some(crate::spotify_sync::Account {
+        id,
+        lists,
+        complete,
+    }))
+}
+
+#[derive(Serialize, Clone)]
+struct SpotifyProgress {
+    done: usize,
+    total: usize,
+    name: String,
+}
+
+/// Brings playlists (or just one) up to date with Spotify now. Answers how many changed.
 #[tauri::command]
 pub async fn spotify_sync(app: AppHandle, playlist: Option<String>) -> Res<usize> {
+    sync_spotify(&app, playlist, true).await
+}
+
+async fn sync_spotify(app: &AppHandle, only: Option<String>, force: bool) -> Res<usize> {
+    use crate::spotify_sync as links;
     use tauri::Manager;
+    // When reading a playlist last failed, so it isn't tried every time.
+    static FAILED: std::sync::Mutex<Option<std::collections::HashMap<String, i64>>> =
+        std::sync::Mutex::new(None);
+    static RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _run = match only {
+        Some(_) => None,
+        None => Some(RUN.lock().await),
+    };
     let state = app.state::<AppState>();
-    let only = playlist.clone();
-    let list = with_db(&state, move |db| {
+    let account = spotify_account(&state).await;
+    let mut trouble = account.as_ref().err().cloned();
+    let account = account.ok().flatten();
+    *SPOTIFY_TROUBLE.lock().unwrap() = trouble.clone();
+    let auto = spotify_auto(state.clone()).await?.on;
+    let me = account.as_ref().map(|a| a.id.clone()).unwrap_or_default();
+    let one = only.clone();
+    let (mut plan, mut changed) = with_db(&state, move |db| {
         let there: HashSet<String> = db.playlists()?.into_iter().map(|p| p.id).collect();
-        let mut out = Vec::new();
-        for l in crate::spotify_sync::links(db) {
-            if !there.contains(&l.playlist) {
-                // The playlist was deleted: so is the link.
-                crate::spotify_sync::remove(db, &l.playlist)?;
-            } else if only.as_ref().is_none_or(|p| *p == l.playlist) {
-                out.push(l);
+        let mut list = links::links(db);
+        for l in list.iter().filter(|l| !there.contains(&l.playlist)) {
+            // The user deleted the playlist, so it shouldn't come back.
+            links::leave_out(db, &l.spotify)?;
+            links::remove(db, &l.playlist)?;
+        }
+        list.retain(|l| there.contains(&l.playlist));
+        if let Some(id) = one {
+            let l = list.into_iter().find(|l| l.playlist == id);
+            let read = l.map(|l| {
+                let lists = account.iter().flat_map(|a| &a.lists);
+                let o = lists.into_iter().find(|o| o.id == l.spotify).cloned();
+                (l, o)
+            });
+            let plan = links::Plan {
+                read: read.into_iter().collect(),
+                ..Default::default()
+            };
+            return Ok((plan, 0));
+        }
+        let skip = links::left_out(db)?;
+        let now = crate::db::now();
+        let plan = links::plan(&list, account.as_ref(), &skip, auto, force, now);
+        links::note(db, &plan.same, &plan.missing, now)?;
+        for l in &plan.deleted {
+            let here: Vec<String> = db
+                .playlist_tracks(&l.playlist)?
+                .into_iter()
+                .map(|t| t.id)
+                .collect();
+            links::remove(db, &l.playlist)?;
+            // One with songs the user added stays, as an ordinary playlist.
+            if !links::has_own_songs(l, &here) {
+                db.delete_playlist(&l.playlist)?;
             }
         }
-        Ok(out)
+        let deleted = plan.deleted.len();
+        Ok((plan, deleted))
     })
     .await?;
-    let mut changed = 0;
-    let mut failed = None;
-    for l in list {
-        match follow_spotify(&app, &state, l.clone()).await {
-            Ok((_, c)) => changed += c as usize,
-            Err(e) => {
-                log::info!("spotify sync of {}: {e}", l.name);
-                failed = Some(e.clone());
-                let l = crate::spotify_sync::Link {
-                    error: Some(e),
-                    ..l
-                };
-                with_db(&state, move |db| crate::spotify_sync::put(db, l)).await?;
-            }
-        }
-    }
     if changed > 0 {
+        crate::sync::changed();
         let _ = app.emit("library-synced", ());
     }
+    if !force {
+        let failed = FAILED.lock().unwrap();
+        let now = crate::db::now();
+        plan.read.retain(|(l, _)| {
+            let at = failed.as_ref().and_then(|f| f.get(&l.spotify));
+            at.is_none_or(|t| now - t >= 20 * 60)
+        });
+    }
+    let total = plan.read.len();
+    for (i, (l, original)) in plan.read.into_iter().enumerate() {
+        let new = l.checked == 0;
+        let name = match &original {
+            Some(o) => o.name.clone(),
+            None => l.name.clone(),
+        };
+        let progress = SpotifyProgress {
+            done: i,
+            total,
+            name: name.clone(),
+        };
+        let _ = app.emit("spotify-progress", Some(progress));
+        let spotify = l.spotify.clone();
+        let original = original.map(|o| (o, me.clone()));
+        match follow_spotify(app, &state, l.clone(), original).await {
+            Ok((_, c)) => {
+                FAILED
+                    .lock()
+                    .unwrap()
+                    .get_or_insert_default()
+                    .remove(&spotify);
+                if c {
+                    changed += 1;
+                    let _ = app.emit("library-synced", ());
+                }
+            }
+            Err(e) => {
+                log::info!("spotify sync of {name}: {e}");
+                FAILED
+                    .lock()
+                    .unwrap()
+                    .get_or_insert_default()
+                    .insert(spotify, crate::db::now());
+                if only.is_some() {
+                    trouble = Some(e.clone());
+                }
+                if !new {
+                    let l = links::Link {
+                        error: Some(e),
+                        ..l
+                    };
+                    with_db(&state, move |db| links::put(db, l)).await?;
+                }
+            }
+        }
+        if new {
+            let _ = app.emit("spotify-synced", ());
+        }
+    }
+    let _ = app.emit("spotify-progress", None::<SpotifyProgress>);
     let _ = app.emit("spotify-synced", ());
-    match (playlist, failed) {
-        (Some(_), Some(e)) => Err(e),
-        _ => Ok(changed),
+    match trouble {
+        Some(e) => Err(e),
+        None => Ok(changed),
     }
 }
 
-/// Keeps linked playlists in step while Melody runs.
+/// Keeps playlists in step with Spotify while Melody runs. A look is cheap: only
+/// playlists that changed are read.
 pub async fn follow_spotify_always(app: AppHandle) {
-    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+    tokio::time::sleep(std::time::Duration::from_secs(15)).await;
     loop {
-        let _ = spotify_sync(app.clone(), None).await;
-        tokio::time::sleep(std::time::Duration::from_secs(20 * 60)).await;
+        let minutes = match sync_spotify(&app, None, false).await {
+            Ok(_) => 5,
+            // Offline or signed out by Spotify.
+            Err(_) => 10,
+        };
+        let wait = spotify::wait_seconds().max(minutes * 60);
+        tokio::time::sleep(std::time::Duration::from_secs(wait as u64)).await;
     }
 }
 
@@ -1727,7 +1954,7 @@ async fn spotify_full_list(
         )
     } else if kind == "liked" {
         (
-            "Spotify liked songs".to_string(),
+            crate::spotify_sync::LIKED_NAME.to_string(),
             None,
             format!("{}/me/tracks?limit=50", spotify::API),
         )

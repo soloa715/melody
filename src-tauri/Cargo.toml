@@ -1,6 +1,6 @@
 [package]
 name = "melody"
-version = "0.7.0"
+version = "0.7.1"
 description = "A music client with custom letter-by-letter lyric rendering"
 authors = ["Melody contributors"]
 edition = "2021"

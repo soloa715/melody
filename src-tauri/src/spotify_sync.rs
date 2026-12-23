@@ -4,6 +4,9 @@
 //! reads the original again and brings its changes over: new songs, removed songs, the
 //! order and the name. Nothing is ever changed on Spotify, and what the user did to the
 //! Melody copy stays: songs they added are kept, songs they removed don't come back.
+//!
+//! Signed in to Spotify, all playlists of the account come over by themselves, and one
+//! deleted on Spotify is deleted here too.
 
 use crate::db::Db;
 use crate::sources::links::Entry;
@@ -11,6 +14,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 const KEY: &str = "spotify_links";
+const LEFT_OUT: &str = "spotify_left_out";
+pub const LIKED: &str = "liked";
+pub const LIKED_NAME: &str = "Spotify liked songs";
+/// How long an unchanged playlist goes without being read in full. That read also looks
+/// again for songs that weren't found before.
+const FULL_READ: i64 = 24 * 3600;
+/// How often playlists outside the account (public links) are read.
+const PUBLIC_READ: i64 = 20 * 60;
 
 /// A song of the original, and the Melody song that stands for it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -36,13 +47,153 @@ pub struct Link {
     /// Only the first songs could be read (not signed in to Spotify).
     #[serde(default)]
     pub partial: bool,
+    /// Spotify's version mark of the songs at the last full read.
+    #[serde(default)]
+    pub snapshot: String,
+    /// Unix seconds of the last full read.
+    #[serde(default)]
+    pub read: i64,
+    /// The Spotify account that has this playlist.
+    #[serde(default)]
+    pub account: Option<String>,
+    /// It was missing from the account at the last look.
+    #[serde(default)]
+    pub gone: bool,
+}
+
+/// A playlist as the Spotify account lists it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Original {
+    pub id: String,
+    pub name: String,
+    pub snapshot: String,
+    pub empty: bool,
+}
+
+/// What a look at the Spotify account asks for.
+#[derive(Debug, Default)]
+pub struct Plan {
+    /// Playlists to read, with how the account lists them. New ones have no songs yet.
+    pub read: Vec<(Link, Option<Original>)>,
+    /// Melody playlists whose original was deleted on Spotify.
+    pub deleted: Vec<Link>,
+    /// Links missing from the account for the first time.
+    pub missing: Vec<String>,
+    /// Links that are up to date.
+    pub same: Vec<String>,
+}
+
+/// The id of a playlist Melody made by itself. It is the same on every device, so paired
+/// devices that are both signed in to Spotify don't end up with two copies.
+pub fn own_id(spotify: &str) -> String {
+    format!("spotify-{spotify}")
+}
+
+/// What the account holds, for `plan`.
+pub struct Account {
+    pub id: String,
+    pub lists: Vec<Original>,
+    /// False when the list was cut short, so a missing playlist means nothing.
+    pub complete: bool,
+}
+
+/// Compares the links with the account. `auto` brings in playlists that aren't here yet
+/// and deletes the ones that are gone; `left_out` are the ones the user doesn't want.
+pub fn plan(
+    links: &[Link],
+    account: Option<&Account>,
+    left_out: &HashSet<String>,
+    auto: bool,
+    force: bool,
+    now: i64,
+) -> Plan {
+    let mut out = Plan::default();
+    let listed = |id: &str| account.and_then(|a| a.lists.iter().find(|o| o.id == id));
+    for l in links {
+        if let Some(o) = listed(&l.spotify) {
+            let due = l.snapshot.is_empty()
+                || l.snapshot != o.snapshot
+                || l.name != o.name
+                || l.error.is_some()
+                || now - l.read >= FULL_READ;
+            if due {
+                out.read.push((l.clone(), Some(o.clone())));
+            } else {
+                out.same.push(l.playlist.clone());
+            }
+        } else if auto && account.is_some_and(|a| a.complete && l.account.as_ref() == Some(&a.id)) {
+            // Only believed the second time, in case Spotify had a hiccup.
+            if l.gone {
+                out.deleted.push(l.clone());
+            } else {
+                out.missing.push(l.playlist.clone());
+            }
+        } else if force || now - l.checked >= PUBLIC_READ {
+            out.read.push((l.clone(), None));
+        }
+    }
+    if let (true, Some(a)) = (auto, account) {
+        for o in &a.lists {
+            if !left_out.contains(&o.id) && !links.iter().any(|l| l.spotify == o.id) {
+                let link = Link {
+                    playlist: own_id(&o.id),
+                    spotify: o.id.clone(),
+                    ..Default::default()
+                };
+                out.read.push((link, Some(o.clone())));
+            }
+        }
+    }
+    out
+}
+
+/// Spotify playlists that must not come in by themselves: the user deleted the Melody
+/// copy (here or on a paired device) or stopped following.
+pub fn left_out(db: &Db) -> anyhow::Result<HashSet<String>> {
+    let mut out: HashSet<String> = db
+        .kv_get(LEFT_OUT)?
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    for (id, _, _) in db.marks("playlist-deleted")? {
+        out.extend(id.strip_prefix("spotify-").map(String::from));
+    }
+    Ok(out)
+}
+
+pub fn leave_out(db: &Db, spotify: &str) -> anyhow::Result<()> {
+    let mut list: HashSet<String> = db
+        .kv_get(LEFT_OUT)?
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    list.insert(spotify.to_string());
+    db.kv_set(LEFT_OUT, &serde_json::to_string(&list)?)
+}
+
+/// Notes the outcome of a look for the links that needed no reading.
+pub fn note(db: &Db, same: &[String], missing: &[String], now: i64) -> anyhow::Result<()> {
+    let mut list = links(db);
+    for l in &mut list {
+        if same.contains(&l.playlist) {
+            l.checked = now;
+            l.gone = false;
+        } else if missing.contains(&l.playlist) {
+            l.gone = true;
+        }
+    }
+    save(db, &list)
+}
+
+/// Whether the user put songs of their own in the Melody copy.
+pub fn has_own_songs(link: &Link, here: &[String]) -> bool {
+    let known: HashSet<&str> = link.songs.iter().filter_map(|s| s.id.as_deref()).collect();
+    here.iter().any(|id| !known.contains(id.as_str()))
 }
 
 impl Link {
     /// The address `import_spotify_link` reads it from.
     pub fn address(&self) -> String {
         match self.spotify.as_str() {
-            "liked" => "spotify:liked".into(),
+            LIKED => "spotify:liked".into(),
             id => format!("spotify:playlist:{id}"),
         }
     }
@@ -188,6 +339,126 @@ mod tests {
             key(&e("Tyler, The Creator, Playboi Carti")),
             key(&e("Tyler, The Creator"))
         );
+    }
+
+    fn original(id: &str, snapshot: &str) -> Original {
+        Original {
+            id: id.into(),
+            name: id.to_uppercase(),
+            snapshot: snapshot.into(),
+            empty: false,
+        }
+    }
+    fn account(lists: Vec<Original>) -> Account {
+        Account {
+            id: "me".into(),
+            lists,
+            complete: true,
+        }
+    }
+    fn link(id: &str, snapshot: &str) -> Link {
+        Link {
+            playlist: own_id(id),
+            spotify: id.into(),
+            name: id.to_uppercase(),
+            snapshot: snapshot.into(),
+            read: 1000,
+            checked: 1000,
+            account: Some("me".into()),
+            ..Default::default()
+        }
+    }
+    fn reads(p: &Plan) -> Vec<&str> {
+        p.read.iter().map(|(l, _)| l.spotify.as_str()).collect()
+    }
+
+    #[test]
+    fn new_and_changed_playlists_are_read() {
+        let links = [link("a", "1"), link("b", "1"), link("c", "1")];
+        let mut renamed = original("c", "1");
+        renamed.name = "New name".into();
+        let acc = account(vec![
+            original("a", "1"),
+            original("b", "2"),
+            renamed,
+            original("d", "1"),
+            original("e", "1"),
+        ]);
+        let skip = HashSet::from(["e".to_string()]);
+        let p = plan(&links, Some(&acc), &skip, true, false, 1100);
+        assert_eq!(reads(&p), ["b", "c", "d"]);
+        assert_eq!(p.same, [own_id("a")]);
+        // Without the switch only the playlists already here are followed.
+        let p = plan(&links, Some(&acc), &skip, false, false, 1100);
+        assert_eq!(reads(&p), ["b", "c"]);
+        // Once a day everything is read.
+        let p = plan(&links, Some(&acc), &skip, true, false, 1000 + FULL_READ);
+        assert_eq!(reads(&p), ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn deleted_on_spotify_takes_two_looks() {
+        let db = Db::memory().unwrap();
+        put(&db, link("a", "1")).unwrap();
+        let acc = account(vec![]);
+        let none = HashSet::new();
+        let p = plan(&links(&db), Some(&acc), &none, true, false, 1100);
+        assert!(p.deleted.is_empty() && p.read.is_empty());
+        note(&db, &p.same, &p.missing, 1100).unwrap();
+        let p = plan(&links(&db), Some(&acc), &none, true, false, 1200);
+        assert_eq!(p.deleted.len(), 1);
+        // Back again in time: nothing happened.
+        note(&db, &[own_id("a")], &[], 1200).unwrap();
+        assert!(!links(&db)[0].gone);
+    }
+
+    #[test]
+    fn another_account_or_a_cut_list_deletes_nothing() {
+        let mut l = link("a", "1");
+        l.gone = true;
+        let none = HashSet::new();
+        let mut acc = account(vec![]);
+        acc.complete = false;
+        assert!(plan(&[l.clone()], Some(&acc), &none, true, false, 1100)
+            .deleted
+            .is_empty());
+        acc.complete = true;
+        acc.id = "someone else".into();
+        assert!(plan(&[l.clone()], Some(&acc), &none, true, false, 1100)
+            .deleted
+            .is_empty());
+        assert!(plan(&[l], None, &none, true, false, 1100)
+            .deleted
+            .is_empty());
+    }
+
+    #[test]
+    fn public_links_are_read_now_and_then() {
+        let mut l = link("a", "");
+        l.account = None;
+        let none = HashSet::new();
+        let at = |force, now| plan(&[l.clone()], None, &none, true, force, now).read.len();
+        assert_eq!(at(false, 1100), 0);
+        assert_eq!(at(true, 1100), 1);
+        assert_eq!(at(false, 1000 + PUBLIC_READ), 1);
+    }
+
+    #[test]
+    fn deleted_here_stays_away() {
+        let db = Db::memory().unwrap();
+        leave_out(&db, "x").unwrap();
+        let p = db.create_playlist_as(&own_id("y"), "Y").unwrap();
+        db.delete_playlist(&p.id).unwrap();
+        let out = left_out(&db).unwrap();
+        assert!(out.contains("x") && out.contains("y"));
+    }
+
+    #[test]
+    fn own_songs_are_noticed() {
+        let mut l = link("a", "1");
+        l.songs = songs(&["a", "b"]);
+        assert!(!has_own_songs(&l, &ids(&["b"])));
+        assert!(has_own_songs(&l, &ids(&["b", "mine"])));
     }
 
     #[test]

@@ -38,10 +38,10 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 
 Users just press **Sign in with Google**. The app's own Google client is built in from two environment variables, which CI reads from repository secrets of the same names:
 
-| Secret | Value |
-| --- | --- |
-| `MELODY_GOOGLE_CLIENT_ID` | Client ID of an OAuth client of type **Desktop app** (also right for Android, because the sign-in returns to 127.0.0.1) |
-| `MELODY_GOOGLE_CLIENT_SECRET` | Its client secret |
+| Secret                        | Value                                                                                                                   |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `MELODY_GOOGLE_CLIENT_ID`     | Client ID of an OAuth client of type **Desktop app** (also right for Android, because the sign-in returns to 127.0.0.1) |
+| `MELODY_GOOGLE_CLIENT_SECRET` | Its client secret                                                                                                       |
 
 The Google Cloud project needs the Google Drive API turned on, and the app published ("In production"); in testing mode, sign-ins expire after seven days. The only scope is `drive.appdata`, which Google lists as non-sensitive. Builds without the secrets work, with Drive sync hidden. A desktop client's secret can be read out of the app, so don't use the client for anything else.
 
@@ -85,7 +85,7 @@ The Google Cloud project needs the Google Drive API turned on, and the app publi
 - 📁 **Shared folders (WebDAV)**: Nextcloud, ownCloud, Synology/QNAP/TrueNAS or any WebDAV share. Browse folders and play files with their cover art. (WebDAV has no tokens, so use an app password; it is kept on your computer.)
 
 - ▶️ **YouTube, YouTube Music, SoundCloud and more (yt-dlp)**: search YouTube, YouTube Music or SoundCloud, or paste a link from any site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports (Bandcamp, Mixcloud, Vimeo, playlists, albums, channels). Songs play as audio in Melody's own player, so the equalizer, crossfade, ReplayGain, visualizer and queue all apply. Right-click a YouTube song for **Start song radio** (YouTube's mix of similar songs) or **Save to library** (downloads the audio into your music folder, tagged, with cover art). Settings → yt-dlp installs yt-dlp and Deno (which YouTube needs) from their GitHub releases, verified against their SHA-256 sums, or uses a yt-dlp you installed. Playlist import also falls back to YouTube Music for songs it can't find elsewhere. Note: this goes against YouTube's and SoundCloud's terms of service; it's meant for personal listening. Without yt-dlp, YouTube falls back to the official embedded player (Data API key optional).
-- 🟢 **Spotify**: browse your playlists and liked songs, search, and play them on any Spotify app (this computer, phone or speaker) with Melody as the remote. **Sync to Melody** turns one or all of your Spotify playlists (and liked songs) into Melody playlists that follow them. Needs Spotify Premium and your own free client id from the Spotify developer dashboard, with redirect URI `http://127.0.0.1:8766/callback`.
+- 🟢 **Spotify**: browse your playlists and liked songs, search, and play them on any Spotify app (this computer, phone or speaker) with Melody as the remote. Once signed in, all your Spotify playlists and liked songs come into Melody by themselves and follow Spotify: new, changed, renamed and deleted playlists are picked up within about 5 minutes. Playlists you delete in Melody stay away, one with songs you added yourself is kept when its original goes, and a switch on the Spotify page turns this off. Needs a free client id made by someone with Spotify Premium from the Spotify developer dashboard, with redirect URI `http://127.0.0.1:8766/callback`.
 - ☁️ **SoundCloud**: with yt-dlp, search and links play in Melody's queue. Without it, links play in SoundCloud's official widget.
 
 - 🔗 **Links**: paste any stream, audio file or M3U/PLS playlist address and play it.

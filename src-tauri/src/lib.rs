@@ -315,6 +315,8 @@ pub fn run() {
             commands::spotify_links,
             commands::spotify_unlink,
             commands::spotify_sync,
+            commands::spotify_auto,
+            commands::set_spotify_auto,
             commands::cache_info,
             commands::set_cache,
             commands::clear_cache,

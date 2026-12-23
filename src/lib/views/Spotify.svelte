@@ -41,6 +41,7 @@
       const name = await api.spotifyLogin(clientId.trim());
       toast(`Connected to Spotify as ${name}`);
       await loadStatus();
+      if (imports.auto.on) imports.sync();
     } catch (err) {
       toast(String(err), 'error');
     } finally {
@@ -129,8 +130,9 @@
   {#if status && !status.user}
     <form class="setup" onsubmit={connect}>
       <p>
-        Spotify only lets apps in with your own free developer key. You need <b>Spotify Premium</b>
-        to control playback. One-time setup:
+        Sign in and all your Spotify playlists come into Melody and stay up to date. Spotify only
+        lets apps in with a free developer key made by someone with <b>Spotify Premium</b>. One-time
+        setup:
       </p>
       <ol>
         <li>
@@ -236,8 +238,25 @@
         emptyText="No playlists on this Spotify account."
       />
       {#if playlists.data && !playlists.loading}
+        <label class="auto">
+          <input
+            type="checkbox"
+            checked={imports.auto.on}
+            onchange={(e) => imports.setAuto(e.currentTarget.checked)}
+          />
+          <span>
+            <b>Keep all my Spotify playlists in Melody</b>
+            <small class="muted">
+              New, changed, renamed and deleted playlists follow by themselves within about 5
+              minutes. Playlists you delete in Melody stay away, and nothing changes on Spotify.
+            </small>
+          </span>
+        </label>
+        {#if imports.auto.error}
+          <p class="trouble" role="alert">Spotify sync isn't working: {imports.auto.error}</p>
+        {/if}
         <div class="bar">
-          {#if notYet.length}
+          {#if notYet.length && !imports.auto.on}
             <button
               class="btn small primary"
               disabled={imports.busy}
@@ -249,13 +268,19 @@
                 : `Sync the other ${notYet.length}`}
             </button>
           {/if}
-          {#if imports.links.length}
+          {#if imports.links.length || imports.auto.on}
             <button class="btn small" disabled={!!imports.syncing} onclick={() => imports.sync()}>
               <Icon name="refresh" size={14} />
               {imports.syncing ? 'Checking Spotify…' : 'Check for changes now'}
             </button>
           {/if}
-          {#if imports.batch}<span class="muted" role="status">{imports.batch}</span>{/if}
+          {#if imports.batch}
+            <span class="muted" role="status">{imports.batch}</span>
+          {:else if imports.reading}
+            <span class="muted" role="status">
+              {imports.reading.done + 1} of {imports.reading.total}: {imports.reading.name}
+            </span>
+          {/if}
         </div>
         <div class="grid">
           {#each playlists.data as p (p.id)}
@@ -337,6 +362,26 @@
   }
   .import-row input {
     flex: 1;
+  }
+  .auto {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    max-width: 720px;
+    margin: 12px 0;
+  }
+  .auto span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .auto input {
+    margin-top: 3px;
+    accent-color: var(--accent);
+  }
+  .trouble {
+    max-width: 720px;
+    color: var(--danger);
   }
   .setup {
     max-width: 620px;

@@ -130,6 +130,7 @@ export function installDemo() {
     shuffle: false,
     repeat: 'off',
   };
+  let spotifyAuto = true;
   let remoteAt = Date.now();
   const peerNow = (): SyncNow => ({
     ...remote,
@@ -617,6 +618,11 @@ export function installDemo() {
             partial: true,
           },
         ];
+      case 'spotify_auto':
+        return { on: spotifyAuto, error: null };
+      case 'set_spotify_auto':
+        spotifyAuto = a.on;
+        return null;
       case 'spotify_sync':
         return 0;
       case 'spotify_unlink':
