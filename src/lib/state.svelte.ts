@@ -272,6 +272,15 @@ export interface Settings {
   lyricsAwake: boolean;
   /** Show what's playing on Discord. */
   discordPresence: boolean;
+  /** What listens to songs to write their lyrics: a model in Melody or in Ollama. */
+  speech: 'off' | 'melody' | 'ollama';
+  speechModel: string;
+  ollamaAddress: string;
+  ollamaModel: string;
+  /** The language songs are sung in, or '' to let the model tell. */
+  speechLanguage: string;
+  /** Write lyrics by itself when none are found. */
+  speechAuto: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -287,6 +296,12 @@ const DEFAULTS: Settings = {
   motion: true,
   haptics: true,
   lyricsAwake: true,
+  speech: 'off',
+  speechModel: '',
+  ollamaAddress: 'http://localhost:11434',
+  ollamaModel: '',
+  speechLanguage: '',
+  speechAuto: false,
 };
 
 function loadSettings(): Settings {

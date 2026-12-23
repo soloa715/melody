@@ -256,6 +256,29 @@ export interface SpotifyProgress {
   name: string;
 }
 
+/** A speech model Melody can download and run itself. */
+export interface SpeechModel {
+  id: string;
+  name: string;
+  about: string;
+  mb: number;
+  ready: boolean;
+}
+
+export interface OllamaModel {
+  name: string;
+  /** Ollama says it can listen. */
+  audio: boolean;
+}
+
+export interface SpeechJob {
+  track: string;
+  engine: 'melody' | 'ollama';
+  model: string;
+  address: string;
+  language: string;
+}
+
 export interface SpotifyStatus {
   client_id: string;
   user: string | null;
@@ -325,6 +348,12 @@ export function setMock(fn: typeof mock) {
 function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   if (!isTauri && mock) return Promise.resolve(mock(cmd, args) as T);
   return invoke<T>(cmd, args);
+}
+
+/** Sends raw bytes, with the details as JSON in the "job" header. */
+function callRaw<T>(cmd: string, body: ArrayBuffer, job: unknown): Promise<T> {
+  if (!isTauri && mock) return Promise.resolve(mock(cmd, job as Record<string, unknown>) as T);
+  return invoke<T>(cmd, body, { headers: { job: encodeURIComponent(JSON.stringify(job)) } });
 }
 
 export function onEvent<T>(name: string, cb: (payload: T) => void): Promise<UnlistenFn> {
@@ -554,6 +583,14 @@ export const api = {
     call<FoundLyrics | null>('get_lyrics', { track, online }),
   saveLyrics: (trackId: string, text: string) => call<void>('save_lyrics', { trackId, text }),
   deleteSavedLyrics: (trackId: string) => call<void>('delete_saved_lyrics', { trackId }),
+  speechModels: () => call<SpeechModel[]>('speech_models'),
+  speechDownload: (id: string) => call<void>('speech_download', { id }),
+  speechStopDownload: () => call<void>('speech_stop_download'),
+  speechDelete: (id: string) => call<void>('speech_delete', { id }),
+  ollamaModels: (address: string) => call<OllamaModel[]>('ollama_models', { address }),
+  makeLyrics: (samples: ArrayBuffer, job: SpeechJob) =>
+    callRaw<FoundLyrics>('make_lyrics', samples, job),
+  stopLyrics: () => call<void>('stop_lyrics'),
   lyricsChoices: (query: string, duration: number) =>
     call<LyricsChoice[]>('lyrics_choices', { query, duration }),
   chooseLyrics: (trackId: string, id: number) =>

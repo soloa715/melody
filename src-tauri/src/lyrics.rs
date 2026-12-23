@@ -36,7 +36,15 @@ pub fn saved_path(lyrics_dir: &Path, track_id: &str) -> PathBuf {
 
 pub fn find_local(track: &Track, lyrics_dir: &Path) -> Option<FoundLyrics> {
     if let Ok(text) = std::fs::read_to_string(saved_path(lyrics_dir, &track.id)) {
-        return Some(found(text, "saved"));
+        let made = text.starts_with(crate::transcribe::MARK);
+        return Some(found(
+            text,
+            if made {
+                "made by speech to text"
+            } else {
+                "saved"
+            },
+        ));
     }
     if track.source == "local" {
         let p = Path::new(&track.uri);

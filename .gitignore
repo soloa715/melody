@@ -54,7 +54,8 @@ coverage/
 # Tauri mobile
 src-tauri/gen/android/
 src-tauri/gen/ios/
-src-tauri/.cargo/
+src-tauri/.cargo/*
+!src-tauri/.cargo/config.toml
 # Android plugin build output
 src-tauri/plugins/newpipe/Cargo.lock
 src-tauri/plugins/newpipe/android/.tauri/

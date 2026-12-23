@@ -131,6 +131,7 @@ export function installDemo() {
     repeat: 'off',
   };
   let spotifyAuto = true;
+  const speechReady = new Set(['small']);
   let remoteAt = Date.now();
   const peerNow = (): SyncNow => ({
     ...remote,
@@ -366,6 +367,34 @@ export function installDemo() {
       case 'delete_saved_lyrics':
         delete saved[a.trackId];
         return null;
+      case 'speech_models':
+        return [
+          { id: 'base', name: 'Small download', about: 'Quick, but misses many words', mb: 60 },
+          { id: 'small', name: 'Balanced', about: 'Good for clear singing', mb: 190 },
+          {
+            id: 'turbo',
+            name: 'Best',
+            about: 'Best with singing and with Arabic, Hebrew and other languages; slower',
+            mb: 574,
+          },
+        ].map((m) => ({ ...m, ready: speechReady.has(m.id) }));
+      case 'speech_download':
+        speechReady.add(a.id);
+        return null;
+      case 'speech_delete':
+        speechReady.delete(a.id);
+        return null;
+      case 'speech_stop_download':
+      case 'stop_lyrics':
+        return null;
+      case 'ollama_models':
+        return [
+          { name: 'gemma4:e2b', audio: true },
+          { name: 'llama3.2:3b', audio: false },
+        ];
+      case 'make_lyrics':
+        saved[a.track] = '[00:01.00]<00:01.00,00:01.60>Heard <00:01.60,00:02.40>words';
+        return { text: saved[a.track], synced: true, source: 'made by speech to text' };
       case 'radio_top':
       case 'radio_search':
         return stations;

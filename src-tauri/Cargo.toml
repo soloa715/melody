@@ -1,6 +1,6 @@
 [package]
 name = "melody"
-version = "0.7.1"
+version = "0.8.0"
 description = "A music client with custom letter-by-letter lyric rendering"
 authors = ["Melody contributors"]
 edition = "2021"
@@ -24,7 +24,7 @@ anyhow = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "fs", "io-util", "process", "time"] }
 tokio-util = { version = "0.7", features = ["io"] }
 futures-util = "0.3"
-reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json", "multipart"] }
 axum = "0.8"
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs", "cors"] }
@@ -49,6 +49,8 @@ env_logger = "0.11"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# Speech to text for songs without lyrics (whisper.cpp, built in).
+whisper-rs = "0.16"
 discord-rich-presence = "1.1"
 tauri-plugin-window-state = "2"
 tauri-plugin-global-shortcut = "2"

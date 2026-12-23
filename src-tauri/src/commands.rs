@@ -3,6 +3,7 @@
 use crate::db::{Album, Artist, Playlist, Stats, Track};
 use crate::lyrics::{self, FoundLyrics};
 use crate::scanner::{self, ScanProgress};
+use crate::transcribe;
 use crate::AppState;
 use serde::Serialize;
 use std::sync::atomic::Ordering;
@@ -279,6 +280,91 @@ pub async fn choose_lyrics(
     std::fs::write(lyrics::saved_path(&state.lyrics_dir, &track_id), &f.text).map_err(err)?;
     f.source = "saved".into();
     Ok(f)
+}
+
+fn speech_dir(state: &State<'_, AppState>) -> std::path::PathBuf {
+    state.lyrics_dir.with_file_name("speech-models")
+}
+
+/// Speech models Melody can run itself, and which are downloaded. Empty on phones.
+#[tauri::command]
+pub fn speech_models(state: State<'_, AppState>) -> Vec<transcribe::ModelInfo> {
+    transcribe::models(&speech_dir(&state))
+}
+
+#[tauri::command]
+pub async fn speech_download(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<()> {
+    transcribe::download(&speech_dir(&state), &id, |done, total| {
+        let _ = app.emit("speech-download", (done * 100 / total.max(1)).min(100));
+    })
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+pub fn speech_stop_download() {
+    transcribe::stop_download();
+}
+
+#[tauri::command]
+pub fn speech_delete(state: State<'_, AppState>, id: String) -> Res<()> {
+    transcribe::delete(&speech_dir(&state), &id).map_err(err)
+}
+
+#[tauri::command]
+pub async fn ollama_models(
+    state: State<'_, AppState>,
+    address: String,
+) -> Res<Vec<transcribe::OllamaModel>> {
+    transcribe::ollama_models(&state.http, &address)
+        .await
+        .map_err(err)
+}
+
+/// Makes lyrics from a song's samples (the raw body: 16 kHz mono f32) and saves them.
+/// The job itself is in the "job" header, as percent-encoded JSON.
+#[tauri::command]
+pub async fn make_lyrics(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> Res<FoundLyrics> {
+    let job = request
+        .headers()
+        .get("job")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|h| percent_encoding::percent_decode_str(h).decode_utf8().ok())
+        .ok_or("no job")?;
+    let job: transcribe::Job = serde_json::from_str(&job).map_err(err)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("no samples".into());
+    };
+    let samples: Vec<f32> = bytes
+        .chunks_exact(4)
+        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+        .collect();
+    let text = transcribe::run(
+        &state.http,
+        speech_dir(&state),
+        &job,
+        samples,
+        move |percent| {
+            let _ = app.emit("speech-progress", percent);
+        },
+    )
+    .await
+    .map_err(err)?;
+    std::fs::write(lyrics::saved_path(&state.lyrics_dir, &job.track), &text).map_err(err)?;
+    Ok(FoundLyrics {
+        text,
+        synced: true,
+        source: "made by speech to text".into(),
+    })
+}
+
+#[tauri::command]
+pub fn stop_lyrics() {
+    transcribe::stop();
 }
 
 /// The song's title and artist as a lyrics search would use them.

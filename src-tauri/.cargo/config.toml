@@ -1,0 +1,4 @@
+# whisper.cpp would otherwise be built for the exact processor of the build machine and
+# crash on others. Off means AVX2 on PCs, which transcribe.rs checks for.
+[env]
+GGML_NATIVE = "OFF"

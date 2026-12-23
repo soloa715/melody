@@ -14,6 +14,7 @@ mod smart;
 mod sources;
 mod spotify_sync;
 mod sync;
+mod transcribe;
 mod updater;
 mod watcher;
 
@@ -253,6 +254,13 @@ pub fn run() {
             commands::delete_saved_lyrics,
             commands::lyrics_choices,
             commands::choose_lyrics,
+            commands::speech_models,
+            commands::speech_download,
+            commands::speech_stop_download,
+            commands::speech_delete,
+            commands::ollama_models,
+            commands::make_lyrics,
+            commands::stop_lyrics,
             commands::lyrics_query,
             commands::keep_awake,
             commands::phone_volume,

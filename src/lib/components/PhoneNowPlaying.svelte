@@ -11,6 +11,7 @@
   import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
   import { songLyrics } from '../songLyrics.svelte';
+  import { speech } from '../speech.svelte';
   import { menu, nav, settings, trackMenu } from '../state.svelte';
   import { drag, haptic, ms, type DragInfo } from '../ui.svelte';
   import Cover from './Cover.svelte';
@@ -96,6 +97,14 @@
       { label: 'Choose other lyrics', action: () => ((view = 'lyrics'), songLyrics.startPick()) },
       { label: 'Edit lyrics', action: () => ((view = 'lyrics'), songLyrics.startEdit()) },
       { label: 'Find lyrics again', action: () => songLyrics.refetch() },
+      ...(speech.ready && !speech.job
+        ? [
+            {
+              label: 'Write lyrics by listening',
+              action: () => ((view = 'lyrics'), songLyrics.make()),
+            },
+          ]
+        : []),
     ];
     menu.show(e, trackMenu([t], isLive(t) ? [] : lyricItems), t);
   }

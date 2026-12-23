@@ -27,6 +27,7 @@ Melody contacts other services to do what you ask of it, and they receive what a
 
 - **Search, covers and playback:** Deezer, YouTube, SoundCloud, radio and podcast directories and stations get your searches and the songs you open.
 - **Lyrics:** LRCLIB gets the title, artist, album and length of a song.
+- **Lyrics written by listening:** off until you turn it on. The song is handled on your computer, or sent to the Ollama address you enter. Speech models are downloaded from Hugging Face.
 - **Spotify, ListenBrainz, Discord and your own media servers:** only if you set them up.
 - **Updates:** GitHub is asked for the newest version of Melody.
 
