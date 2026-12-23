@@ -96,9 +96,9 @@ async fn proxy(
 async fn play_ytdlp(ctx: &Ctx, uri: &str, headers: &HeaderMap) -> Response {
     use crate::sources::{catalog, ytdlp};
     // A catalogue song: find a recording of it first.
-    let found;
+    let mut found;
     let asked = uri;
-    let uri = if catalog::is_find(uri) {
+    let mut uri = if catalog::is_find(uri) {
         match catalog::source_for(&ctx.db, uri).await {
             Ok(u) => {
                 found = u;
@@ -115,13 +115,30 @@ async fn play_ytdlp(ctx: &Ctx, uri: &str, headers: &HeaderMap) -> Response {
     if let Some(path) = crate::audiocache::lookup(uri) {
         return serve_cached(path, headers).await;
     }
+    let mut replaced = false;
     for attempt in 0..2 {
-        let s = match ytdlp::resolve(uri).await {
+        let mut got = ytdlp::resolve(uri).await;
+        if let (Err(e), true, false) = (&got, catalog::is_find(asked), replaced) {
+            // The recording found earlier is gone: play another one.
+            let why = e.to_string();
+            log::info!("{uri} no longer plays ({why}); looking for another recording");
+            catalog::forget(&ctx.db, asked, &why);
+            replaced = true;
+            if !ytdlp::is_general_trouble(&why) {
+                got = match catalog::source_for(&ctx.db, asked).await {
+                    Ok(u) => {
+                        found = u;
+                        uri = found.as_str();
+                        ytdlp::resolve(uri).await
+                    }
+                    Err(e) => Err(e),
+                };
+            }
+        }
+        let s = match got {
             Ok(s) => s,
             Err(e) => {
                 log::warn!("yt-dlp can't play {uri}: {e}");
-                // The recording found for a catalogue song is gone: look again next time.
-                catalog::forget(&ctx.db, asked);
                 return (StatusCode::BAD_GATEWAY, e.to_string()).into_response();
             }
         };

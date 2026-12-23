@@ -10,7 +10,7 @@ use std::collections::HashMap;
 
 /// Lowercase letters and digits of every script, single-spaced; accents dropped from
 /// Latin letters so "Beyoncé" and "Beyonce" match.
-fn fold(s: &str) -> String {
+pub fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.to_lowercase().chars() {
         let c = match c {
