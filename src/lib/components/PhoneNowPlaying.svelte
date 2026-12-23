@@ -97,6 +97,14 @@
       { label: 'Choose other lyrics', action: () => ((view = 'lyrics'), songLyrics.startPick()) },
       { label: 'Edit lyrics', action: () => ((view = 'lyrics'), songLyrics.startEdit()) },
       { label: 'Find lyrics again', action: () => songLyrics.refetch() },
+      ...(songLyrics.lyrics && !speech.job
+        ? [
+            {
+              label: 'Fix lyrics timing',
+              action: () => ((view = 'lyrics'), songLyrics.fixTiming()),
+            },
+          ]
+        : []),
       ...(speech.ready && !speech.job
         ? [
             {

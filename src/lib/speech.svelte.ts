@@ -43,7 +43,14 @@ class Speech {
   /** The model being downloaded and how far it is. */
   download = $state<{ id: string; percent: number } | null>(null);
   /** The song being listened to. */
-  job = $state<{ id: string; title: string; reading: boolean; percent: number } | null>(null);
+  job = $state<{
+    id: string;
+    title: string;
+    /** Listening to time the lyrics there are, not to write new ones. */
+    timing: boolean;
+    reading: boolean;
+    percent: number;
+  } | null>(null);
   private stopped = false;
 
   /** Everything is set up, so lyrics can be written. */
@@ -109,7 +116,21 @@ class Speech {
   }
 
   /** Writes a song's lyrics. Null when it was stopped, or when `auto` can't start now. */
-  async make(track: Track, auto: boolean): Promise<FoundLyrics | null> {
+  make(track: Track, auto: boolean): Promise<FoundLyrics | null> {
+    return this.listen(track, auto, false, settings.speechLanguage);
+  }
+
+  /** Writes down when each word is sung, without saving it, to time the lyrics there are. */
+  hear(track: Track, auto: boolean, language: string): Promise<FoundLyrics | null> {
+    return this.listen(track, auto, true, settings.speechLanguage || language);
+  }
+
+  private async listen(
+    track: Track,
+    auto: boolean,
+    timing: boolean,
+    language: string,
+  ): Promise<FoundLyrics | null> {
     if (settings.speech === 'off') return null;
     if (this.job) {
       if (auto) return null;
@@ -117,7 +138,7 @@ class Speech {
     }
     if (auto && track.duration > LONGEST) return null;
     this.stopped = false;
-    this.job = { id: track.id, title: track.title, reading: true, percent: 0 };
+    this.job = { id: track.id, title: track.title, timing, reading: true, percent: 0 };
     try {
       const samples = await samplesOf(track);
       if (this.stopped) return null;
@@ -127,8 +148,9 @@ class Speech {
         engine: settings.speech,
         model: settings.speech === 'ollama' ? settings.ollamaModel : settings.speechModel,
         address: settings.ollamaAddress,
-        language: settings.speechLanguage,
+        language,
         gpu: settings.speechGpu,
+        draft: timing,
       });
     } catch (e) {
       if (this.stopped) return null;

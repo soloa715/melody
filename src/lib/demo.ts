@@ -395,6 +395,7 @@ export function installDemo() {
           { name: 'llama3.2:3b', audio: false },
         ];
       case 'make_lyrics':
+        if (a.draft) return { text: LYRICS[a.track] ?? '', synced: true, source: '' };
         saved[a.track] = '[00:01.00]<00:01.00,00:01.60>Heard <00:01.60,00:02.40>words';
         return { text: saved[a.track], synced: true, source: 'made by speech to text' };
       case 'radio_top':

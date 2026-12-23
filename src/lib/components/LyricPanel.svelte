@@ -75,8 +75,38 @@
         <button class="btn primary" onclick={() => s.saveEdit()}>Save</button>
       </div>
     </div>
-  {:else if s.lyrics && !(speech.job && speech.job.id === t?.id)}
-    <LyricView lyrics={s.lyrics} title={t?.title} />
+  {:else if s.lyrics && !(speech.job?.id === t?.id && !speech.job?.timing)}
+    <div class="with-bar">
+      <div class="view"><LyricView lyrics={s.lyrics} title={t?.title} /></div>
+      {#if speech.job?.timing && speech.job.id === t?.id}
+        <div class="bar" role="status">
+          <span class="bars small" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span
+            >{speech.job.reading
+              ? 'Reading the song…'
+              : `Timing the lyrics… ${speech.job.percent}%`}</span
+          >
+          <button class="btn small" onclick={() => speech.stop()}>Stop</button>
+        </div>
+      {:else if s.timed}
+        <div class="bar" role="status">
+          <span
+            >{s.timed.sure
+              ? 'The lyrics now follow the singing.'
+              : 'Timed, but some lines are a guess: many words were hard to hear.'}</span
+          >
+          <button class="btn small" onclick={() => s.timed?.undo()}>Undo</button>
+          <button class="btn small" onclick={() => (s.timed = null)}>OK</button>
+        </div>
+      {:else if !s.lyrics.synced}
+        <div class="bar">
+          <span>These lyrics have no timing.</span>
+          <button class="btn small primary" disabled={!!speech.job} onclick={() => s.fixTiming()}
+            >Time them by listening</button
+          >
+        </div>
+      {/if}
+    </div>
     {#if s.lyrics.source}<span class="src">Lyrics: {s.lyrics.source}</span>{/if}
   {:else if t && speech.job?.id === t.id}
     <div class="empty">
@@ -152,6 +182,34 @@
     align-items: center;
     gap: 12px;
     width: min(100%, 260px);
+  }
+  .with-bar {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .view {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 10px 12px 22px;
+    font-size: 0.9em;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .bars.small {
+    height: 16px;
+    gap: 3px;
+  }
+  .bars.small i {
+    width: 3px;
   }
   .listening p {
     margin: 0;

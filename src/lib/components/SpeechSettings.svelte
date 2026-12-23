@@ -39,7 +39,8 @@
     </select>
   </label>
   <p class="muted small">
-    For songs nobody has written lyrics for. A speech model listens on
+    For songs nobody has written lyrics for, and for lyrics whose timing is wrong or missing. A
+    speech model listens on
     {builtIn ? 'your computer, and the song never leaves it' : 'your computer, through Ollama'}. It
     can mishear words, and a song takes from under a minute to several minutes.
   </p>
@@ -144,7 +145,7 @@
     </label>
     <label class="field check">
       <input type="checkbox" bind:checked={settings.speechAuto} />
-      <span>Do it by itself when a playing song has no lyrics</span>
+      <span>Do it by itself when a playing song has no lyrics, or lyrics without timing</span>
     </label>
   {/if}
 </div>

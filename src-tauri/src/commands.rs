@@ -337,7 +337,8 @@ pub async fn ollama_models(
         .map_err(err)
 }
 
-/// Makes lyrics from a song's samples (the raw body: 16 kHz mono f32) and saves them.
+/// Makes lyrics from a song's samples (the raw body: 16 kHz mono f32) and saves them,
+/// unless it's a draft.
 /// The job itself is in the "job" header, as percent-encoded JSON.
 #[tauri::command]
 pub async fn make_lyrics(
@@ -372,7 +373,9 @@ pub async fn make_lyrics(
     )
     .await
     .map_err(err)?;
-    std::fs::write(lyrics::saved_path(&state.lyrics_dir, &job.track), &text).map_err(err)?;
+    if !job.draft {
+        std::fs::write(lyrics::saved_path(&state.lyrics_dir, &job.track), &text).map_err(err)?;
+    }
     Ok(FoundLyrics {
         text,
         synced: true,
