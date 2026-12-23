@@ -118,6 +118,101 @@ pub struct NowPlaying {
     /// Unix seconds when this was last updated.
     #[serde(default)]
     pub at: i64,
+    /// Where `queue` starts in the device's whole queue (long queues travel in part).
+    #[serde(default)]
+    pub start: usize,
+    /// Length of the song as the player knows it, 0 when unknown.
+    #[serde(default)]
+    pub duration: f64,
+    /// 0 to 1. Missing from versions that can't be fully controlled from elsewhere.
+    #[serde(default)]
+    pub volume: Option<f64>,
+    #[serde(default)]
+    pub muted: bool,
+    #[serde(default)]
+    pub shuffle: bool,
+    /// "off", "all" or "one".
+    #[serde(default)]
+    pub repeat: String,
+    #[serde(default)]
+    pub buffering: bool,
+}
+
+impl NowPlaying {
+    /// The same moment, `by` later: a playing song has moved on.
+    pub fn later(mut self, by: std::time::Duration) -> Self {
+        if self.playing && !self.buffering {
+            self.position += by.as_secs_f64();
+            if self.duration > 0.0 {
+                self.position = self.position.min(self.duration);
+            }
+        }
+        self
+    }
+
+    fn queue_ids(&self) -> impl Iterator<Item = &str> {
+        self.queue.iter().map(|t| t.id.as_str())
+    }
+
+    /// A fingerprint of the queue, to leave it out when the other side has it.
+    pub fn queue_key(&self) -> String {
+        let mut h = blake3::Hasher::new();
+        for id in self.queue_ids() {
+            h.update(id.as_bytes());
+            h.update(b"\n");
+        }
+        h.finalize().to_hex()[..20].to_string()
+    }
+
+    /// Whether other devices need to hear about `next` right away: anything but the
+    /// song simply playing on.
+    pub fn differs(&self, next: &NowPlaying) -> bool {
+        (self.position - next.position).abs() > 1.5
+            || self.index != next.index
+            || self.start != next.start
+            || self.playing != next.playing
+            || self.buffering != next.buffering
+            || (self.duration - next.duration).abs() > 0.5
+            || self.volume != next.volume
+            || self.muted != next.muted
+            || self.shuffle != next.shuffle
+            || self.repeat != next.repeat
+            || !self.queue_ids().eq(next.queue_ids())
+    }
+}
+
+/// Makes another device's queue playable here. Files on its disk aren't on this one, so
+/// they become this device's own copy of the song or, without one, a search for it.
+pub fn localize(db: &Db, queue: &mut [Track]) {
+    if !queue.iter().any(|t| t.source == "local") {
+        return;
+    }
+    let mine: HashMap<String, Track> = db
+        .tracks()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|t| t.source == "local")
+        .map(|t| (track_ref(&t), t))
+        .collect();
+    for t in queue.iter_mut().filter(|t| t.source == "local") {
+        *t = match mine.get(&track_ref(t)) {
+            Some(m) => m.clone(),
+            None => {
+                let mut s = crate::sources::catalog::song(
+                    crate::sources::catalog::Wanted {
+                        title: t.title.clone(),
+                        artist: t.artist.clone(),
+                        album: t.album.clone(),
+                        duration: t.duration,
+                        deezer: None,
+                    },
+                    None,
+                );
+                s.favorite = t.favorite;
+                s
+            }
+        };
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

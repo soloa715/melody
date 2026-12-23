@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Track } from '../api';
+  import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
   import { library, menu, toast, trackMenu, type MenuItem } from '../state.svelte';
   import { drag, haptic, ui, type DragInfo } from '../ui.svelte';
@@ -99,7 +100,7 @@
 
 <div class="list stagger" role="listbox" aria-multiselectable="true">
   {#each tracks as t, i (t.id + ':' + i)}
-    {@const active = player.current?.id === t.id}
+    {@const active = deck.current?.id === t.id}
     {@const dx = swipe?.i === i ? swipe.dx : 0}
     <div class="slot">
       {#if dx}
@@ -130,7 +131,7 @@
         onmouseleave={() => clearTimeout(hoverTimer)}
       >
         <div class="num">
-          {#if active && player.playing}
+          {#if active && deck.playing}
             <span class="bars"><i></i><i></i><i></i></span>
           {:else}
             <span class="n">{numbered ? (t.track_number ?? i + 1) : i + 1}</span>
@@ -149,7 +150,7 @@
             />
             {#if ui.compact && active}
               <span class="over"
-                ><span class="bars" class:still={!player.playing}><i></i><i></i><i></i></span></span
+                ><span class="bars" class:still={!deck.playing}><i></i><i></i><i></i></span></span
               >
             {/if}
           </div>

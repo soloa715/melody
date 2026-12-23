@@ -1,5 +1,6 @@
 <script lang="ts">
   import { api, type Home } from '../api';
+  import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
   import { library, menu, nav, trackMenu } from '../state.svelte';
   import { formatTotal, plural } from '../format';
@@ -62,7 +63,7 @@
       <div class="quick stagger">
         {#each quick as t, i (t.id)}
           <button
-            class:now={player.current?.id === t.id}
+            class:now={deck.current?.id === t.id}
             onclick={() => player.playTracks(quick, i)}
             oncontextmenu={(e) => menu.show(e, trackMenu([t]), t)}
           >

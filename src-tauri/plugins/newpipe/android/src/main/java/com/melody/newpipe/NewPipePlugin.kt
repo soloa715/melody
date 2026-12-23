@@ -3,8 +3,11 @@ package com.melody.newpipe
 
 import android.Manifest
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.media.AudioManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
@@ -44,6 +47,11 @@ class KeepAwakeArgs {
 }
 
 @InvokeArg
+class VolumeArgs {
+  var set: Double? = null
+}
+
+@InvokeArg
 class NowPlayingArgs {
   var title: String = ""
   var artist: String = ""
@@ -66,6 +74,8 @@ class NowPlayingArgs {
   ]
 )
 class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
+  private var multicast: WifiManager.MulticastLock? = null
+
   // Network work can't run on the thread commands arrive on.
   private val pool = Executors.newFixedThreadPool(4)
 
@@ -74,6 +84,20 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     // The player moves to the next song on its own, without a tap.
     webView.settings.mediaPlaybackRequiresUserGesture = false
     keepClearOfSystemBars(webView)
+    hearOtherDevices()
+  }
+
+  /** Without this lock many phones drop the broadcasts Melody devices find each other by. */
+  private fun hearOtherDevices() {
+    try {
+      val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+      multicast = wifi.createMulticastLock("melody").apply {
+        setReferenceCounted(false)
+        acquire()
+      }
+    } catch (e: Exception) {
+      android.util.Log.w("Melody", "multicast lock: ${e.message}")
+    }
   }
 
   /**
@@ -162,6 +186,31 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
       val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
       if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
       invoke.resolve()
+    }
+  }
+
+  /**
+   * Answers the phone's media volume (0 to 1), setting it first when asked. This is the
+   * one the volume keys change, so another device controls the same thing.
+   */
+  @Command
+  fun volume(invoke: Invoke) {
+    val to = invoke.parseArgs(VolumeArgs::class.java).set
+    try {
+      val audio = activity.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+      val music = AudioManager.STREAM_MUSIC
+      val max = audio.getStreamMaxVolume(music).coerceAtLeast(1)
+      if (to != null) {
+        // Quiet but not silent stays audible.
+        val step = Math.round(to.coerceIn(0.0, 1.0) * max).toInt()
+        audio.setStreamVolume(music, if (to > 0.0) step.coerceAtLeast(1) else 0, 0)
+      }
+      val out = JSObject()
+      out.put("level", audio.getStreamVolume(music).toDouble() / max)
+      invoke.resolve(out)
+    } catch (e: Exception) {
+      // Do Not Disturb can forbid it.
+      invoke.reject(e.message ?: "volume")
     }
   }
 

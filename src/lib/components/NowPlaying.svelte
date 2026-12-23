@@ -1,5 +1,6 @@
 <script lang="ts">
   import { artUrl, isLive } from '../api';
+  import { deck } from '../deck.svelte';
   import { isVideo, player } from '../player.svelte';
   import { video } from '../outside.svelte';
   import { songLyrics } from '../songLyrics.svelte';
@@ -12,7 +13,7 @@
   import Seek from './Seek.svelte';
   import Visualizer from './Visualizer.svelte';
 
-  let t = $derived(player.current);
+  let t = $derived(deck.current);
   let bg = $derived(t ? artUrl(t.art) : null);
 </script>
 
@@ -20,14 +21,14 @@
   {#if bg && settings.blurBackground}
     <div class="bg" style:background-image="url({bg})"></div>
   {/if}
-  {#if t && player.fx.visualizer !== 'off'}
+  {#if t && !deck.peer && player.fx.visualizer !== 'off'}
     <Visualizer mode={player.fx.visualizer} />
   {/if}
   <header>
     <button class="icon" aria-label="Close" onclick={() => (nav.nowPlaying = false)}>
       <Icon name="down" size={24} />
     </button>
-    <span class="label">Now playing</span>
+    <span class="label">{deck.peer ? `Playing on ${deck.peer.name}` : 'Now playing'}</span>
     <div class="tools">
       {#if t}
         <button
@@ -69,7 +70,7 @@
   {#if t}
     <div class="body">
       <aside class="side">
-        {#if isVideo(t)}
+        {#if isVideo(t) && !deck.peer}
           <div class="video-slot" bind:this={video.slot}></div>
         {:else}
           <Cover art={t.art} seed={t.album} size="min(100%, 420px)" radius="12px" />
@@ -94,44 +95,44 @@
           {:else}
             <Seek
               label="Seek"
-              value={player.position}
-              max={player.duration || t.duration}
-              onchange={(v) => player.seek(v)}
+              value={deck.position}
+              max={deck.duration || t.duration}
+              onchange={(v) => deck.seek(v)}
             />
             <div class="times">
-              <span>{formatTime(player.position)}</span>
-              <span>{formatTime(player.duration || t.duration)}</span>
+              <span>{formatTime(deck.position)}</span>
+              <span>{formatTime(deck.duration || t.duration)}</span>
             </div>
           {/if}
           <div class="ctl">
             <button
               class="icon"
-              class:on={player.shuffle}
+              class:on={deck.shuffle}
               aria-label="Shuffle"
-              onclick={() => player.toggleShuffle()}
+              onclick={() => deck.toggleShuffle()}
             >
               <Icon name="shuffle" size={20} />
             </button>
-            <button class="icon" aria-label="Previous" onclick={() => player.prev()}>
+            <button class="icon" aria-label="Previous" onclick={() => deck.prev()}>
               <Icon name="prev" size={26} />
             </button>
             <button
               class="big"
-              aria-label={player.playing ? 'Pause' : 'Play'}
-              onclick={() => player.toggle()}
+              aria-label={deck.playing ? 'Pause' : 'Play'}
+              onclick={() => deck.toggle()}
             >
-              <PlayIcon playing={player.playing} size={28} />
+              <PlayIcon playing={deck.playing} size={28} />
             </button>
-            <button class="icon" aria-label="Next" onclick={() => player.next()}>
+            <button class="icon" aria-label="Next" onclick={() => deck.next()}>
               <Icon name="next" size={26} />
             </button>
             <button
               class="icon"
-              class:on={player.repeat !== 'off'}
+              class:on={deck.repeat !== 'off'}
               aria-label="Repeat"
-              onclick={() => player.cycleRepeat()}
+              onclick={() => deck.cycleRepeat()}
             >
-              <Icon name={player.repeat === 'one' ? 'repeat-one' : 'repeat'} size={20} />
+              <Icon name={deck.repeat === 'one' ? 'repeat-one' : 'repeat'} size={20} />
             </button>
           </div>
         </div>

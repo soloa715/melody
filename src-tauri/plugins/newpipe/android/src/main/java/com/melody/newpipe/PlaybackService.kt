@@ -31,6 +31,7 @@ class PlaybackService : Service() {
   }
 
   private var session: MediaSession? = null
+  private var wifi: android.net.wifi.WifiManager.WifiLock? = null
   private var title = ""
   private var artist = ""
   private var playing = false
@@ -84,7 +85,28 @@ class PlaybackService : Service() {
       }
     }
     show()
+    keepWifi(playing)
     return START_NOT_STICKY
+  }
+
+  /** Keeps Wi-Fi awake while music plays, so songs load and other devices can control it. */
+  private fun keepWifi(on: Boolean) {
+    try {
+      if (on && wifi == null) {
+        val m = applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+        @Suppress("DEPRECATION")
+        wifi = m.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "melody:playback")
+          .apply {
+            setReferenceCounted(false)
+            acquire()
+          }
+      } else if (!on) {
+        wifi?.release()
+        wifi = null
+      }
+    } catch (e: Exception) {
+      android.util.Log.w("Melody", "Wi-Fi lock: ${e.message}")
+    }
   }
 
   private fun show() {
@@ -204,6 +226,7 @@ class PlaybackService : Service() {
 
   override fun onDestroy() {
     running = false
+    keepWifi(false)
     session?.release()
     session = null
     super.onDestroy()

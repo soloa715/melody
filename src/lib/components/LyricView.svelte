@@ -7,7 +7,7 @@
   import { onDestroy } from 'svelte';
   import { findEmphasis } from '../emphasis';
   import { currentLineIndex, type Lyrics } from '../lyrics';
-  import { player } from '../player.svelte';
+  import { deck } from '../deck.svelte';
   import { settings } from '../state.svelte';
   import { ui } from '../ui.svelte';
 
@@ -41,7 +41,7 @@
   function tick() {
     raf = requestAnimationFrame(tick);
     if (!lyrics.synced || !container) return;
-    const t = player.now();
+    const t = deck.at();
     const idx = currentLineIndex(lyrics, t);
     if (idx !== lineIdx) {
       // Reset the line we're leaving so it shows fully sung.
@@ -96,7 +96,7 @@
 
   function seekLine(i: number) {
     if (!lyrics.synced) return;
-    player.seek(lyrics.lines[i].start);
+    deck.seek(lyrics.lines[i].start);
     userScrolledAt = 0;
   }
 </script>

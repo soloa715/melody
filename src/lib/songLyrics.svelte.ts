@@ -4,7 +4,7 @@
 import { untrack } from 'svelte';
 import { api, type LyricsChoice, type Track } from './api';
 import { parseLyrics, type Lyrics } from './lyrics';
-import { player } from './player.svelte';
+import { deck } from './deck.svelte';
 import { settings, toast } from './state.svelte';
 
 const stamp = (t: number) => {
@@ -43,7 +43,7 @@ class SongLyrics {
   }
 
   async load(online: boolean) {
-    const track = player.current;
+    const track = deck.current;
     if (!track) return;
     const id = track.id;
     this.lyrics = null;
@@ -57,17 +57,17 @@ class SongLyrics {
       // Online matching needs the song's length to tell same-named songs apart; songs
       // from search often only learn it once playback starts.
       if (online && !snap.duration) {
-        for (let i = 0; i < 20 && !player.duration && player.current?.id === id; i++)
+        for (let i = 0; i < 20 && !deck.duration && deck.current?.id === id; i++)
           await new Promise((r) => setTimeout(r, 250));
-        if (player.current?.id !== id) return;
-        if (isFinite(player.duration)) snap.duration = player.duration;
+        if (deck.current?.id !== id) return;
+        if (isFinite(deck.duration)) snap.duration = deck.duration;
       }
       const found = await api.getLyrics(snap, online);
-      if (player.current?.id !== id) return;
+      if (deck.current?.id !== id) return;
       if (found) this.show(found.text, found.source);
       else this.status = 'none';
     } catch (e) {
-      if (player.current?.id === id) this.status = 'error';
+      if (deck.current?.id === id) this.status = 'error';
       console.warn(e);
     }
   }
@@ -81,7 +81,7 @@ class SongLyrics {
   }
 
   async saveEdit() {
-    const t = player.current;
+    const t = deck.current;
     if (!t) return;
     await api.saveLyrics(t.id, this.draft);
     this.show(this.draft, 'saved');
@@ -90,7 +90,7 @@ class SongLyrics {
   }
 
   async startPick() {
-    const t = player.current;
+    const t = deck.current;
     if (!t) return;
     this.editing = false;
     this.picking = true;
@@ -105,7 +105,7 @@ class SongLyrics {
     if (!this.pickQuery.trim()) return;
     this.pickBusy = true;
     try {
-      const length = player.duration || player.current?.duration || 0;
+      const length = deck.duration || deck.current?.duration || 0;
       this.choices = await api.lyricsChoices(this.pickQuery, length);
     } catch (e) {
       this.choices = [];
@@ -116,12 +116,12 @@ class SongLyrics {
   }
 
   async choose(c: LyricsChoice) {
-    const id = player.current?.id;
+    const id = deck.current?.id;
     if (!id) return;
     this.pickBusy = true;
     try {
       const found = await api.chooseLyrics(id, c.id);
-      if (player.current?.id !== id) return;
+      if (deck.current?.id !== id) return;
       this.picking = false;
       if (found.text.trim()) this.show(found.text, found.source);
       else {
@@ -137,7 +137,7 @@ class SongLyrics {
   }
 
   async hide() {
-    const t = player.current;
+    const t = deck.current;
     if (!t) return;
     await api.saveLyrics(t.id, '');
     this.picking = false;
@@ -147,7 +147,7 @@ class SongLyrics {
   }
 
   async refetch() {
-    const t = player.current;
+    const t = deck.current;
     if (!t) return;
     await api.deleteSavedLyrics(t.id);
     this.load(true);

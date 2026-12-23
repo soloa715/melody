@@ -1,19 +1,20 @@
 <script lang="ts">
   // The small player above the tabs. Swipe it sideways to change songs, up to open it.
-  import { player } from '../player.svelte';
+  import { deck } from '../deck.svelte';
   import { nav } from '../state.svelte';
   import { theme } from '../extras.svelte';
   import { drag, haptic, type DragInfo } from '../ui.svelte';
   import Cover from './Cover.svelte';
   import Heart from './Heart.svelte';
   import Icon from './Icon.svelte';
+  import PlayingOn from './PlayingOn.svelte';
   import PlayIcon from './PlayIcon.svelte';
 
-  let t = $derived(player.current);
+  let t = $derived(deck.current);
   let dx = $state(0);
   let dragging = $state(false);
   let pct = $derived(
-    player.duration > 0 ? Math.min(1, Math.max(0, player.position / player.duration)) : 0,
+    deck.duration > 0 ? Math.min(1, Math.max(0, deck.position / deck.duration)) : 0,
   );
 
   function move(d: DragInfo) {
@@ -28,12 +29,13 @@
       if (d.dy < -24) nav.nowPlaying = true;
     } else if (Math.abs(d.dx) > 70 || Math.abs(d.vx) > 0.5) {
       haptic();
-      if (d.dx < 0) player.next();
-      else player.prev();
+      if (d.dx < 0) deck.next();
+      else deck.prev();
     }
   }
 </script>
 
+<PlayingOn />
 {#if t}
   <div
     class="bar"
@@ -52,7 +54,7 @@
             <Cover art={t.art} seed={t.album || t.title} size="44px" radius="9px" />
             <span class="text">
               <b dir="auto">{t.title}</b>
-              <span class:err={player.error} dir="auto">{player.error ?? t.artist}</span>
+              <span class:err={deck.error} dir="auto">{deck.error ?? t.artist}</span>
             </span>
           </div>
         {/key}
@@ -61,13 +63,13 @@
     <Heart track={t} size={20} />
     <button
       class="icon play"
-      class:busy={player.buffering}
-      aria-label={player.playing ? 'Pause' : 'Play'}
-      onclick={() => (haptic(), player.toggle())}
+      class:busy={deck.buffering}
+      aria-label={deck.playing ? 'Pause' : 'Play'}
+      onclick={() => (haptic(), deck.toggle())}
     >
-      <PlayIcon playing={player.playing} size={24} />
+      <PlayIcon playing={deck.playing} size={24} />
     </button>
-    <button class="icon" aria-label="Next" onclick={() => (haptic(), player.next())}>
+    <button class="icon" aria-label="Next" onclick={() => (haptic(), deck.next())}>
       <Icon name="next" size={22} />
     </button>
     <i class="progress" style:transform="scaleX({pct})"></i>

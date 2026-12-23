@@ -2,12 +2,12 @@
   // The lyrics of the playing song, or what to do when there are none.
   import { isLive } from '../api';
   import { formatTime } from '../format';
-  import { player } from '../player.svelte';
+  import { deck } from '../deck.svelte';
   import { songLyrics as s } from '../songLyrics.svelte';
   import { settings } from '../state.svelte';
   import LyricView from './LyricView.svelte';
 
-  let t = $derived(player.current);
+  let t = $derived(deck.current);
   $effect(() => s.follow(t?.id));
 </script>
 

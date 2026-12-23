@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
   import { nav } from '../state.svelte';
   import { formatTime } from '../format';
@@ -8,15 +9,17 @@
   import Heart from './Heart.svelte';
   import Icon from './Icon.svelte';
   import PlayIcon from './PlayIcon.svelte';
+  import PlayingOn from './PlayingOn.svelte';
   import Seek from './Seek.svelte';
   import { setMini } from '../extras.svelte';
 
-  let t = $derived(player.current);
+  let t = $derived(deck.current);
   let volIcon = $derived(
-    player.muted || player.volume === 0 ? 'mute' : player.volume < 0.5 ? 'volume-low' : 'volume',
+    deck.muted || deck.volume === 0 ? 'mute' : deck.volume < 0.5 ? 'volume-low' : 'volume',
   );
 </script>
 
+<PlayingOn />
 <footer class="bar">
   <div class="now">
     {#if t}
@@ -37,51 +40,51 @@
     <div class="controls">
       <button
         class="icon small"
-        class:on={player.shuffle}
+        class:on={deck.shuffle}
         aria-label="Shuffle"
         title="Shuffle (S)"
-        onclick={() => player.toggleShuffle()}
+        onclick={() => deck.toggleShuffle()}
       >
         <Icon name="shuffle" size={18} />
       </button>
-      <button class="icon" aria-label="Previous" onclick={() => player.prev()}>
+      <button class="icon" aria-label="Previous" onclick={() => deck.prev()}>
         <Icon name="prev" size={20} />
       </button>
       <button
         class="playpause"
-        class:busy={player.buffering}
-        aria-label={player.playing ? 'Pause' : 'Play'}
+        class:busy={deck.buffering}
+        aria-label={deck.playing ? 'Pause' : 'Play'}
         disabled={!t}
-        onclick={() => player.toggle()}
+        onclick={() => deck.toggle()}
       >
-        <PlayIcon playing={player.playing} />
+        <PlayIcon playing={deck.playing} />
       </button>
-      <button class="icon" aria-label="Next" onclick={() => player.next()}>
+      <button class="icon" aria-label="Next" onclick={() => deck.next()}>
         <Icon name="next" size={20} />
       </button>
       <button
         class="icon small"
-        class:on={player.repeat !== 'off'}
-        aria-label="Repeat: {player.repeat}"
+        class:on={deck.repeat !== 'off'}
+        aria-label="Repeat: {deck.repeat}"
         title="Repeat (R)"
-        onclick={() => player.cycleRepeat()}
+        onclick={() => deck.cycleRepeat()}
       >
-        <Icon name={player.repeat === 'one' ? 'repeat-one' : 'repeat'} size={18} />
+        <Icon name={deck.repeat === 'one' ? 'repeat-one' : 'repeat'} size={18} />
       </button>
     </div>
     <div class="progress">
-      <span class="time">{formatTime(player.position)}</span>
+      <span class="time">{formatTime(deck.position)}</span>
       {#if isLive(t)}
         <div class="live">LIVE</div>
       {:else}
         <Seek
           label="Seek"
-          value={player.position}
-          max={player.duration || t?.duration || 0}
-          onchange={(v) => player.seek(v)}
+          value={deck.position}
+          max={deck.duration || t?.duration || 0}
+          onchange={(v) => deck.seek(v)}
         />
       {/if}
-      <span class="time">{isLive(t) ? '' : formatTime(player.duration || t?.duration || 0)}</span>
+      <span class="time">{isLive(t) ? '' : formatTime(deck.duration || t?.duration || 0)}</span>
     </div>
   </div>
 
@@ -113,21 +116,23 @@
     >
       <Icon name="queue" size={18} />
     </button>
-    <button
-      class="icon small"
-      class:on={nav.soundOpen ||
-        player.fx.eqOn ||
-        player.sleepAt !== null ||
-        player.sleepEndOfTrack}
-      aria-label="Sound"
-      title="Equalizer, crossfade, speed, sleep timer (E)"
-      onclick={() => ((nav.soundOpen = !nav.soundOpen), (nav.queueOpen = false))}
-    >
-      <Icon
-        name={player.sleepAt !== null || player.sleepEndOfTrack ? 'moon' : 'sliders'}
-        size={18}
-      />
-    </button>
+    {#if !deck.peer}
+      <button
+        class="icon small"
+        class:on={nav.soundOpen ||
+          player.fx.eqOn ||
+          player.sleepAt !== null ||
+          player.sleepEndOfTrack}
+        aria-label="Sound"
+        title="Equalizer, crossfade, speed, sleep timer (E)"
+        onclick={() => ((nav.soundOpen = !nav.soundOpen), (nav.queueOpen = false))}
+      >
+        <Icon
+          name={player.sleepAt !== null || player.sleepEndOfTrack ? 'moon' : 'sliders'}
+          size={18}
+        />
+      </button>
+    {/if}
     {#if !isPhone}
       <button
         class="icon small"
@@ -138,21 +143,22 @@
         <Icon name="mini" size={18} />
       </button>
     {/if}
-    <button class="icon small" aria-label="Mute" onclick={() => player.toggleMute()}>
+    <button class="icon small" aria-label="Mute" onclick={() => deck.toggleMute()}>
       <Icon name={volIcon} size={18} />
     </button>
     <div class="vol">
       <Seek
         label="Volume"
+        live
         step={0.01}
-        value={player.muted ? 0 : player.volume}
+        value={deck.muted ? 0 : deck.volume}
         max={1}
-        onchange={(v) => player.setVolume(v)}
+        onchange={(v) => deck.setVolume(v)}
       />
     </div>
   </div>
-  {#if player.error}
-    <div class="err">{player.error}</div>
+  {#if deck.error}
+    <div class="err">{deck.error}</div>
   {/if}
 </footer>
 

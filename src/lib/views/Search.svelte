@@ -5,6 +5,7 @@
   import { untrack } from 'svelte';
   import { api, type Item, type SearchResults, type Track } from '../api';
   import { library, menu, nav, trackMenu } from '../state.svelte';
+  import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
   import { prefetch } from '../ytdlp.svelte';
   import { formatTime } from '../format';
@@ -184,7 +185,7 @@
         {#each songs.slice(0, 5) as t, i (t.id)}
           <button
             class="song"
-            class:now={player.current?.id === t.id}
+            class:now={deck.current?.id === t.id}
             onclick={() => player.playTracks(songs, i)}
             onmouseenter={() => prefetch([t])}
             oncontextmenu={(e) => menu.show(e, trackMenu([t]), t)}

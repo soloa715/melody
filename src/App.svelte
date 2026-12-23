@@ -6,6 +6,7 @@
   import { updates } from './lib/updates.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import { prefetch, ytdlp } from './lib/ytdlp.svelte';
+  import { deck } from './lib/deck.svelte';
   import { player } from './lib/player.svelte';
   import { followBackButton, library, nav, settings, toast } from './lib/state.svelte';
   import Sidebar from './lib/components/Sidebar.svelte';
@@ -43,7 +44,8 @@
   import Recap from './lib/views/Recap.svelte';
   import MiniPlayer from './lib/components/MiniPlayer.svelte';
   import { remote, setMini, theme, updateArtAccent } from './lib/extras.svelte';
-  import './lib/sync.svelte';
+  import { imports } from './lib/imports.svelte';
+  import { devices } from './lib/sync.svelte';
   import { ms, ui } from './lib/ui.svelte';
   import PhoneBar from './lib/components/PhoneBar.svelte';
   import PhoneNowPlaying from './lib/components/PhoneNowPlaying.svelte';
@@ -76,6 +78,8 @@
       updates.start();
       player.init();
       remote.init();
+      devices.refresh();
+      imports.loadLinks();
       await library.refresh();
       // Android, first start: ask to read the phone's music and add its Music folder.
       if (isPhone && !library.folders.length && !localStorage.getItem('phone-music-asked')) {
@@ -109,7 +113,7 @@
 
   // Album-art colours follow the playing song.
   $effect(() => {
-    void player.current?.art;
+    void deck.current?.art;
     updateArtAccent();
   });
 
@@ -161,30 +165,30 @@
     const k = e.key;
     if (k === ' ' && !el.closest('button')) {
       e.preventDefault();
-      player.toggle();
+      deck.toggle();
     } else if (k === 'ArrowRight') {
       e.preventDefault();
-      if (ctrl) player.next();
-      else player.skip(5);
+      if (ctrl) deck.next();
+      else deck.skip(5);
     } else if (k === 'ArrowLeft') {
       e.preventDefault();
-      if (ctrl) player.prev();
-      else player.skip(-5);
+      if (ctrl) deck.prev();
+      else deck.skip(-5);
     } else if (k === 'ArrowUp' && !el.closest('[role=option]')) {
       e.preventDefault();
-      player.setVolume(player.volume + 0.05);
+      deck.setVolume(deck.volume + 0.05);
     } else if (k === 'ArrowDown' && !el.closest('[role=option]')) {
       e.preventDefault();
-      player.setVolume(player.volume - 0.05);
+      deck.setVolume(deck.volume - 0.05);
     } else if (ctrl && k.toLowerCase() === 'f') {
       e.preventDefault();
       nav.nowPlaying = false;
       document.querySelector<HTMLInputElement>('.side input[type=search]')?.focus();
     } else if (ctrl || e.altKey) {
       return;
-    } else if (k === 'm') player.toggleMute();
-    else if (k === 's') player.toggleShuffle();
-    else if (k === 'r') player.cycleRepeat();
+    } else if (k === 'm') deck.toggleMute();
+    else if (k === 's') deck.toggleShuffle();
+    else if (k === 'r') deck.cycleRepeat();
     else if (k === 'l') nav.nowPlaying = !nav.nowPlaying;
     else if (k === 'q') ((nav.queueOpen = !nav.queueOpen), (nav.soundOpen = false));
     else if (k === 'e') ((nav.soundOpen = !nav.soundOpen), (nav.queueOpen = false));
@@ -301,7 +305,7 @@
     {#if !ui.compact}<div class="player"><PlayerBar /></div>{/if}
   </div>
   {#if ui.compact}
-    {#if nav.nowPlaying && player.current}<PhoneNowPlaying />{/if}
+    {#if nav.nowPlaying && deck.current}<PhoneNowPlaying />{/if}
     {#if nav.queueOpen}
       <Sheet label="Queue" tall onclose={() => (nav.queueOpen = false)}><QueuePanel /></Sheet>
     {/if}

@@ -69,6 +69,7 @@ The Google Cloud project needs the Google Drive API turned on, and the app publi
 - 🎧 **Auto DJ** (Sound panel): when the queue runs out, Melody keeps going with similar songs from your library, by artist, genre and era, skipping what you just heard.
 - 📊 **Recap**: hours listened, top songs, artists, albums and genres, and when in the day you listen, for the last 7 or 30 days, this year or all time.
 - 🪟 **Mini player** (P, or the button next to the volume): a small always-on-top window with cover, controls and seek bar.
+- 🔁 **One player on all your devices**: while a paired phone or computer on your Wi-Fi plays, its song shows in the player of the others, with play, skip, seek, volume, shuffle, repeat, the queue and lyrics all working from there. Songs you pick play on that device; **Play here** brings the music over. Pair devices in Settings → Your devices; both need version 0.7.0 or newer.
 - 📱 **Phone remote** (Settings → Phone remote): open a link on any phone on the same Wi-Fi to play, pause, skip, seek and change volume. The link carries a random key; nothing to install.
 - 🎨 **Album-art colours** (Settings → Appearance): the accent colour follows the cover of the song that's playing.
 
@@ -76,7 +77,7 @@ The Google Cloud project needs the Google Drive API turned on, and the app publi
 
 - 🔎 **One search, like a streaming app**: type a song, artist or album in the sidebar and get clean results (top result, songs, artists, albums) from Deezer's free public catalogue, plus matches in your own library. Press play and Melody finds the best recording of that exact song (YouTube Music first, then YouTube, checking title, artist, version and length), remembers the match and plays it.
 - 💾 **Song cache**: songs you play, and the next ones in your queue, are saved on disk so they start instantly and replay offline. Settings → Song cache sets the size (2 GB by default) or turns it off; the songs played longest ago make room for new ones.
-- 🟢 **Spotify playlist import**: paste a public Spotify playlist or album link (Import & links, or the Spotify page). No Spotify account needed; each song becomes a catalogue song that plays from its best match.
+- 🟢 **Spotify playlist sync**: paste a public Spotify playlist or album link (Import & links, or the Spotify page). No Spotify account needed; each song becomes a catalogue song that plays from its best match. The playlist then follows Spotify: songs added, removed or moved there change in Melody too, checked at start and every 20 minutes, or right away with **Sync with Spotify**. Songs you add to or remove from the Melody copy stay that way, and nothing is changed on Spotify. Without a Spotify sign-in only the first 100 songs of a playlist can be read.
 
 - 📻 **Internet radio**: tens of thousands of stations from [Radio Browser](https://www.radio-browser.info), by genre, country or name, plus all [SomaFM](https://somafm.com) channels. Save favourite stations.
 - 🎙️ **Podcasts**: search the iTunes directory, subscribe, and pick up episodes where you stopped.
@@ -84,7 +85,7 @@ The Google Cloud project needs the Google Drive API turned on, and the app publi
 - 📁 **Shared folders (WebDAV)**: Nextcloud, ownCloud, Synology/QNAP/TrueNAS or any WebDAV share. Browse folders and play files with their cover art. (WebDAV has no tokens, so use an app password; it is kept on your computer.)
 
 - ▶️ **YouTube, YouTube Music, SoundCloud and more (yt-dlp)**: search YouTube, YouTube Music or SoundCloud, or paste a link from any site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports (Bandcamp, Mixcloud, Vimeo, playlists, albums, channels). Songs play as audio in Melody's own player, so the equalizer, crossfade, ReplayGain, visualizer and queue all apply. Right-click a YouTube song for **Start song radio** (YouTube's mix of similar songs) or **Save to library** (downloads the audio into your music folder, tagged, with cover art). Settings → yt-dlp installs yt-dlp and Deno (which YouTube needs) from their GitHub releases, verified against their SHA-256 sums, or uses a yt-dlp you installed. Playlist import also falls back to YouTube Music for songs it can't find elsewhere. Note: this goes against YouTube's and SoundCloud's terms of service; it's meant for personal listening. Without yt-dlp, YouTube falls back to the official embedded player (Data API key optional).
-- 🟢 **Spotify**: browse your playlists and liked songs, search, and play them on any Spotify app (this computer, phone or speaker) with Melody as the remote. **Copy to Melody** turns a Spotify playlist into a Melody playlist matched to music Melody can play. Needs Spotify Premium and your own free client id from the Spotify developer dashboard, with redirect URI `http://127.0.0.1:8766/callback`.
+- 🟢 **Spotify**: browse your playlists and liked songs, search, and play them on any Spotify app (this computer, phone or speaker) with Melody as the remote. **Sync to Melody** turns one or all of your Spotify playlists (and liked songs) into Melody playlists that follow them. Needs Spotify Premium and your own free client id from the Spotify developer dashboard, with redirect URI `http://127.0.0.1:8766/callback`.
 - ☁️ **SoundCloud**: with yt-dlp, search and links play in Melody's queue. Without it, links play in SoundCloud's official widget.
 
 - 🔗 **Links**: paste any stream, audio file or M3U/PLS playlist address and play it.
@@ -108,7 +109,7 @@ The installer already contains yt-dlp and Deno, so YouTube and the other yt-dlp 
 
 Build it yourself with the Android SDK and NDK: `bash scripts/android-build.sh`.
 
-Melody updates itself: it checks the latest GitHub release when it starts and every 12 hours, shows a banner when there's a new version, and **Install and restart** downloads it, checks it against the release's `SHA256SUMS`, installs it silently and starts the new version (Windows and AppImage; on macOS and .deb it opens the release page). Settings → Updates has **Check now**.
+Melody updates itself: it checks the latest GitHub release when it starts and every 12 hours, shows a banner when there's a new version, and **Install and restart** downloads it, checks it against the release's `SHA256SUMS`, installs it and starts the new version (Windows and AppImage; on macOS and .deb it opens the release page). Settings → Updates has **Check now**.
 
 **Making a release**: bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, and merge to `main`. [`.github/workflows/release.yml`](.github/workflows/release.yml) builds every platform and publishes release `v<version>` with checksums and notes from the merged pull requests.
 

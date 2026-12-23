@@ -109,6 +109,29 @@ export interface SyncNow {
   position: number;
   playing: boolean;
   at?: number;
+  /** Where `queue` starts in that device's whole queue. */
+  start?: number;
+  duration?: number;
+  /** Missing from older versions, which only know play, pause and skip. */
+  volume?: number | null;
+  muted?: boolean;
+  shuffle?: boolean;
+  repeat?: 'off' | 'all' | 'one' | '';
+  buffering?: boolean;
+}
+
+/** A button press for another device. */
+export interface SyncControl {
+  c:
+    | ('toggle' | 'play' | 'pause' | 'next' | 'prev' | 'seek' | 'volume' | 'mute')
+    | ('shuffle' | 'repeat' | 'jump' | 'remove' | 'move' | 'clear' | 'add' | 'add-next');
+  /** Volume (0 to 1), position in seconds, or place in the queue. */
+  v?: number;
+  /** The new place, for `move`. */
+  to?: number;
+  /** Title of the queue song meant. */
+  title?: string;
+  tracks?: Track[];
 }
 
 export interface SyncPeer {
@@ -205,6 +228,19 @@ export interface Count {
   detail: string;
   plays: number;
   art: string | null;
+}
+
+/** A playlist that follows one on Spotify. */
+export interface SpotifyLink {
+  playlist: string;
+  /** Its id on Spotify, or "liked". */
+  spotify: string;
+  name: string;
+  /** Unix seconds of the last look. */
+  checked: number;
+  error: string | null;
+  /** Without a Spotify sign-in only the first 100 songs can be read. */
+  partial: boolean;
 }
 
 export interface SpotifyStatus {
@@ -448,7 +484,12 @@ export const api = {
   ytdlpCheck: (uri: string) => call<void>('ytdlp_check', { uri }),
   ytdlpPrefetch: (uris: string[]) => call<void>('ytdlp_prefetch', { uris }),
   catalogSearch: (query: string) => call<SearchResults>('catalog_search', { query }),
-  importSpotifyLink: (link: string) => call<ImportResult>('import_spotify_link', { link }),
+  importSpotifyLink: (link: string, into: string | null = null) =>
+    call<ImportResult>('import_spotify_link', { link, into }),
+  spotifyLinks: () => call<SpotifyLink[]>('spotify_links'),
+  spotifyUnlink: (playlist: string) => call<void>('spotify_unlink', { playlist }),
+  /** Brings linked playlists (or one) up to date; answers how many changed. */
+  spotifySync: (playlist: string | null = null) => call<number>('spotify_sync', { playlist }),
   cacheInfo: () => call<CacheInfo>('cache_info'),
   setCache: (enabled: boolean, limitMb: number) =>
     call<void>('set_cache', { settings: { enabled, limit_mb: limitMb } }),
@@ -512,7 +553,10 @@ export const api = {
   syncNow: () => call<void>('sync_now'),
   syncPlayOn: (peerId: string, now: SyncNow) => call<void>('sync_play_on', { peerId, now }),
   syncTake: (peerId: string) => call<SyncNow | null>('sync_take', { peerId }),
-  syncControl: (peerId: string, c: string) => call<void>('sync_control', { peerId, c }),
+  syncControl: (peerId: string, control: SyncControl) =>
+    call<void>('sync_control', { peerId, control }),
+  /** Android's media volume (0 to 1), after setting it if given; null elsewhere. */
+  phoneVolume: (set?: number) => call<number | null>('phone_volume', { set: set ?? null }),
   driveSignIn: () => call<void>('drive_sign_in'),
   keepAwake: (on: boolean) => call<void>('keep_awake', { on }),
   driveSignOut: () => call<void>('drive_sign_out'),

@@ -45,7 +45,8 @@
     <h2>Import from Spotify</h2>
     <p class="muted">
       Paste the link of a public Spotify playlist or album (Share → Copy link). Each song plays from
-      the best match Melody finds for it. Without a Spotify sign-in, Spotify only shares the first
+      the best match Melody finds for it. A playlist keeps following Spotify: songs added, removed
+      or moved there change in Melody too. Without a Spotify sign-in, Spotify only shares the first
       100 songs; sign in on the Spotify page to bring in the whole list.
     </p>
     <form class="row" onsubmit={submitSpotify}>

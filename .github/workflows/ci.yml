@@ -160,6 +160,25 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npx tauri build ${{ matrix.args }}
+      # The in-app updater runs the installer this way over a running Melody.
+      - name: Updating closes Melody and starts it again
+        if: runner.os == 'Windows'
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem src-tauri/target/release/bundle/nsis/*-setup.exe)[0].FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $exe = (Get-ChildItem "$env:LOCALAPPDATA/Melody/melody.exe").FullName
+          $old = Start-Process $exe -PassThru
+          Start-Sleep 5
+          Start-Process $setup -ArgumentList '/P', '/UPDATE', '/R'
+          foreach ($i in 1..90) {
+            Start-Sleep 1
+            $new = Get-Process melody -ErrorAction SilentlyContinue | Where-Object Id -ne $old.Id
+            if ($new -and $old.HasExited) { "Restarted after $i s"; Stop-Process $new; exit 0 }
+          }
+          Get-Process | Where-Object Name -like '*melody*' | Format-Table
+          throw 'Melody did not start again after the update'
       - uses: actions/upload-artifact@v4
         with:
           name: melody-${{ matrix.name }}

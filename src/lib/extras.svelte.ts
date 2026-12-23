@@ -1,17 +1,9 @@
 // Web remote, mini player and album-art theme: small features that tie the player,
 // the window and the backend together.
 
-import {
-  api,
-  artUrl,
-  isLive,
-  isPhone,
-  isTauri,
-  onEvent,
-  type DiscordPresence,
-  type Track,
-} from './api';
+import { api, artUrl, isLive, isPhone, isTauri, type DiscordPresence, type Track } from './api';
 import { accentFromImage } from './artColor';
+import { deck } from './deck.svelte';
 import { isVideo, player } from './player.svelte';
 import { nav, settings, toast } from './state.svelte';
 
@@ -60,15 +52,6 @@ class RemoteControl {
 }
 
 export const remote = new RemoteControl();
-
-onEvent<{ c: string; v?: number }>('remote-command', ({ c, v }) => {
-  if (c === 'toggle') player.toggle();
-  else if (c === 'pause') player.pause();
-  else if (c === 'next') player.next();
-  else if (c === 'prev') player.prev();
-  else if (c === 'volume' && typeof v === 'number') player.setVolume(v);
-  else if (c === 'seek' && typeof v === 'number') player.seek(v);
-});
 
 // ---------- Discord status ----------
 
@@ -191,7 +174,7 @@ export const theme = $state({
 let lastArt: string | null = null;
 
 export async function updateArtAccent() {
-  const art = artUrl(player.current?.art);
+  const art = artUrl(deck.current?.art);
   if (art === lastArt) return;
   lastArt = art;
   const tint = art ? await accentFromImage(art) : null;

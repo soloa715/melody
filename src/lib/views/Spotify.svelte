@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type Item, type SpotifyStatus, type Track } from '../api';
-  import { library, nav, toast } from '../state.svelte';
+  import { nav, toast } from '../state.svelte';
   import { Loader } from '../loader.svelte';
   import { spotify } from '../outside.svelte';
   import { imports } from '../imports.svelte';
@@ -71,18 +71,12 @@
     if (q) tracks.run(() => api.spotifySearch(q));
   }
 
-  /** Builds a Melody playlist from the songs, matched to music Melody can play. */
-  async function copyToMelody(name: string, list: Track[]) {
-    const text = list.map((t) => `${t.artist.split(', ')[0]} - ${t.title}`).join('\n');
-    try {
-      const r = await api.importPlaylistText(name, text);
-      await library.refresh();
-      toast(`"${r.playlist.name}": found ${r.matched} of ${list.length} songs in your music`);
-      nav.go({ name: 'playlist', id: r.playlist.id });
-    } catch (err) {
-      toast(String(err), 'error');
-    }
-  }
+  /** The open list as a link: imported playlists follow Spotify. */
+  const openLink = $derived(open ? `spotify:playlist:${open.id}` : 'spotify:liked');
+  const followed = $derived(imports.links.find((l) => l.spotify === (open?.id ?? 'liked')));
+  const notYet = $derived(
+    (playlists.data ?? []).filter((p) => !imports.links.some((l) => l.spotify === p.id)),
+  );
 
   let st = $derived(spotify.state);
 
@@ -114,7 +108,8 @@
     <div>
       <b>Bring a playlist into Melody</b>
       <span class="muted">
-        Paste a public playlist or album link. No sign-in needed; songs play in Melody.
+        Paste a public playlist or album link. No sign-in needed; songs play in Melody, and
+        playlists keep following Spotify.
       </span>
     </div>
     <div class="import-row">
@@ -241,12 +236,35 @@
         emptyText="No playlists on this Spotify account."
       />
       {#if playlists.data && !playlists.loading}
+        <div class="bar">
+          {#if notYet.length}
+            <button
+              class="btn small primary"
+              disabled={imports.busy}
+              onclick={() => imports.spotifyAll(notYet)}
+            >
+              <Icon name="import" size={14} />
+              {notYet.length === playlists.data.length
+                ? 'Sync all to Melody'
+                : `Sync the other ${notYet.length}`}
+            </button>
+          {/if}
+          {#if imports.links.length}
+            <button class="btn small" disabled={!!imports.syncing} onclick={() => imports.sync()}>
+              <Icon name="refresh" size={14} />
+              {imports.syncing ? 'Checking Spotify…' : 'Check for changes now'}
+            </button>
+          {/if}
+          {#if imports.batch}<span class="muted" role="status">{imports.batch}</span>{/if}
+        </div>
         <div class="grid">
           {#each playlists.data as p (p.id)}
             <button class="card" onclick={() => openPlaylist(p)}>
               <Cover art={p.art} seed={p.title} />
               <span class="card-title">{p.title}</span>
-              <span class="card-sub">{p.subtitle}</span>
+              <span class="card-sub">
+                {imports.links.some((l) => l.spotify === p.id) ? 'In sync · ' : ''}{p.subtitle}
+              </span>
             </button>
           {/each}
         </div>
@@ -271,13 +289,23 @@
             <button class="btn small" onclick={() => spotify.play(tracks.data!, 0)}>
               <Icon name="play" size={14} /> Play on Spotify
             </button>
-            <button
-              class="btn small"
-              title="Make a Melody playlist with the songs you have in your library and servers"
-              onclick={() => copyToMelody(open?.title ?? 'Spotify liked songs', tracks.data!)}
-            >
-              <Icon name="import" size={14} /> Copy to Melody
-            </button>
+            {#if followed}
+              <button
+                class="btn small"
+                onclick={() => nav.go({ name: 'playlist', id: followed.playlist })}
+              >
+                <Icon name="refresh" size={14} /> In sync · open in Melody
+              </button>
+            {:else}
+              <button
+                class="btn small"
+                disabled={imports.busy}
+                title="Makes a Melody playlist that follows this one"
+                onclick={() => imports.spotify(openLink)}
+              >
+                <Icon name="import" size={14} /> Sync to Melody
+              </button>
+            {/if}
           </div>
         {/if}
         <TrackList tracks={tracks.data} />

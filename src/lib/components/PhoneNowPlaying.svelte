@@ -8,6 +8,7 @@
   import { theme } from '../extras.svelte';
   import { formatTime } from '../format';
   import { currentLineIndex } from '../lyrics';
+  import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
   import { songLyrics } from '../songLyrics.svelte';
   import { menu, nav, settings, trackMenu } from '../state.svelte';
@@ -20,7 +21,7 @@
   import Seek from './Seek.svelte';
   import Visualizer from './Visualizer.svelte';
 
-  let t = $derived(player.current);
+  let t = $derived(deck.current);
   let bg = $derived(settings.blurBackground ? artUrl(t?.art) : null);
   let view = $state<'cover' | 'lyrics'>('cover');
   $effect(() => songLyrics.follow(t?.id));
@@ -29,12 +30,12 @@
   let line = $derived.by(() => {
     const l = songLyrics.lyrics;
     if (!l?.synced) return '';
-    return l.lines[currentLineIndex(l, player.position)]?.text ?? '';
+    return l.lines[currentLineIndex(l, deck.position)]?.text ?? '';
   });
 
   // Reading along: don't let the screen go dark.
   let awake = $derived(
-    settings.lyricsAwake && view === 'lyrics' && !!songLyrics.lyrics && player.playing,
+    settings.lyricsAwake && view === 'lyrics' && !!songLyrics.lyrics && deck.playing,
   );
   $effect(() => {
     if (!awake) return;
@@ -68,8 +69,8 @@
   function step(to: 1 | -1) {
     way = to;
     haptic();
-    if (to > 0) player.next();
-    else player.prev();
+    if (to > 0) deck.next();
+    else deck.prev();
   }
 
   // Double-tap on the left or right half: 10 seconds back or on.
@@ -81,7 +82,7 @@
     const side = e.clientX < r.left + r.width / 2 ? -1 : 1;
     if (Date.now() - lastTap.at < 320 && lastTap.side === side && !isLive(t)) {
       haptic();
-      player.skip(10 * side);
+      deck.skip(10 * side);
       jump = { side, n: (jump?.side === side ? jump.n : 0) + 10 };
       clearTimeout(jumpTimer);
       jumpTimer = setTimeout(() => (jump = null), 700);
@@ -154,7 +155,7 @@
       {/if}
     {/key}
   </div>
-  {#if t && player.fx.visualizer !== 'off' && view === 'cover'}
+  {#if t && !deck.peer && player.fx.visualizer !== 'off' && view === 'cover'}
     <div class="viz"><Visualizer mode={player.fx.visualizer} /></div>
   {/if}
 
@@ -164,8 +165,13 @@
         <Icon name="down" size={26} />
       </button>
       <div class="from">
-        <span>Playing from</span>
-        <b dir="auto">{t.album || t.artist || 'Melody'}</b>
+        {#if deck.peer}
+          <span>Playing on</span>
+          <b dir="auto">{deck.peer.name}</b>
+        {:else}
+          <span>Playing from</span>
+          <b dir="auto">{t.album || t.artist || 'Melody'}</b>
+        {/if}
       </div>
       <button class="icon" aria-label="More" onclick={more}><Icon name="more" size={24} /></button>
     </header>
@@ -180,7 +186,7 @@
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
           <div
             class="art"
-            class:paused={!player.playing}
+            class:paused={!deck.playing}
             style:translate="{x}px 0"
             style:rotate="{x / 40}deg"
             onclick={tap}
@@ -247,27 +253,27 @@
         <div class="seek">
           <Seek
             label="Seek"
-            value={player.position}
-            max={player.duration || t.duration}
-            onchange={(v) => player.seek(v)}
+            value={deck.position}
+            max={deck.duration || t.duration}
+            onchange={(v) => deck.seek(v)}
           />
           <div class="times">
-            <time>{formatTime(player.position)}</time>
-            <time>{formatTime(player.duration || t.duration)}</time>
+            <time>{formatTime(deck.position)}</time>
+            <time>{formatTime(deck.duration || t.duration)}</time>
           </div>
         </div>
       {/if}
-      {#if player.error}<p class="err" transition:fade={{ duration: ms(150) }}>
-          {player.error}
+      {#if deck.error}<p class="err" transition:fade={{ duration: ms(150) }}>
+          {deck.error}
         </p>{/if}
 
       <div class="ctl">
         <button
           class="icon"
-          class:on={player.shuffle}
+          class:on={deck.shuffle}
           aria-label="Shuffle"
-          aria-pressed={player.shuffle}
-          onclick={() => (haptic(), player.toggleShuffle())}
+          aria-pressed={deck.shuffle}
+          onclick={() => (haptic(), deck.toggleShuffle())}
         >
           <Icon name="shuffle" size={22} />
         </button>
@@ -276,24 +282,44 @@
         </button>
         <button
           class="big"
-          class:busy={player.buffering}
-          aria-label={player.playing ? 'Pause' : 'Play'}
-          onclick={() => (haptic(), player.toggle())}
+          class:busy={deck.buffering}
+          aria-label={deck.playing ? 'Pause' : 'Play'}
+          onclick={() => (haptic(), deck.toggle())}
         >
-          <PlayIcon playing={player.playing} size={32} />
+          <PlayIcon playing={deck.playing} size={32} />
         </button>
         <button class="icon side" aria-label="Next" onclick={() => step(1)}>
           <Icon name="next" size={32} />
         </button>
         <button
           class="icon"
-          class:on={player.repeat !== 'off'}
-          aria-label="Repeat: {player.repeat}"
-          onclick={() => (haptic(), player.cycleRepeat())}
+          class:on={deck.repeat !== 'off'}
+          aria-label="Repeat: {deck.repeat}"
+          onclick={() => (haptic(), deck.cycleRepeat())}
         >
-          <Icon name={player.repeat === 'one' ? 'repeat-one' : 'repeat'} size={22} />
+          <Icon name={deck.repeat === 'one' ? 'repeat-one' : 'repeat'} size={22} />
         </button>
       </div>
+
+      {#if deck.peer && deck.peer.now.volume != null}
+        <div class="vol" transition:fade={{ duration: ms(200) }}>
+          <button
+            class="icon"
+            aria-label={deck.muted ? 'Unmute' : 'Mute'}
+            onclick={() => (haptic(), deck.toggleMute())}
+          >
+            <Icon name={deck.muted ? 'mute' : 'volume'} size={20} />
+          </button>
+          <Seek
+            label="Volume on {deck.peer.name}"
+            live
+            step={0.01}
+            value={deck.muted ? 0 : deck.volume}
+            max={1}
+            onchange={(v) => deck.setVolume(v)}
+          />
+        </div>
+      {/if}
 
       <div class="tools">
         <button
@@ -305,20 +331,22 @@
         <button onclick={() => (nav.queueOpen = true)}>
           <Icon name="queue" size={20} /><span>Queue</span>
         </button>
-        <button class:on={player.fx.eqOn} onclick={() => (nav.soundOpen = true)}>
-          <Icon name="sliders" size={20} /><span>Sound</span>
-        </button>
-        <button class:on={sleeping} onclick={sleepMenu}>
-          <Icon name="moon" size={20} />
-          <span>
-            {player.sleepAt !== null
-              ? sleepLabel(Math.max(0, player.sleepAt - now))
-              : player.sleepEndOfTrack
-                ? 'This song'
-                : 'Sleep'}
-          </span>
-        </button>
-        <button onclick={() => (nav.devicesOpen = true)}>
+        {#if !deck.peer}
+          <button class:on={player.fx.eqOn} onclick={() => (nav.soundOpen = true)}>
+            <Icon name="sliders" size={20} /><span>Sound</span>
+          </button>
+          <button class:on={sleeping} onclick={sleepMenu}>
+            <Icon name="moon" size={20} />
+            <span>
+              {player.sleepAt !== null
+                ? sleepLabel(Math.max(0, player.sleepAt - now))
+                : player.sleepEndOfTrack
+                  ? 'This song'
+                  : 'Sleep'}
+            </span>
+          </button>
+        {/if}
+        <button class:on={!!deck.peer} onclick={() => (nav.devicesOpen = true)}>
           <Icon name="devices" size={20} /><span>Devices</span>
         </button>
       </div>
@@ -565,6 +593,15 @@
     50% {
       opacity: 0.55;
     }
+  }
+  .vol {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .vol .icon {
+    padding: 8px;
+    margin-left: -8px;
   }
   .tools {
     display: flex;

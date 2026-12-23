@@ -12,6 +12,7 @@ mod scanner;
 mod server;
 mod smart;
 mod sources;
+mod spotify_sync;
 mod sync;
 mod updater;
 mod watcher;
@@ -215,6 +216,7 @@ pub fn run() {
                 app.handle().clone(),
                 app.state::<AppState>().http.clone(),
             );
+            tauri::async_runtime::spawn(commands::follow_spotify_always(app.handle().clone()));
             #[cfg(target_os = "android")]
             phone_buttons(app.handle().clone());
             #[cfg(desktop)]
@@ -253,6 +255,7 @@ pub fn run() {
             commands::choose_lyrics,
             commands::lyrics_query,
             commands::keep_awake,
+            commands::phone_volume,
             commands::sync_status,
             commands::sync_set_lan,
             commands::sync_set_name,
@@ -309,6 +312,9 @@ pub fn run() {
             commands::ytdlp_prefetch,
             commands::catalog_search,
             commands::import_spotify_link,
+            commands::spotify_links,
+            commands::spotify_unlink,
+            commands::spotify_sync,
             commands::cache_info,
             commands::set_cache,
             commands::clear_cache,

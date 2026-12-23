@@ -1,6 +1,7 @@
 // Making and changing playlists, shared by the sidebar and the phone's Library page.
 
 import { api, isPhone, pickSavePath } from './api';
+import { imports } from './imports.svelte';
 import { ask, library, menu, nav, toast } from './state.svelte';
 
 export async function newPlaylist() {
@@ -23,6 +24,15 @@ export function playlistMenu(e: MouseEvent, id: string, name: string) {
         }
       },
     },
+    imports.linkOf(id)
+      ? { label: 'Sync with Spotify now', action: () => imports.sync(id) }
+      : {
+          label: 'Follow a Spotify playlist…',
+          action: async () => {
+            const link = await ask('Follow a Spotify playlist', 'Link of the Spotify playlist');
+            if (link) await imports.spotify(link, id);
+          },
+        },
     // Android's save dialog doesn't give Melody a path it can write to.
     ...(isPhone
       ? []

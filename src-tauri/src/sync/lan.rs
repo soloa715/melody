@@ -7,8 +7,14 @@
 //! * Every request after that carries the key. `POST /exchange` swaps library docs (only
 //!   when they changed) and what each device is playing; `/play`, `/now` and `/control`
 //!   hand playback over and control the other device.
+//! * What plays shows on the other devices at once: each device keeps a `POST /watch`
+//!   open to the others, answered when something changes, and sends its own changes with
+//!   `POST /state` to devices that aren't watching. One direction is enough for both the
+//!   news and the controls, so a computer whose firewall blocks incoming connections
+//!   still works: commands for it wait in a mailbox its next `/watch` answer carries.
 
-use super::{build, merge, Doc, NowPlaying};
+use super::{build, localize, merge, Doc, NowPlaying};
+use crate::db::Track;
 use crate::db::{now, Db};
 use axum::{
     extract::{ConnectInfo, DefaultBodyLimit, State},
@@ -30,6 +36,10 @@ const SYNC_EVERY: Duration = Duration::from_secs(15);
 const CODE_LIFE: Duration = Duration::from_secs(300);
 /// A device not heard from for this long counts as away.
 const AWAY: Duration = Duration::from_secs(40);
+/// How long a `/watch` stays open without news.
+const WATCH: Duration = Duration::from_secs(20);
+/// Commands not picked up by then are dropped, so nothing happens out of the blue.
+const MAIL_LIFE: Duration = Duration::from_secs(8);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Peer {
@@ -90,10 +100,93 @@ struct PeerState {
     last_sync: Option<i64>,
     error: Option<String>,
     now: Option<NowPlaying>,
+    /// Which state of the peer `now` is, and when it arrived.
+    rev: u64,
+    now_at: Option<Instant>,
+    /// Fingerprint of the queue as the peer sent it.
+    queue: String,
+    /// When anything last came from the peer.
+    alive: Option<Instant>,
+    /// Open `/watch` requests from the peer.
+    watching: usize,
+    /// The last request to the peer didn't get through.
+    unreachable: bool,
+    /// Commands for the peer's next `/watch`.
+    mail: Vec<(Instant, Command)>,
     /// Digest of the doc last delivered to this peer.
     sent: Option<String>,
     /// Digest of the peer's doc last merged here.
     got: Option<String>,
+}
+
+/// What's playing here.
+struct Mine {
+    now: Option<NowPlaying>,
+    set: Instant,
+}
+
+/// A button press for another device.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Control {
+    pub c: String,
+    /// Volume (0 to 1), position in seconds, or place in the queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v: Option<f64>,
+    /// Second place in the queue, for `move`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<f64>,
+    /// Title of the queue song meant, in case the queue just changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Songs to queue, for `add` and `add-next`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracks: Vec<Track>,
+}
+
+impl Control {
+    fn valid(&self) -> bool {
+        let number = self.v.is_some_and(|v| v.is_finite() && v >= 0.0);
+        match self.c.as_str() {
+            "toggle" | "play" | "pause" | "next" | "prev" | "mute" | "shuffle" | "repeat"
+            | "clear" => true,
+            "volume" => number && self.v <= Some(1.0),
+            "seek" | "jump" | "remove" => number,
+            "move" => number && self.to.is_some_and(|v| v.is_finite() && v >= 0.0),
+            "add" | "add-next" => !self.tracks.is_empty(),
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Command {
+    Control(Control),
+    Play(NowPlaying),
+}
+
+#[derive(Serialize, Deserialize)]
+struct StateReq {
+    rev: u64,
+    now: Option<NowPlaying>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WatchReq {
+    /// The state this device already has.
+    have: u64,
+    /// Fingerprint of the queue it already has.
+    queue: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct WatchRes {
+    rev: u64,
+    now: Option<NowPlaying>,
+    /// `now` came without its queue, which the asking device has.
+    same_queue: bool,
+    #[serde(default)]
+    mail: Vec<Command>,
 }
 
 pub struct Lan {
@@ -106,7 +199,9 @@ pub struct Lan {
     enabled: Mutex<bool>,
     seen: Mutex<HashMap<String, Seen>>,
     code: Mutex<Option<(String, Instant, u32)>>,
-    now: Mutex<Option<NowPlaying>>,
+    mine: Mutex<Mine>,
+    /// Counts changes of `mine`. Starts at the clock, so it only grows across restarts.
+    rev: tokio::sync::watch::Sender<u64>,
     state: Mutex<HashMap<String, PeerState>>,
     poke: tokio::sync::Notify,
 }
@@ -135,6 +230,8 @@ struct ExchangeReq {
     /// Digest of the peer's doc that this device already has.
     have: Option<String>,
     now: Option<NowPlaying>,
+    #[serde(default)]
+    rev: u64,
     /// Google Drive sign-in to share, so it's set up on one device only.
     #[serde(default)]
     drive: Option<super::drive::Account>,
@@ -146,6 +243,8 @@ struct ExchangeRes {
     doc: Option<Doc>,
     digest: String,
     now: Option<NowPlaying>,
+    #[serde(default)]
+    rev: u64,
     #[serde(default)]
     drive: Option<super::drive::Account>,
 }
@@ -187,7 +286,11 @@ impl Lan {
             enabled: Mutex::new(enabled),
             seen: Default::default(),
             code: Default::default(),
-            now: Default::default(),
+            mine: Mutex::new(Mine {
+                now: None,
+                set: Instant::now(),
+            }),
+            rev: tokio::sync::watch::channel(now().max(1) as u64 * 1000).0,
             state: Default::default(),
             poke: tokio::sync::Notify::new(),
         })
@@ -233,15 +336,67 @@ impl Lan {
         let _ = self.db.lock().unwrap().kv_set("device_name", name);
     }
 
-    pub fn set_now(&self, now: Option<NowPlaying>) {
-        *self.now.lock().unwrap() = now.map(|mut n| {
-            n.at = crate::db::now();
+    /// Keeps what's playing here, and tells the other devices when it changed.
+    pub fn set_now(&self, next: Option<NowPlaying>) {
+        let next = next.map(|mut n| {
+            n.at = now();
             n
         });
+        let changed = {
+            let mut m = self.mine.lock().unwrap();
+            let before = m.now.take().map(|n| n.later(m.set.elapsed()));
+            let changed = match (&before, &next) {
+                (Some(a), Some(b)) => a.differs(b),
+                (a, b) => a.is_some() != b.is_some(),
+            };
+            *m = Mine {
+                now: next,
+                set: Instant::now(),
+            };
+            changed
+        };
+        if changed {
+            self.rev.send_modify(|r| *r += 1);
+        }
     }
 
+    /// What's playing here at this moment.
     pub fn now(&self) -> Option<NowPlaying> {
-        self.now.lock().unwrap().clone()
+        let m = self.mine.lock().unwrap();
+        m.now.clone().map(|n| n.later(m.set.elapsed()))
+    }
+
+    /// Takes in what a peer says it's playing. `same_queue`: it left the queue out
+    /// because this device has it.
+    fn heard(&self, peer: &str, rev: u64, now: Option<NowPlaying>, same_queue: bool) {
+        let key = now.as_ref().map(NowPlaying::queue_key).unwrap_or_default();
+        let known = {
+            let mut st = self.state.lock().unwrap();
+            let s = st.entry(peer.to_string()).or_default();
+            s.alive = Some(Instant::now());
+            // News can arrive twice, or late (rev 0: a version that doesn't count).
+            if rev != 0 && rev <= s.rev {
+                return;
+            }
+            same_queue || s.queue == key
+        };
+        let mut now = now;
+        if let (Some(n), false) = (&mut now, known) {
+            localize(&self.db.lock().unwrap(), &mut n.queue);
+        }
+        {
+            let mut st = self.state.lock().unwrap();
+            let s = st.entry(peer.to_string()).or_default();
+            if let (Some(n), true) = (&mut now, known) {
+                n.queue = s.now.take().map(|n| n.queue).unwrap_or_default();
+            } else {
+                s.queue = key;
+            }
+            s.now = now;
+            s.rev = rev;
+            s.now_at = Some(Instant::now());
+        }
+        self.emit("sync-now", ());
     }
 
     /// Asks for a sync with every device right away (after a change here).
@@ -284,11 +439,15 @@ impl Lan {
                         id: p.id.clone(),
                         name: p.name.clone(),
                         online: seen.get(&p.id).is_some_and(|s| s.at.elapsed() < AWAY)
-                            || s.and_then(|s| s.last_sync)
-                                .is_some_and(|t| now() - t < AWAY.as_secs() as i64),
+                            || s.and_then(|s| s.alive).is_some_and(|t| t.elapsed() < AWAY),
                         last_sync: s.and_then(|s| s.last_sync),
                         error: s.and_then(|s| s.error.clone()),
-                        now: s.and_then(|s| s.now.clone()),
+                        now: s
+                            .filter(|s| s.alive.is_some_and(|t| t.elapsed() < AWAY))
+                            .and_then(|s| {
+                                let by = s.now_at.map(|t| t.elapsed()).unwrap_or_default();
+                                s.now.clone().map(|n| n.later(by))
+                            }),
                     }
                 })
                 .collect(),
@@ -320,7 +479,7 @@ impl Lan {
 
     async fn build_doc(&self) -> anyhow::Result<Doc> {
         let db = self.db.clone();
-        let now = self.now.lock().unwrap().clone();
+        let now = self.now();
         tokio::task::spawn_blocking(move || build(&db.lock().unwrap(), now)).await?
     }
 
@@ -419,7 +578,8 @@ impl Lan {
         let req = ExchangeReq {
             name: self.name.lock().unwrap().clone(),
             port: *self.port.lock().unwrap(),
-            now: self.now.lock().unwrap().clone(),
+            rev: *self.rev.borrow(),
+            now: self.now(),
             doc: (sent.as_deref() != Some(&digest)).then_some(doc),
             have,
             drive: super::drive::account(&self.db),
@@ -441,12 +601,12 @@ impl Lan {
         if let Some(doc) = res.doc {
             self.merge_doc(doc).await?;
         }
+        self.heard(&p.id, res.rev, res.now, false);
         {
             let mut st = self.state.lock().unwrap();
             let s = st.entry(p.id.clone()).or_default();
             s.sent = Some(digest);
             s.got = Some(res.digest);
-            s.now = res.now;
             s.last_sync = Some(now());
             s.error = None;
         }
@@ -478,57 +638,197 @@ impl Lan {
 
     /// Plays this queue on another device.
     pub async fn play_on(&self, peer_id: &str, now: NowPlaying) -> anyhow::Result<()> {
-        let (p, addr) = self.reach(peer_id)?;
-        let r = self
-            .request(&p, &addr, "/play")
-            .timeout(Duration::from_secs(10))
-            .json(&now)
-            .send()
-            .await?;
-        anyhow::ensure!(
-            r.status().is_success(),
-            "{} didn't answer ({})",
-            p.name,
-            r.status()
-        );
-        Ok(())
+        self.command(peer_id, Command::Play(now)).await
     }
 
-    /// What another device is playing right now.
+    /// Presses a button (play, volume, seek…) on another device.
+    pub async fn control(&self, peer_id: &str, c: Control) -> anyhow::Result<()> {
+        anyhow::ensure!(c.valid(), "Unknown command");
+        self.command(peer_id, Command::Control(c)).await
+    }
+
+    /// Delivers a command: directly, or with the peer's open `/watch` when this device
+    /// can't connect to it (a firewall on the computer, usually).
+    async fn command(&self, peer_id: &str, cmd: Command) -> anyhow::Result<()> {
+        let (p, addr) = self.reach(peer_id)?;
+        let blocked = {
+            let st = self.state.lock().unwrap();
+            st.get(peer_id)
+                .is_some_and(|s| s.unreachable && s.watching > 0)
+        };
+        if blocked {
+            self.mail(peer_id, cmd);
+            return Ok(());
+        }
+        let req = match &cmd {
+            Command::Play(n) => self.request(&p, &addr, "/play").json(n),
+            Command::Control(c) => self.request(&p, &addr, "/control").json(c),
+        };
+        match req.timeout(Duration::from_secs(4)).send().await {
+            Ok(r) => {
+                self.reached(peer_id, true);
+                match r.status() {
+                    s if s.is_success() => Ok(()),
+                    StatusCode::UNAUTHORIZED => {
+                        anyhow::bail!("{} no longer knows this device. Pair again.", p.name)
+                    }
+                    StatusCode::BAD_REQUEST => {
+                        anyhow::bail!("{} needs the newest Melody for that", p.name)
+                    }
+                    s => anyhow::bail!("{} didn't answer ({s})", p.name),
+                }
+            }
+            Err(e) => {
+                self.reached(peer_id, false);
+                let watching = {
+                    let st = self.state.lock().unwrap();
+                    st.get(peer_id).is_some_and(|s| s.watching > 0)
+                };
+                // Not after a timeout with a connection: it may have arrived.
+                if watching && e.is_connect() {
+                    self.mail(peer_id, cmd);
+                    return Ok(());
+                }
+                log::info!("command for {}: {e}", p.name);
+                anyhow::bail!("{} can't be reached right now", p.name)
+            }
+        }
+    }
+
+    fn reached(&self, peer_id: &str, yes: bool) {
+        let mut st = self.state.lock().unwrap();
+        st.entry(peer_id.to_string()).or_default().unreachable = !yes;
+    }
+
+    fn mail(&self, peer_id: &str, cmd: Command) {
+        {
+            let mut st = self.state.lock().unwrap();
+            let s = st.entry(peer_id.to_string()).or_default();
+            s.mail.push((Instant::now(), cmd));
+        }
+        // Wakes the open requests; the state itself is the same.
+        self.rev.send_modify(|_| {});
+    }
+
+    /// Carries out a command from another device.
+    fn run(&self, from: &str, cmd: Command) -> bool {
+        match cmd {
+            Command::Control(mut c) => {
+                if !c.valid() {
+                    return false;
+                }
+                localize(&self.db.lock().unwrap(), &mut c.tracks);
+                self.emit("remote-command", c);
+            }
+            Command::Play(mut now) => {
+                localize(&self.db.lock().unwrap(), &mut now.queue);
+                self.emit("sync-play", serde_json::json!({ "from": from, "now": now }));
+            }
+        }
+        true
+    }
+
+    /// What another device is playing right now, with a queue that plays here.
     pub async fn now_on(&self, peer_id: &str) -> anyhow::Result<Option<NowPlaying>> {
         let (p, addr) = self.reach(peer_id)?;
         let r = self
             .request(&p, &addr, "/now")
-            .timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(4))
             .send()
-            .await?;
+            .await;
+        let r = match r {
+            Ok(r) => r,
+            Err(e) => {
+                // What it last told us will do.
+                let known = self.status().peers.into_iter().find(|s| s.id == peer_id);
+                return match known.and_then(|s| s.now) {
+                    Some(n) => Ok(Some(n)),
+                    None => Err(e.into()),
+                };
+            }
+        };
         anyhow::ensure!(
             r.status().is_success(),
             "{} didn't answer ({})",
             p.name,
             r.status()
         );
-        Ok(r.json().await?)
+        let mut now: Option<NowPlaying> = r.json().await?;
+        if let Some(n) = &mut now {
+            localize(&self.db.lock().unwrap(), &mut n.queue);
+        }
+        Ok(now)
     }
 
-    /// Play/pause, next, previous or pause on another device.
-    pub async fn control(&self, peer_id: &str, c: &str) -> anyhow::Result<()> {
-        let (p, addr) = self.reach(peer_id)?;
+    // ---------- live state ----------
+
+    /// Sends what's playing here to a peer that isn't watching.
+    async fn push_state(&self, p: &Peer) -> anyhow::Result<()> {
+        let addr = self
+            .addr_of(p)
+            .ok_or_else(|| anyhow::anyhow!("no address"))?;
+        let req = StateReq {
+            rev: *self.rev.borrow(),
+            now: self.now(),
+        };
         let r = self
-            .request(&p, &addr, "/control")
-            .timeout(Duration::from_secs(10))
-            .json(&serde_json::json!({ "c": c }))
+            .request(p, &addr, "/state")
+            .timeout(Duration::from_secs(4))
+            .json(&req)
+            .send()
+            .await;
+        self.reached(&p.id, r.is_ok());
+        r?;
+        Ok(())
+    }
+
+    /// Asks a peer for news and waits for it. Answers false when the peer is an older
+    /// version without `/watch`.
+    async fn watch_once(&self, p: &Peer) -> anyhow::Result<bool> {
+        let addr = self
+            .addr_of(p)
+            .ok_or_else(|| anyhow::anyhow!("no address"))?;
+        let req = {
+            let st = self.state.lock().unwrap();
+            let s = st.get(&p.id);
+            WatchReq {
+                have: s.map(|s| s.rev).unwrap_or(0),
+                queue: s
+                    .filter(|s| s.now.is_some())
+                    .map(|s| s.queue.clone())
+                    .unwrap_or_default(),
+            }
+        };
+        let r = self
+            .request(p, &addr, "/watch")
+            .timeout(WATCH + Duration::from_secs(8))
+            .json(&req)
             .send()
             .await?;
-        anyhow::ensure!(
-            r.status().is_success(),
-            "{} didn't answer ({})",
-            p.name,
-            r.status()
-        );
-        // Show the new state soon.
-        self.poke.notify_one();
-        Ok(())
+        if r.status() == StatusCode::NOT_FOUND {
+            return Ok(false);
+        }
+        anyhow::ensure!(r.status().is_success(), "watch: {}", r.status());
+        let res: WatchRes = r.json().await?;
+        self.heard(&p.id, res.rev, res.now, res.same_queue);
+        for cmd in res.mail {
+            self.run(&p.name, cmd);
+        }
+        Ok(true)
+    }
+
+    /// The peer went away: nothing plays there any more.
+    fn gone(&self, peer_id: &str) {
+        let had = {
+            let mut st = self.state.lock().unwrap();
+            let s = st.entry(peer_id.to_string()).or_default();
+            // It may come back with the same state.
+            s.rev = 0;
+            s.now.take().is_some()
+        };
+        if had {
+            self.emit("sync-now", ());
+        }
     }
 
     fn reach(&self, peer_id: &str) -> anyhow::Result<(Peer, String)> {
@@ -627,10 +927,10 @@ async fn exchange(
         Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
     };
     let digest = doc.digest();
+    lan.heard(&p.id, req.rev, req.now, false);
     {
         let mut st = lan.state.lock().unwrap();
         let s = st.entry(p.id.clone()).or_default();
-        s.now = req.now;
         s.last_sync = Some(now());
         s.error = None;
         if their_digest.is_some() {
@@ -649,7 +949,8 @@ async fn exchange(
         name: lan.name.lock().unwrap().clone(),
         doc: (req.have.as_deref() != Some(&digest)).then_some(doc),
         digest,
-        now: lan.now.lock().unwrap().clone(),
+        rev: *lan.rev.borrow(),
+        now: lan.now(),
         drive: super::drive::account(&lan.db),
     })
     .into_response()
@@ -659,10 +960,7 @@ async fn play(State(lan): State<Ctx>, headers: HeaderMap, Json(now): Json<NowPla
     let Some(p) = authed(&lan, &headers) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    lan.emit(
-        "sync-play",
-        serde_json::json!({ "from": p.name, "now": now }),
-    );
+    lan.run(&p.name, Command::Play(now));
     StatusCode::NO_CONTENT.into_response()
 }
 
@@ -670,23 +968,91 @@ async fn now_playing(State(lan): State<Ctx>, headers: HeaderMap) -> Response {
     if authed(&lan, &headers).is_none() {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    Json(lan.now.lock().unwrap().clone()).into_response()
-}
-
-#[derive(Deserialize)]
-struct Control {
-    c: String,
+    Json(lan.now()).into_response()
 }
 
 async fn control(State(lan): State<Ctx>, headers: HeaderMap, Json(c): Json<Control>) -> Response {
-    if authed(&lan, &headers).is_none() {
+    let Some(p) = authed(&lan, &headers) else {
         return StatusCode::UNAUTHORIZED.into_response();
-    }
-    if !matches!(c.c.as_str(), "toggle" | "next" | "prev" | "pause") {
+    };
+    if !lan.run(&p.name, Command::Control(c)) {
         return StatusCode::BAD_REQUEST.into_response();
     }
-    lan.emit("remote-command", serde_json::json!({ "c": c.c }));
     StatusCode::NO_CONTENT.into_response()
+}
+
+async fn state(State(lan): State<Ctx>, headers: HeaderMap, Json(s): Json<StateReq>) -> Response {
+    let Some(p) = authed(&lan, &headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    lan.heard(&p.id, s.rev, s.now, false);
+    StatusCode::NO_CONTENT.into_response()
+}
+
+/// Counts an open `/watch`, also when the other side hangs up halfway.
+struct Watching(Ctx, String);
+
+impl Watching {
+    fn new(lan: &Ctx, id: &str) -> Self {
+        let mut st = lan.state.lock().unwrap();
+        let s = st.entry(id.to_string()).or_default();
+        s.watching += 1;
+        s.alive = Some(Instant::now());
+        Self(lan.clone(), id.to_string())
+    }
+}
+
+impl Drop for Watching {
+    fn drop(&mut self) {
+        if let Some(s) = self.0.state.lock().unwrap().get_mut(&self.1) {
+            s.watching = s.watching.saturating_sub(1);
+        }
+    }
+}
+
+async fn watch(State(lan): State<Ctx>, headers: HeaderMap, Json(req): Json<WatchReq>) -> Response {
+    let Some(p) = authed(&lan, &headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    let _open = Watching::new(&lan, &p.id);
+    let mut news = lan.rev.subscribe();
+    let until = tokio::time::Instant::now() + WATCH;
+    let (rev, mail) = loop {
+        let rev = *news.borrow_and_update();
+        let mail: Vec<Command> = {
+            let mut st = lan.state.lock().unwrap();
+            let s = st.entry(p.id.clone()).or_default();
+            s.mail
+                .drain(..)
+                .filter(|(at, _)| at.elapsed() < MAIL_LIFE)
+                .map(|(_, c)| c)
+                .collect()
+        };
+        if rev != req.have || !mail.is_empty() {
+            break (rev, mail);
+        }
+        if !matches!(
+            tokio::time::timeout_at(until, news.changed()).await,
+            Ok(Ok(()))
+        ) {
+            break (rev, mail);
+        }
+    };
+    let mut now = lan.now();
+    let mut same_queue = false;
+    if let Some(n) = &mut now {
+        if n.queue_key() == req.queue {
+            n.queue.clear();
+            same_queue = true;
+        }
+    }
+    Json(WatchRes {
+        rev,
+        now,
+        same_queue,
+        mail,
+    })
+    .into_response()
 }
 
 async fn unpair(State(lan): State<Ctx>, headers: HeaderMap) -> Response {
@@ -707,6 +1073,8 @@ fn router(lan: Ctx) -> Router {
         .route("/play", post(play))
         .route("/now", post(now_playing).get(now_playing))
         .route("/control", post(control))
+        .route("/state", post(state))
+        .route("/watch", post(watch))
         .route("/unpair", post(unpair))
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .with_state(lan)
@@ -794,6 +1162,87 @@ async fn discovery(lan: Ctx) {
     }
 }
 
+/// Keeps a `/watch` open to every paired device on the network.
+async fn watch_peers(lan: Ctx) {
+    let mut open: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
+    let mut tick = tokio::time::interval(Duration::from_secs(2));
+    loop {
+        tick.tick().await;
+        let on = lan.enabled();
+        let ids: Vec<String> = lan.peers().into_iter().map(|p| p.id).collect();
+        open.retain(|id, task| {
+            let keep = on && ids.contains(id);
+            if !keep {
+                task.abort();
+            }
+            keep
+        });
+        if !on {
+            continue;
+        }
+        for id in ids {
+            let lan = lan.clone();
+            open.entry(id.clone())
+                .or_insert_with(|| tokio::spawn(watch_peer(lan, id)));
+        }
+    }
+}
+
+async fn watch_peer(lan: Ctx, id: String) {
+    let mut worked = false;
+    let mut wait = 1;
+    // Looked up every time: the address and the pairing can change.
+    while let Some(p) = lan.peer(&id) {
+        match lan.watch_once(&p).await {
+            Ok(true) => {
+                worked = true;
+                wait = 1;
+                continue;
+            }
+            Ok(false) => wait = 60,
+            Err(e) => {
+                let refused = e
+                    .downcast_ref::<reqwest::Error>()
+                    .is_some_and(reqwest::Error::is_connect);
+                if worked && refused {
+                    lan.gone(&id);
+                    worked = false;
+                }
+                wait = (wait * 2).min(10);
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(wait)).await;
+    }
+}
+
+/// Sends changes of what's playing here to devices that aren't watching.
+async fn push_changes(lan: Ctx) {
+    let mut news = lan.rev.subscribe();
+    while news.changed().await.is_ok() {
+        // A new song changes several things in a row.
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        news.borrow_and_update();
+        if !lan.enabled() {
+            continue;
+        }
+        for p in lan.peers() {
+            let watching = {
+                let st = lan.state.lock().unwrap();
+                st.get(&p.id).is_some_and(|s| s.watching > 0)
+            };
+            if watching {
+                continue;
+            }
+            let lan = lan.clone();
+            tokio::spawn(async move {
+                if let Err(e) = lan.push_state(&p).await {
+                    log::debug!("state for {}: {e}", p.name);
+                }
+            });
+        }
+    }
+}
+
 /// Starts the sync server, discovery and the regular sync.
 pub async fn start(lan: Ctx) -> anyhow::Result<()> {
     let listener = match tokio::net::TcpListener::bind(("0.0.0.0", PORT)).await {
@@ -803,6 +1252,8 @@ pub async fn start(lan: Ctx) -> anyhow::Result<()> {
     *lan.port.lock().unwrap() = listener.local_addr()?.port();
     tokio::spawn(serve(lan.clone(), listener));
     tokio::spawn(discovery(lan.clone()));
+    tokio::spawn(watch_peers(lan.clone()));
+    tokio::spawn(push_changes(lan.clone()));
     tokio::spawn(async move {
         loop {
             let _ = tokio::time::timeout(SYNC_EVERY, lan.poke.notified()).await;
@@ -903,6 +1354,198 @@ mod tests {
         // Removing the pairing on one side stops the other.
         pc.unpair("phone").await;
         assert!(phone.peers().is_empty());
+    }
+
+    async fn paired() -> (Ctx, Ctx) {
+        let (pc, phone) = (device("pc"), device("phone"));
+        let (a, b) = (serve_local(&pc).await, serve_local(&phone).await);
+        see(&phone, &pc, &a);
+        see(&pc, &phone, &b);
+        let code = pc.new_code();
+        phone.pair("pc", &code).await.unwrap();
+        (pc, phone)
+    }
+
+    fn song(title: &str, source: &str) -> Track {
+        Track {
+            id: format!("{source}-{title}"),
+            source: source.into(),
+            uri: format!("/phone/{title}.mp3"),
+            title: title.into(),
+            artist: "Someone".into(),
+            ..Default::default()
+        }
+    }
+
+    fn playing(titles: &[&str]) -> NowPlaying {
+        NowPlaying {
+            queue: titles.iter().map(|t| song(t, "youtube")).collect(),
+            playing: true,
+            volume: Some(0.5),
+            duration: 200.0,
+            ..Default::default()
+        }
+    }
+
+    fn shown(lan: &Ctx) -> Option<NowPlaying> {
+        lan.status().peers[0].now.clone()
+    }
+
+    async fn until(what: &str, f: impl Fn() -> bool) {
+        for _ in 0..60 {
+            if f() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("didn't happen within 3 s: {what}");
+    }
+
+    #[tokio::test]
+    async fn shows_what_the_other_device_plays_at_once() {
+        let (pc, phone) = paired().await;
+        for l in [&pc, &phone] {
+            tokio::spawn(watch_peers(l.clone()));
+            tokio::spawn(push_changes(l.clone()));
+        }
+        phone.set_now(Some(playing(&["One", "Two"])));
+        until("the PC shows the song", || shown(&pc).is_some()).await;
+        assert_eq!(shown(&pc).unwrap().queue[0].title, "One");
+
+        // The next song and a new volume, with the queue left out as it's the same.
+        phone.set_now(Some(NowPlaying {
+            index: 1,
+            volume: Some(0.9),
+            ..playing(&["One", "Two"])
+        }));
+        until("the PC shows the next song", || {
+            shown(&pc).is_some_and(|n| n.index == 1)
+        })
+        .await;
+        let n = shown(&pc).unwrap();
+        assert_eq!((n.queue.len(), n.volume), (2, Some(0.9)));
+
+        // And the other way round, then it stops.
+        pc.set_now(Some(playing(&["Three"])));
+        until("the phone shows the PC's song", || shown(&phone).is_some()).await;
+        pc.set_now(None);
+        until("the phone shows it stopped", || shown(&phone).is_none()).await;
+    }
+
+    #[tokio::test]
+    async fn one_way_is_enough_behind_a_firewall() {
+        let (pc, phone) = paired().await;
+        // The phone can't connect to the PC: nothing listens there.
+        see(&phone, &pc, "127.0.0.1:1");
+        let watching = {
+            let (pc, p) = (pc.clone(), pc.peer("phone").unwrap());
+            tokio::spawn(async move { pc.watch_once(&p).await })
+        };
+        // The first answer comes right away; the next request waits.
+        watching.await.unwrap().unwrap();
+        let p = pc.peer("phone").unwrap();
+        let waiting = {
+            let (pc, p) = (pc.clone(), p.clone());
+            tokio::spawn(async move {
+                let addr = pc.addr_of(&p).unwrap();
+                let req = WatchReq {
+                    have: pc.state.lock().unwrap()["phone"].rev,
+                    queue: String::new(),
+                };
+                let r = pc.request(&p, &addr, "/watch").json(&req).send().await;
+                r.unwrap().json::<WatchRes>().await.unwrap()
+            })
+        };
+        until("the PC is watching", || {
+            phone.state.lock().unwrap()["pc"].watching > 0
+        })
+        .await;
+        let volume = Control {
+            c: "volume".into(),
+            v: Some(0.3),
+            ..Default::default()
+        };
+        phone.control("pc", volume).await.unwrap();
+        let mail = waiting.await.unwrap().mail;
+        assert!(matches!(&mail[..], [Command::Control(c)] if c.v == Some(0.3)));
+
+        // Not watching any more: the person hears that it didn't work.
+        until("the PC stopped watching", || {
+            phone.state.lock().unwrap()["pc"].watching == 0
+        })
+        .await;
+        let next = Control {
+            c: "next".into(),
+            ..Default::default()
+        };
+        assert!(phone.control("pc", next).await.is_err());
+    }
+
+    #[test]
+    fn news_that_comes_late_is_ignored() {
+        let pc = device("pc");
+        pc.update_peer(Peer {
+            id: "phone".into(),
+            name: "phone".into(),
+            secret: "s".into(),
+            addr: None,
+        });
+        pc.heard("phone", 5, Some(playing(&["New"])), false);
+        pc.heard("phone", 4, Some(playing(&["Old"])), false);
+        assert_eq!(shown(&pc).unwrap().queue[0].title, "New");
+        pc.heard("phone", 6, None, false);
+        assert!(shown(&pc).is_none());
+    }
+
+    #[test]
+    fn only_real_changes_are_news() {
+        let pc = device("pc");
+        let rev = || *pc.rev.borrow();
+        let start = rev();
+        pc.set_now(Some(playing(&["One"])));
+        assert_eq!(rev(), start + 1);
+        // Playing on is no news; a jump and a volume change are.
+        pc.set_now(Some(playing(&["One"])));
+        assert_eq!(rev(), start + 1);
+        pc.set_now(Some(NowPlaying {
+            position: 60.0,
+            ..playing(&["One"])
+        }));
+        assert_eq!(rev(), start + 2);
+        pc.set_now(Some(NowPlaying {
+            position: 60.0,
+            volume: Some(0.1),
+            ..playing(&["One"])
+        }));
+        assert_eq!(rev(), start + 3);
+    }
+
+    #[test]
+    fn files_of_the_other_device_become_playable_here() {
+        let pc = device("pc");
+        let mut q = vec![song("On the phone", "local"), song("Online", "youtube")];
+        localize(&pc.db.lock().unwrap(), &mut q);
+        assert!(q[0].uri.starts_with("find:"), "{}", q[0].uri);
+        assert_eq!(q[0].title, "On the phone");
+        assert_eq!(q[1].uri, "/phone/Online.mp3");
+    }
+
+    #[test]
+    fn odd_commands_are_refused() {
+        let ok = |c: &str, v: Option<f64>| {
+            Control {
+                c: c.into(),
+                v,
+                ..Default::default()
+            }
+            .valid()
+        };
+        assert!(ok("volume", Some(1.0)) && ok("seek", Some(90.0)) && ok("mute", None));
+        assert!(!ok("volume", Some(1.5)) && !ok("volume", None) && !ok("seek", Some(-1.0)));
+        assert!(!ok("move", Some(1.0)) && !ok("add", None) && !ok("shutdown", None));
+        // What older versions send still works.
+        let c: Control = serde_json::from_str(r#"{"c":"toggle"}"#).unwrap();
+        assert!(c.valid());
     }
 
     #[tokio::test]
