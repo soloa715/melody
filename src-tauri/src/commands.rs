@@ -384,8 +384,8 @@ pub async fn make_lyrics(
 }
 
 #[tauri::command]
-pub fn stop_lyrics() {
-    transcribe::stop();
+pub fn stop_lyrics(number: u64) {
+    transcribe::stop(number);
 }
 
 /// The song's title and artist as a lyrics search would use them.

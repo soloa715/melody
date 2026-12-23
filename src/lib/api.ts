@@ -290,6 +290,8 @@ export interface SpeechJob {
   gpu: boolean;
   /** Only listen: the result times other lyrics and isn't saved. */
   draft: boolean;
+  /** Counts up with every job, to stop the right one. */
+  number: number;
 }
 
 export interface SpotifyStatus {
@@ -606,7 +608,7 @@ export const api = {
   ollamaModels: (address: string) => call<OllamaModel[]>('ollama_models', { address }),
   makeLyrics: (samples: ArrayBuffer, job: SpeechJob) =>
     callRaw<FoundLyrics>('make_lyrics', samples, job),
-  stopLyrics: () => call<void>('stop_lyrics'),
+  stopLyrics: (number: number) => call<void>('stop_lyrics', { number }),
   lyricsChoices: (query: string, duration: number) =>
     call<LyricsChoice[]>('lyrics_choices', { query, duration }),
   chooseLyrics: (trackId: string, id: number) =>
