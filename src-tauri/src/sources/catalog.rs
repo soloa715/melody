@@ -9,7 +9,7 @@ use crate::import::normalize;
 use crate::sources::ytdlp;
 use anyhow::{anyhow, Result};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 const API: &str = "https://api.deezer.com";
@@ -73,14 +73,25 @@ pub fn song(w: Wanted, art: Option<String>) -> Track {
 
 // ---------- Deezer ----------
 
-async fn get(http: &reqwest::Client, path: String) -> Result<Value> {
-    let v: Value = http
-        .get(format!("{API}{path}"))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+/// Deezer's code for "too many requests"; it allows 50 in 5 seconds.
+const TOO_MANY: i64 = 4;
+
+pub async fn get(http: &reqwest::Client, path: String) -> Result<Value> {
+    let mut tries = 0;
+    let v = loop {
+        let v: Value = http
+            .get(format!("{API}{path}"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        if v["error"]["code"].as_i64() != Some(TOO_MANY) || tries == 3 {
+            break v;
+        }
+        tries += 1;
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    };
     if let Some(e) = v.get("error") {
         let msg = e.get("message").and_then(Value::as_str).unwrap_or("error");
         return Err(anyhow!("The song catalogue answered: {msg}"));
@@ -426,6 +437,7 @@ const OTHER_VERSIONS: &[&str] = &[
     "instrumental",
     "cover",
     "remix",
+    "remake",
     "live",
     "acoustic",
     "slowed",
@@ -438,7 +450,103 @@ const OTHER_VERSIONS: &[&str] = &[
     "1 hour",
     "10 hours",
     "loop",
+    "backing track",
+    "reaction",
+    "tutorial",
+    "歌ってみた",
+    "ريمكس",
+    "רמיקס",
+    "קאבר",
+    "קריוקי",
+    "كاريوكي",
 ];
+
+/// Folds what differs in how a name is written: accents, and the Arabic letters and
+/// vowel marks people use interchangeably.
+fn plain(s: &str) -> String {
+    let mut out = String::new();
+    for c in normalize(&crate::names::fold(s)).chars() {
+        match c {
+            'أ' | 'إ' | 'آ' | 'ٱ' => out.push('ا'),
+            'ة' => out.push('ه'),
+            'ى' => out.push('ي'),
+            '\u{64b}'..='\u{652}' | '\u{640}' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The people in a credit such as "A, B & C", without spaces so channel names fit.
+fn credits(artist: &str) -> Vec<String> {
+    let mut all: Vec<String> = artist
+        .to_lowercase()
+        .replace(" feat. ", ",")
+        .replace(" ft. ", ",")
+        .replace(" x ", ",")
+        .split([',', '&', ';', '/'])
+        .map(|a| plain(a).replace(' ', ""))
+        .filter(|a| a.chars().count() >= 2 && a != "the" && a != "thecreator")
+        .collect();
+    let whole = plain(artist).replace(' ', "");
+    if !whole.is_empty() && !all.contains(&whole) {
+        all.push(whole);
+    }
+    all
+}
+
+/// Whether one of the wanted artists is named in a result.
+fn names_artist(w: &Wanted, t: &Track) -> bool {
+    let text = format!(
+        "{} {} {}",
+        t.artist,
+        t.album_artist.as_deref().unwrap_or(""),
+        t.title.replace(['(', ')', '[', ']'], " ")
+    );
+    let there = plain(&text).replace(' ', "");
+    credits(&w.artist).iter().any(|a| there.contains(a))
+}
+
+/// The parts of a title like "Kadabeen | شيرين - كدابين", which often holds the name in
+/// two scripts, or the artist or show next to it.
+fn parts(title: &str) -> Vec<String> {
+    title
+        .split(['|', '/', '-', '–', '—', ':', '"', '•'])
+        .map(|p| {
+            let p = plain(p);
+            // "El Kadabeen" and "Kadabeen" are the same name.
+            let bare = ["el ", "al ", "the "]
+                .iter()
+                .find_map(|a| p.strip_prefix(a));
+            bare.map(String::from).unwrap_or(p)
+        })
+        .filter(|p| p.chars().count() >= 2)
+        .collect()
+}
+
+/// A second, more forgiving look at a result `fit` turned down: one part of the title is
+/// the song's name, and either the artist is named or the length is the same.
+fn loosely(w: &Wanted, t: &Track) -> bool {
+    let other = |word: &&str| words(&t.title).contains(&format!(" {word} "));
+    let asked = |word: &&str| words(&w.title).contains(&format!(" {word} "));
+    if OTHER_VERSIONS
+        .iter()
+        .any(|v| !v.starts_with("lyric") && other(v) && !asked(v))
+    {
+        return false;
+    }
+    let artists = credits(&w.artist);
+    let want: Vec<String> = parts(&w.title)
+        .into_iter()
+        .filter(|p| !artists.contains(&p.replace(' ', "")))
+        .collect();
+    if !parts(&t.title).iter().any(|p| want.contains(p)) {
+        return false;
+    }
+    let same_length =
+        w.duration > 0.0 && t.duration > 0.0 && (t.duration - w.duration).abs() <= 3.0;
+    names_artist(w, t) || same_length
+}
 
 /// How well a search result's title and artist fit; None when it's another song.
 pub fn fit(w: &Wanted, t: &Track) -> Option<u32> {
@@ -472,7 +580,7 @@ pub fn fit(w: &Wanted, t: &Track) -> Option<u32> {
     ));
     if !wa.is_empty() && !ta.trim().is_empty() {
         let first = wa.split(" and ").next().unwrap_or(&wa);
-        if ta.contains(first) || normalize(&t.title).contains(first) {
+        if ta.contains(first) || normalize(&t.title).contains(first) || names_artist(w, t) {
             s += 4;
         } else if normalize(&format!("{} {}", t.artist, t.title)).contains(&want) {
             // "Artist - Title" uploads by someone else.
@@ -488,6 +596,15 @@ pub fn fit(w: &Wanted, t: &Track) -> Option<u32> {
         s += 1;
     }
     Some(s)
+}
+
+/// Whether a title says it is a live, karaoke, sped-up… version of a song.
+pub fn is_other_version(title: &str) -> bool {
+    let title = words(title);
+    OTHER_VERSIONS
+        .iter()
+        .filter(|w| !w.starts_with("lyric"))
+        .any(|w| title.contains(&format!(" {w} ")))
 }
 
 /// Lowercase words with a space on each side, for whole-word checks.
@@ -519,7 +636,73 @@ fn ranked<'a>(w: &Wanted, found: &'a [Track]) -> Vec<&'a Track> {
     c.into_iter().map(|(_, _, _, t)| t).collect()
 }
 
-/// Finds a recording of a catalogue song and returns its playable URI
+/// How far a recording's length may be from the catalogue's: another edit of the song
+/// is fine when nothing closer plays, a different recording isn't.
+const FAR: f64 = 45.0;
+
+/// A search result worth trying, and how many seconds its length may be off.
+#[derive(Clone)]
+struct Candidate {
+    uri: String,
+    allowed: f64,
+    /// Seconds off at which it still serves when nothing better plays.
+    spare: f64,
+}
+
+/// The results to try, best first.
+fn candidates(w: &Wanted, music: &[Track], videos: &[Track]) -> Vec<Candidate> {
+    let mut out: Vec<Candidate> = Vec::new();
+    let mut add = |t: &Track, allowed: f64, spare: f64| {
+        if !out.iter().any(|c| c.uri == t.uri) {
+            out.push(Candidate {
+                uri: t.uri.clone(),
+                allowed,
+                spare,
+            });
+        }
+    };
+    let off = |t: &Track| {
+        if w.duration > 0.0 && t.duration > 0.0 {
+            (t.duration - w.duration).abs()
+        } else {
+            0.0
+        }
+    };
+    // YouTube Music's song results are the official recordings; its quick results
+    // don't say how long they are or who sings, so looking them up has to tell.
+    for t in ranked(w, music).into_iter().take(3) {
+        add(t, 6.0, 20.0);
+    }
+    for t in ranked(w, videos).into_iter().take(4) {
+        add(t, 20.0, 20.0);
+    }
+    for t in music.iter().filter(|t| loosely(w, t)).take(2) {
+        add(t, 6.0, 20.0);
+    }
+    let mut rest: Vec<&Track> = videos
+        .iter()
+        .filter(|t| off(t) <= FAR && names_or_close(w, t, off(t)))
+        .filter(|t| loosely(w, t) || fit(w, t).is_some())
+        .collect();
+    rest.sort_by(|a, b| off(a).total_cmp(&off(b)));
+    for t in rest.into_iter().take(3) {
+        add(t, FAR, FAR);
+    }
+    out
+}
+
+fn names_or_close(w: &Wanted, t: &Track, off: f64) -> bool {
+    off <= 20.0 || names_artist(w, t)
+}
+
+/// Recordings that turned out not to play (removed, blocked in this country,
+/// age-restricted), so the next search picks another one.
+fn unplayable() -> &'static Mutex<HashSet<String>> {
+    static U: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    U.get_or_init(Default::default)
+}
+
+/// Finds a recording of a catalogue song that really plays and returns its URI
 /// (`youtube:<id>`). Answers are remembered so each song is searched for once.
 pub async fn source_for(db: &SharedDb, uri: &str) -> Result<String> {
     let w = parse_find(uri).ok_or_else(|| anyhow!("Not a catalogue song"))?;
@@ -532,25 +715,84 @@ pub async fn source_for(db: &SharedDb, uri: &str) -> Result<String> {
         found().lock().unwrap().insert(key, u.clone());
         return Ok(u);
     }
-    let q = format!("{} {}", w.artist, normalize(&w.title));
-    // YouTube Music's song results are the official recordings; its quick results
-    // don't say how long they are, so the first few are checked by looking them up.
-    let (music, videos) = tokio::join!(ytdlp::search("music", &q), ytdlp::search("youtube", &q));
-    let music = music.unwrap_or_default();
-    for t in ranked(&w, &music).into_iter().take(3) {
-        let Ok(s) = ytdlp::resolve(&t.uri).await else {
-            continue;
-        };
-        if w.duration <= 0.0 || s.duration <= 0.0 || (s.duration - w.duration).abs() <= 6.0 {
-            return Ok(remember(db, key, &t.uri));
+    let first = w.artist.split(", ").next().unwrap_or("");
+    let mut queries = vec![
+        format!("{} {}", w.artist, normalize(&w.title)),
+        format!("{} {first}", w.title),
+    ];
+    queries.dedup_by_key(|q| plain(q));
+    let mut trouble = None;
+    for q in queries {
+        let (music, videos) =
+            tokio::join!(ytdlp::search("music", &q), ytdlp::search("youtube", &q));
+        if let (Err(_), Err(e)) = (&music, &videos) {
+            return Err(anyhow!("{e}"));
+        }
+        let (music, videos) = (music.unwrap_or_default(), videos.unwrap_or_default());
+        match first_playable(&w, candidates(&w, &music, &videos)).await {
+            Ok(Some(u)) => return Ok(remember(db, key, &u)),
+            Ok(None) => {}
+            // Nothing on YouTube plays right now, so another search won't help.
+            Err(e) if ytdlp::is_general_trouble(&e.to_string()) => return Err(e),
+            Err(e) => trouble = Some(e),
         }
     }
-    let videos = videos?;
-    let best = ranked(&w, &videos)
-        .into_iter()
-        .next()
-        .ok_or_else(|| anyhow!("Couldn't find \"{}\" by {} to play", w.title, w.artist))?;
-    Ok(remember(db, key, &best.uri))
+    Err(trouble.unwrap_or_else(|| anyhow!("Couldn't find \"{}\" by {} to play", w.title, w.artist)))
+}
+
+/// The first candidate that plays and has the right length, or else the closest one that
+/// plays. The error says why the last one didn't.
+async fn first_playable(w: &Wanted, list: Vec<Candidate>) -> Result<Option<String>> {
+    let mut spare: Option<(f64, String)> = None;
+    let mut last = None;
+    let mut general = 0;
+    for c in list {
+        if unplayable().lock().unwrap().contains(&c.uri) {
+            continue;
+        }
+        let mut got = ytdlp::resolve(&c.uri).await;
+        // A hiccup of YouTube or the connection is often over a moment later.
+        if general == 0
+            && got
+                .as_ref()
+                .is_err_and(|e| ytdlp::is_general_trouble(&e.to_string()))
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
+            got = ytdlp::resolve(&c.uri).await;
+        }
+        let s = match got {
+            Ok(s) => s,
+            Err(e) => {
+                if ytdlp::is_general_trouble(&e.to_string()) {
+                    general += 1;
+                    // Once can be this one video; twice is everything.
+                    if general == 2 && spare.is_none() {
+                        return Err(e);
+                    }
+                } else {
+                    unplayable().lock().unwrap().insert(c.uri);
+                }
+                last = Some(e);
+                continue;
+            }
+        };
+        let off = if w.duration > 0.0 && s.duration > 0.0 {
+            (s.duration - w.duration).abs()
+        } else {
+            0.0
+        };
+        if off <= c.allowed {
+            return Ok(Some(c.uri));
+        }
+        if off <= c.spare && spare.as_ref().is_none_or(|(o, _)| off < *o) {
+            spare = Some((off, c.uri));
+        }
+    }
+    match (spare, last) {
+        (Some((_, u)), _) => Ok(Some(u)),
+        (None, Some(e)) => Err(e),
+        (None, None) => Ok(None),
+    }
 }
 
 fn remember(db: &SharedDb, key: String, uri: &str) -> String {
@@ -559,11 +801,17 @@ fn remember(db: &SharedDb, key: String, uri: &str) -> String {
     uri.to_string()
 }
 
-/// Forgets a match that turned out not to play, so the next try searches again.
-pub fn forget(db: &SharedDb, uri: &str) {
+/// Forgets a match that turned out not to play, so the next try finds another one.
+/// `why` is the reason; trouble with all of YouTube says nothing about the match.
+pub fn forget(db: &SharedDb, uri: &str, why: &str) {
+    if ytdlp::is_general_trouble(why) {
+        return;
+    }
     if let Some(w) = parse_find(uri) {
         let key = match_key(&w);
-        found().lock().unwrap().remove(&key);
+        if let Some(u) = found().lock().unwrap().remove(&key) {
+            unplayable().lock().unwrap().insert(u);
+        }
         let _ = db.lock().unwrap().kv_set(&key, "");
     }
 }
@@ -581,6 +829,109 @@ mod tests {
         );
         t.duration = duration;
         t
+    }
+
+    fn wanted(title: &str, artist: &str, duration: f64) -> Wanted {
+        Wanted {
+            title: title.into(),
+            artist: artist.into(),
+            duration,
+            ..Default::default()
+        }
+    }
+
+    /// The titles of the videos that would be tried, in order.
+    fn tried(w: &Wanted, videos: Vec<Track>) -> Vec<String> {
+        let videos: Vec<Track> = videos
+            .into_iter()
+            .enumerate()
+            .map(|(i, mut t)| {
+                t.uri = format!("youtube:{i}");
+                t
+            })
+            .collect();
+        candidates(w, &[], &videos)
+            .iter()
+            .map(|c| {
+                let t = videos.iter().find(|t| t.uri == c.uri).unwrap();
+                t.title.clone()
+            })
+            .collect()
+    }
+
+    // Results YouTube really gave for songs that used to say "Couldn't find".
+    #[test]
+    fn finds_names_in_two_scripts() {
+        let w = wanted("El Kadabeen", "Sherine", 248.0);
+        let yt = |t: &str, a: &str, d| yt(t, a, d);
+        assert_eq!(
+            tried(
+                &w,
+                vec![
+                    yt(
+                        "I Knew It – Liars (Kan 3lbali – Kadabeen) MIX 2026",
+                        "HOUARI",
+                        243.0
+                    ),
+                    yt("Kadabeen | شيرين - كدابين", "Sherine", 248.0),
+                ]
+            ),
+            ["Kadabeen | شيرين - كدابين"]
+        );
+        let w = wanted(
+            "يا حبيبنا | ريدبُل مزيكا صالونات",
+            "Red Bull Sika, Hakim, Houda",
+            220.0,
+        );
+        assert_eq!(
+            tried(
+                &w,
+                vec![yt("يا حبيبنا (كلمات) [Red Bull Sika]", "حكيم", 219.0)]
+            )
+            .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn another_edit_is_a_last_resort() {
+        let w = wanted("مكسرات", "Ahmed Saad", 151.0);
+        let lyrics = "مكسرات مع الكلمات / Ahmed Saad - Mekassarat";
+        assert_eq!(tried(&w, vec![yt(lyrics, "أحمد سعد", 181.0)]), [lyrics]);
+        // The same title by someone else at another length is another song.
+        let w = wanted("Edge of Sleep", "Dalby", 166.0);
+        assert!(tried(&w, vec![yt("Edge of Sleep", "Audiolaby", 340.0)]).is_empty());
+        assert!(tried(&w, vec![yt("Edge of Sleep", "Audiolaby", 195.0)]).is_empty());
+    }
+
+    #[test]
+    fn any_of_the_artists_will_do() {
+        let w = wanted("Tremendo", "Myke Towers, Rauw Alejandro", 200.0);
+        let named = yt("Tremendo", "Rauw Alejandro", 203.0);
+        let other = yt("Tremendo", "Somebody", 200.0);
+        assert_eq!(ranked(&w, &[other, named])[0].artist, "Rauw Alejandro");
+        assert_eq!(plain("أغنية"), plain("اغنيه"));
+    }
+
+    /// Needs the network and yt-dlp: MELODY_TEST_YTDLP=… cargo test -- --ignored finds_live
+    #[tokio::test]
+    #[ignore]
+    async fn finds_live() {
+        let Ok(bin) = std::env::var("MELODY_TEST_YTDLP") else {
+            return;
+        };
+        let _turn = ytdlp::TEST_LOCK.lock().await;
+        ytdlp::init(std::env::temp_dir().join("melody-live"), None, Some(bin));
+        let db: SharedDb = std::sync::Arc::new(Mutex::new(crate::db::Db::memory().unwrap()));
+        for w in [
+            wanted("نام الليل", "Fadel Chaker", 250.0),
+            wanted("مكسرات", "Ahmed Saad", 151.0),
+            wanted("step by step", "morning stroll", 130.0),
+            wanted("El Kadabeen", "Sherine", 248.0),
+        ] {
+            let got = source_for(&db, &find_uri(&w)).await;
+            println!("{} | {} -> {got:?}", w.artist, w.title);
+        }
     }
 
     #[test]

@@ -4,11 +4,16 @@
   import { formatTime } from '../format';
   import { deck } from '../deck.svelte';
   import { songLyrics as s } from '../songLyrics.svelte';
-  import { settings } from '../state.svelte';
+  import { nav, settings } from '../state.svelte';
+  import { speech } from '../speech.svelte';
   import LyricView from './LyricView.svelte';
 
   let t = $derived(deck.current);
   $effect(() => s.follow(t?.id));
+
+  function openSettings() {
+    nav.go({ name: 'settings' });
+  }
 </script>
 
 <div class="panel">
@@ -43,6 +48,16 @@
         {/if}
       </div>
       <div class="row">
+        {#if speech.ready}
+          <button
+            class="btn"
+            disabled={!!speech.job}
+            onclick={() => {
+              s.picking = false;
+              s.make();
+            }}>Write them by listening</button
+          >
+        {/if}
         <button class="btn" onclick={() => s.hide()}>No lyrics for this song</button>
         <button class="btn" onclick={() => (s.picking = false)}>Cancel</button>
       </div>
@@ -60,9 +75,20 @@
         <button class="btn primary" onclick={() => s.saveEdit()}>Save</button>
       </div>
     </div>
-  {:else if s.lyrics}
+  {:else if s.lyrics && !(speech.job && speech.job.id === t?.id)}
     <LyricView lyrics={s.lyrics} title={t?.title} />
     {#if s.lyrics.source}<span class="src">Lyrics: {s.lyrics.source}</span>{/if}
+  {:else if t && speech.job?.id === t.id}
+    <div class="empty">
+      <div class="listening" role="status">
+        <span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <p>
+          {speech.job.reading ? 'Reading the song…' : `Writing the lyrics… ${speech.job.percent}%`}
+        </p>
+        <progress max="100" value={speech.job.reading ? undefined : speech.job.percent}></progress>
+        <button class="btn small" onclick={() => speech.stop()}>Stop</button>
+      </div>
+    </div>
   {:else}
     <div class="empty">
       {#if s.status === 'loading'}
@@ -86,8 +112,20 @@
           {#if s.status === 'error' || !settings.autoFetchLyrics}
             <button class="btn" onclick={() => s.load(true)}>Search online</button>
           {/if}
+          {#if speech.ready}
+            <button class="btn primary" disabled={!!speech.job} onclick={() => s.make()}
+              >Write them by listening</button
+            >
+          {/if}
           <button class="btn" onclick={() => s.startEdit()}>Add lyrics</button>
         </div>
+        {#if speech.job}
+          <p class="hint">Listening to "{speech.job.title}" right now ({speech.job.percent}%).</p>
+        {:else if !speech.ready}
+          <button class="link" onclick={openSettings}
+            >Melody can write lyrics by listening. Set it up</button
+          >
+        {/if}
       {/if}
     </div>
   {/if}
@@ -107,6 +145,54 @@
   }
   .looking i {
     height: 24px;
+  }
+  .listening {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    width: min(100%, 260px);
+  }
+  .listening p {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  progress {
+    width: 100%;
+    height: 4px;
+    accent-color: var(--accent);
+  }
+  .bars {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 34px;
+  }
+  .bars i {
+    width: 5px;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--accent);
+    animation: listen 1s ease-in-out infinite alternate;
+  }
+  .bars i:nth-child(2) {
+    animation-delay: -0.35s;
+  }
+  .bars i:nth-child(3) {
+    animation-delay: -0.7s;
+  }
+  .bars i:nth-child(4) {
+    animation-delay: -0.15s;
+  }
+  @keyframes listen {
+    from {
+      transform: scaleY(0.25);
+    }
+  }
+  .link {
+    margin-top: 14px;
+    color: var(--accent);
+    font-size: 0.9em;
   }
   .src {
     position: absolute;

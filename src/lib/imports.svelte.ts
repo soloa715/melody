@@ -7,7 +7,9 @@ import {
   pickPlaylistFile,
   type ImportProgress,
   type ImportResult,
+  type SpotifyAuto,
   type SpotifyLink,
+  type SpotifyProgress,
 } from './api';
 import { player } from './player.svelte';
 import { playOutsideLink } from './outside.svelte';
@@ -65,12 +67,24 @@ class Imports {
   /** The playlist being synced, or "all". */
   syncing = $state<string | null>(null);
 
+  /** Bringing in all playlists of the signed-in Spotify account. */
+  auto = $state<SpotifyAuto>({ on: true, error: null });
+  /** The playlist Melody is reading from Spotify, also when it does so by itself. */
+  reading = $state<SpotifyProgress | null>(null);
+
+  async setAuto(on: boolean) {
+    this.auto.on = on;
+    await api.setSpotifyAuto(on);
+    if (on) await this.sync();
+  }
+
   linkOf(playlist: string) {
     return this.links.find((l) => l.playlist === playlist);
   }
 
   async loadLinks() {
     this.links = await api.spotifyLinks().catch(() => this.links);
+    this.auto = await api.spotifyAuto().catch(() => this.auto);
   }
 
   async sync(playlist: string | null = null) {
@@ -126,6 +140,9 @@ onEvent<ImportProgress>('import-progress', (p) => {
   imports.progress = p;
 });
 onEvent('spotify-synced', () => imports.loadLinks());
+onEvent<SpotifyProgress | null>('spotify-progress', (p) => {
+  imports.reading = p;
+});
 
 /** Asks for a web address and plays it: a stream, a file or an M3U/PLS playlist. */
 export async function playLink(url?: string) {

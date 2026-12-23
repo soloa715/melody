@@ -1,0 +1,146 @@
+// Lyrics written by listening to the song: a speech model on this computer, either one
+// Melody downloads and runs or one in the user's Ollama. The audio is decoded here, by
+// the same engine that plays it, and handed to the backend as plain samples.
+
+import {
+  api,
+  onEvent,
+  streamUrl,
+  type FoundLyrics,
+  type OllamaModel,
+  type SpeechModel,
+  type Track,
+} from './api';
+import { settings, toast } from './state.svelte';
+
+const RATE = 16000;
+/** Mixes and audiobooks would take very long. */
+const LONGEST = 20 * 60;
+
+/** Decodes a song to 16 kHz mono samples, which is what speech models listen to. */
+async function samplesOf(track: Track): Promise<Float32Array<ArrayBuffer>> {
+  const r = await fetch(streamUrl(track));
+  if (!r.ok) throw (await r.text()) || "This song's audio couldn't be read";
+  const audio = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await r.arrayBuffer());
+  if (audio.duration > LONGEST) throw 'Songs over 20 minutes are too long for this';
+  const out = new Float32Array(audio.length);
+  for (let c = 0; c < audio.numberOfChannels; c++) {
+    const data = audio.getChannelData(c);
+    for (let i = 0; i < out.length; i++) out[i] += data[i] / audio.numberOfChannels;
+  }
+  return out;
+}
+
+class Speech {
+  /** Models Melody can run itself; empty on phones. */
+  models = $state<SpeechModel[]>([]);
+  ollama = $state<OllamaModel[]>([]);
+  ollamaError = $state('');
+  looking = $state(false);
+  /** The model being downloaded and how far it is. */
+  download = $state<{ id: string; percent: number } | null>(null);
+  /** The song being listened to. */
+  job = $state<{ id: string; title: string; reading: boolean; percent: number } | null>(null);
+  private stopped = false;
+
+  /** Everything is set up, so lyrics can be written. */
+  ready = $derived(
+    settings.speech === 'ollama'
+      ? !!settings.ollamaModel
+      : settings.speech === 'melody' &&
+          this.models.some((m) => m.id === settings.speechModel && m.ready),
+  );
+
+  async refresh() {
+    this.models = await api.speechModels().catch(() => []);
+  }
+
+  async findOllama() {
+    this.looking = true;
+    this.ollamaError = '';
+    try {
+      this.ollama = await api.ollamaModels(settings.ollamaAddress);
+      if (!this.ollama.some((m) => m.name === settings.ollamaModel))
+        settings.ollamaModel = this.ollama.find((m) => m.audio)?.name ?? '';
+    } catch (e) {
+      this.ollama = [];
+      this.ollamaError = String(e);
+    } finally {
+      this.looking = false;
+    }
+  }
+
+  async get(id: string) {
+    if (this.download) return;
+    this.download = { id, percent: 0 };
+    try {
+      await api.speechDownload(id);
+      settings.speechModel = id;
+      toast('The speech model is ready');
+    } catch (e) {
+      if (!String(e).includes('cancelled')) toast(String(e), 'error');
+    } finally {
+      this.download = null;
+      await this.refresh();
+    }
+  }
+
+  stopDownload() {
+    api.speechStopDownload();
+  }
+
+  async remove(id: string) {
+    try {
+      await api.speechDelete(id);
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+    await this.refresh();
+    if (settings.speechModel === id)
+      settings.speechModel = this.models.find((m) => m.ready)?.id ?? '';
+  }
+
+  /** Writes a song's lyrics. Null when it was stopped, or when `auto` can't start now. */
+  async make(track: Track, auto: boolean): Promise<FoundLyrics | null> {
+    if (settings.speech === 'off') return null;
+    if (this.job) {
+      if (auto) return null;
+      throw 'Melody is still listening to another song';
+    }
+    if (auto && track.duration > LONGEST) return null;
+    this.stopped = false;
+    this.job = { id: track.id, title: track.title, reading: true, percent: 0 };
+    try {
+      const samples = await samplesOf(track);
+      if (this.stopped) return null;
+      this.job.reading = false;
+      return await api.makeLyrics(samples.buffer, {
+        track: track.id,
+        engine: settings.speech,
+        model: settings.speech === 'ollama' ? settings.ollamaModel : settings.speechModel,
+        address: settings.ollamaAddress,
+        language: settings.speechLanguage,
+      });
+    } catch (e) {
+      if (this.stopped) return null;
+      throw e;
+    } finally {
+      this.job = null;
+    }
+  }
+
+  stop() {
+    this.stopped = true;
+    api.stopLyrics();
+  }
+}
+
+export const speech = new Speech();
+speech.refresh();
+
+onEvent<number>('speech-download', (p) => {
+  if (speech.download) speech.download.percent = p;
+});
+onEvent<number>('speech-progress', (p) => {
+  if (speech.job) speech.job.percent = p;
+});

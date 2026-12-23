@@ -14,7 +14,9 @@ mod smart;
 mod sources;
 mod spotify_sync;
 mod sync;
+mod transcribe;
 mod updater;
+mod vibe;
 mod watcher;
 
 use std::path::PathBuf;
@@ -253,6 +255,13 @@ pub fn run() {
             commands::delete_saved_lyrics,
             commands::lyrics_choices,
             commands::choose_lyrics,
+            commands::speech_models,
+            commands::speech_download,
+            commands::speech_stop_download,
+            commands::speech_delete,
+            commands::ollama_models,
+            commands::make_lyrics,
+            commands::stop_lyrics,
             commands::lyrics_query,
             commands::keep_awake,
             commands::phone_volume,
@@ -315,6 +324,8 @@ pub fn run() {
             commands::spotify_links,
             commands::spotify_unlink,
             commands::spotify_sync,
+            commands::spotify_auto,
+            commands::set_spotify_auto,
             commands::cache_info,
             commands::set_cache,
             commands::clear_cache,

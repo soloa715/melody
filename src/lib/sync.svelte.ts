@@ -136,6 +136,7 @@ class Devices {
       muted: isPhone ? phone.level === 0 : player.muted,
       shuffle: player.shuffle,
       repeat: player.repeat,
+      alone: !!player.alone,
     };
   }
 
@@ -214,10 +215,15 @@ class Devices {
   }
 
   /** Songs picked while another device plays go there. */
-  playThere(tracks: Track[], start: number): boolean {
+  playThere(tracks: Track[], start: number, alone = false): boolean {
     const p = this.target;
     if (!p) return false;
-    const now = { ...cut($state.snapshot(tracks) as Track[], start), position: 0, playing: true };
+    const now = {
+      ...cut($state.snapshot(tracks) as Track[], start),
+      position: 0,
+      playing: true,
+      alone,
+    };
     this.expect(p, { ...now, duration: 0 });
     this.queue(`${p.id} songs`, async () => {
       await api.syncPlayOn(p.id, now);
@@ -240,7 +246,7 @@ class Devices {
 export const devices = new Devices();
 
 player.elsewhere = {
-  play: (tracks, start) => devices.playThere(tracks, start),
+  play: (tracks, start, alone) => devices.playThere(tracks, start, alone),
   add: (tracks, next) => devices.queueThere(tracks, next),
   // The keyboard's media keys. The phone's buttons belong to its own notification.
   key(k) {
@@ -258,7 +264,7 @@ function play(now: SyncNow) {
   const t = now.queue[now.index];
   if (!t) return;
   devices.startedHere();
-  player.playHere(now.queue, now.index);
+  player.playHere(now.queue, now.index, now.alone);
   if (!now.playing) player.pause();
   const at = now.position;
   if (at > 2) {

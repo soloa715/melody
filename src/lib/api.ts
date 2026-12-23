@@ -118,6 +118,8 @@ export interface SyncNow {
   shuffle?: boolean;
   repeat?: 'off' | 'all' | 'one' | '';
   buffering?: boolean;
+  /** The song was picked on its own, so songs like it follow by themselves. */
+  alone?: boolean;
 }
 
 /** A button press for another device. */
@@ -243,6 +245,42 @@ export interface SpotifyLink {
   partial: boolean;
 }
 
+/** Whether the account's playlists come over by themselves, and how that goes. */
+export interface SpotifyAuto {
+  on: boolean;
+  error: string | null;
+}
+
+/** The playlist being brought in from Spotify right now. */
+export interface SpotifyProgress {
+  done: number;
+  total: number;
+  name: string;
+}
+
+/** A speech model Melody can download and run itself. */
+export interface SpeechModel {
+  id: string;
+  name: string;
+  about: string;
+  mb: number;
+  ready: boolean;
+}
+
+export interface OllamaModel {
+  name: string;
+  /** Ollama says it can listen. */
+  audio: boolean;
+}
+
+export interface SpeechJob {
+  track: string;
+  engine: 'melody' | 'ollama';
+  model: string;
+  address: string;
+  language: string;
+}
+
 export interface SpotifyStatus {
   client_id: string;
   user: string | null;
@@ -312,6 +350,12 @@ export function setMock(fn: typeof mock) {
 function call<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
   if (!isTauri && mock) return Promise.resolve(mock(cmd, args) as T);
   return invoke<T>(cmd, args);
+}
+
+/** Sends raw bytes, with the details as JSON in the "job" header. */
+function callRaw<T>(cmd: string, body: ArrayBuffer, job: unknown): Promise<T> {
+  if (!isTauri && mock) return Promise.resolve(mock(cmd, job as Record<string, unknown>) as T);
+  return invoke<T>(cmd, body, { headers: { job: encodeURIComponent(JSON.stringify(job)) } });
 }
 
 export function onEvent<T>(name: string, cb: (payload: T) => void): Promise<UnlistenFn> {
@@ -502,6 +546,8 @@ export const api = {
   youtubeSearch: (query: string) => call<Track[]>('youtube_search', { query }),
   youtubePopular: (region: string) => call<Track[]>('youtube_popular', { region }),
   youtubeLink: (url: string) => call<Track>('youtube_link', { url }),
+  spotifyAuto: () => call<SpotifyAuto>('spotify_auto'),
+  setSpotifyAuto: (on: boolean) => call<void>('set_spotify_auto', { on }),
   spotifyStatus: () => call<SpotifyStatus>('spotify_status'),
   spotifyLogin: (clientId: string) => call<string>('spotify_login', { clientId }),
   spotifyLogout: () => call<void>('spotify_logout'),
@@ -519,7 +565,9 @@ export const api = {
 
   getRecap: (since: number, until: number, utcOffset: number) =>
     call<Recap>('get_recap', { since, until, utcOffset }),
-  autoDj: (seed: Track, exclude: string[]) => call<Track[]>('auto_dj', { seed, exclude }),
+  /** Songs with the mood of `seed`, and of `anchor`, the song that was picked. */
+  autoDj: (ask: { seed: Track; anchor: Track | null; queue: Track[]; skipped: string[] }) =>
+    call<Track[]>('auto_dj', { ask }),
   remoteStart: () => call<string>('remote_start'),
   remoteStop: () => call<void>('remote_stop'),
   remoteStatus: () => call<string | null>('remote_status'),
@@ -539,6 +587,14 @@ export const api = {
     call<FoundLyrics | null>('get_lyrics', { track, online }),
   saveLyrics: (trackId: string, text: string) => call<void>('save_lyrics', { trackId, text }),
   deleteSavedLyrics: (trackId: string) => call<void>('delete_saved_lyrics', { trackId }),
+  speechModels: () => call<SpeechModel[]>('speech_models'),
+  speechDownload: (id: string) => call<void>('speech_download', { id }),
+  speechStopDownload: () => call<void>('speech_stop_download'),
+  speechDelete: (id: string) => call<void>('speech_delete', { id }),
+  ollamaModels: (address: string) => call<OllamaModel[]>('ollama_models', { address }),
+  makeLyrics: (samples: ArrayBuffer, job: SpeechJob) =>
+    callRaw<FoundLyrics>('make_lyrics', samples, job),
+  stopLyrics: () => call<void>('stop_lyrics'),
   lyricsChoices: (query: string, duration: number) =>
     call<LyricsChoice[]>('lyrics_choices', { query, duration }),
   chooseLyrics: (trackId: string, id: number) =>

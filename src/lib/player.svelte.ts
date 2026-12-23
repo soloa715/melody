@@ -290,25 +290,64 @@ class Player {
     this.saveFx();
   }
 
-  private djBusy = false;
+  setVibe(on: boolean) {
+    this.fx.vibe = on;
+    this.saveFx();
+    this.follow();
+  }
+
+  /** The song that was picked on its own; songs with its vibe follow. Null while a
+   *  playlist, an album or another list plays. */
+  alone = $state<Track | null>(null);
+  /** Songs Melody added itself. What the user queues goes before them. */
+  private added = new Set<string>();
+  /** Artists whose songs were skipped right away since `alone` was picked. */
+  private skipped: string[] = [];
+
+  /** Whether more songs should come once the queue runs out. */
+  private get endless() {
+    return this.repeat !== 'one' && (this.alone ? this.fx.vibe : this.fx.autoDj);
+  }
+
+  /** Keeps a few songs coming after one that was picked on its own. */
+  private follow() {
+    if (this.alone && this.endless && this.queue.length - this.index <= 3) this.refill();
+  }
+
+  private filling: { for: Track | null; done: Promise<boolean> } | null = null;
   /** Appends songs like the current one; resolves true if any were added. */
-  private async refill(): Promise<boolean> {
+  private refill(): Promise<boolean> {
     const seed = this.current;
-    if (!seed || this.djBusy || isLive(seed)) return false;
-    this.djBusy = true;
+    if (!seed || isLive(seed)) return Promise.resolve(false);
+    const alone = this.alone;
+    if (this.filling?.for === alone && this.filling) return this.filling.done;
+    const mine = { for: alone, done: this.findMore(seed, alone) };
+    this.filling = mine;
+    mine.done.finally(() => {
+      if (this.filling === mine) this.filling = null;
+    });
+    return mine.done;
+  }
+
+  private async findMore(seed: Track, alone: Track | null): Promise<boolean> {
     try {
-      const more = await api.autoDj(
-        $state.snapshot(seed) as Track,
-        this.queue.slice(-200).map((t) => t.id),
-      );
-      if (!more.length) return false;
-      this.queue.push(...more);
+      const more = await api.autoDj({
+        seed: $state.snapshot(seed) as Track,
+        anchor: $state.snapshot(alone) as Track | null,
+        queue: $state.snapshot(this.queue.slice(-200)) as Track[],
+        skipped: this.skipped,
+      });
+      // Something else may have been picked in the meantime.
+      if (this.alone !== alone || !this.queue.some((t) => t.id === seed.id)) return false;
+      const have = new Set(this.queue.map((t) => t.id));
+      const fresh = more.filter((t) => !have.has(t.id));
+      if (!fresh.length) return false;
+      for (const t of fresh) this.added.add(t.id);
+      this.queue.push(...fresh);
       this.save();
       return true;
     } catch {
       return false;
-    } finally {
-      this.djBusy = false;
     }
   }
 
@@ -375,8 +414,8 @@ class Player {
     if (!isFinite(d) || d <= 0) return;
     const ni = this.nextIndex();
     if (ni < 0) {
-      // Auto DJ tops the queue up shortly before the last song ends.
-      if (this.fx.autoDj && this.repeat === 'off' && d - a.currentTime < 30) this.refill();
+      // Top the queue up shortly before the last song ends.
+      if (this.endless && this.repeat === 'off' && d - a.currentTime < 30) this.refill();
       return;
     }
     const lead = transitionLead(this.fx, !!this.ctx);
@@ -405,6 +444,7 @@ class Player {
     this.clearLoop();
     const t = this.current!;
     this.loadedId = t.id;
+    this.follow();
     this.duration = t.duration;
     this.position = 0;
     now.audio.playbackRate = this.fx.speed;
@@ -477,6 +517,7 @@ class Player {
     this.counted = false;
     this.error = null;
     this.loadedId = t.id;
+    if (autoplay) this.follow();
     if (isVideo(t) && this.video) {
       this.audio.pause();
       this.audio.removeAttribute('src');
@@ -565,13 +606,18 @@ class Player {
 
   next(auto = false) {
     if (!this.queue.length) return;
+    const from = this.current;
+    if (!auto && this.alone && from && this.pos < 30 && this.added.has(from.id))
+      this.skipped = [...this.skipped, from.artist].slice(-10);
     if (this.index < this.queue.length - 1) this.index++;
     else if (this.repeat === 'all') this.index = 0;
     else {
-      if (auto && this.fx.autoDj) {
+      if (this.endless && (auto || this.alone)) {
         this.refill().then((added) => {
+          // The user may have moved on while songs were looked up.
+          if (this.current !== from) return;
           if (added) this.next(true);
-          else {
+          else if (auto) {
             this.pause();
             this.seek(0);
           }
@@ -700,7 +746,7 @@ class Player {
 
   /** Takes songs for another device while the controls act on that one; set by sync. */
   elsewhere: {
-    play: (tracks: Track[], start: number) => boolean;
+    play: (tracks: Track[], start: number, alone?: boolean) => boolean;
     add: (tracks: Track[], next: boolean) => boolean;
     key: (k: string) => boolean;
   } | null = null;
@@ -712,9 +758,23 @@ class Player {
     this.playHere(tracks, start);
   }
 
+  /** Plays a song picked on its own from `list` (search results, for example): songs with
+   *  the same vibe follow, not the rest of the list. */
+  playSong(list: Track[], i: number) {
+    const t = list[i];
+    if (!t) return;
+    if (!this.fx.vibe || isLive(t) || isExternal(t) || t.source === 'podcast')
+      return this.playTracks(list, i);
+    if (this.elsewhere?.play([t], 0, true)) return;
+    this.playHere([t], 0, true);
+  }
+
   /** Plays on this device, whatever the controls act on. */
-  playHere(tracks: Track[], start = 0) {
+  playHere(tracks: Track[], start = 0, alone = false) {
     if (!tracks.length) return;
+    this.alone = null;
+    this.added.clear();
+    this.skipped = [];
     if (tracks.some(isExternal)) {
       const keep = tracks[start];
       tracks = tracks.filter((t) => !isExternal(t));
@@ -731,6 +791,7 @@ class Player {
       this.queue = tracks.slice();
       this.index = start;
     }
+    if (alone) this.alone = this.current;
     this.load(true);
   }
 
@@ -747,7 +808,10 @@ class Player {
     tracks = tracks.filter((t) => !isExternal(t));
     if (!tracks.length) return;
     if (!this.queue.length) return this.playHere(tracks);
-    this.queue.splice(next ? this.index + 1 : this.queue.length, 0, ...tracks);
+    let at = next ? this.index + 1 : this.queue.length;
+    // Before the songs Melody added itself.
+    if (!next) while (at > this.index + 1 && this.added.has(this.queue[at - 1].id)) at--;
+    this.queue.splice(at, 0, ...tracks);
     this.save();
   }
 
@@ -913,6 +977,8 @@ class Player {
           volume: this.volume,
           shuffle: this.shuffle,
           repeat: this.repeat,
+          alone: $state.snapshot(this.alone),
+          added: this.alone ? [...this.added] : [],
         }),
       );
     } catch {
@@ -929,6 +995,8 @@ class Player {
       this.volume = typeof s.volume === 'number' ? s.volume : 0.8;
       this.shuffle = !!s.shuffle;
       this.repeat = ['off', 'all', 'one'].includes(s.repeat) ? s.repeat : 'off';
+      this.alone = s.alone ?? null;
+      this.added = new Set(Array.isArray(s.added) ? s.added : []);
       this.applyVolume();
       if (this.current) this.load(false, s.position ?? 0);
     } catch {

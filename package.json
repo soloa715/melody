@@ -1,6 +1,6 @@
 {
   "name": "melody",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "license": "GPL-3.0-or-later",
   "private": true,
   "description": "A music client with custom letter-by-letter lyric rendering",

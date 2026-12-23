@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SpeechSettings from '../components/SpeechSettings.svelte';
   import DevicesSettings from '../components/DevicesSettings.svelte';
   import { api, isPhone, isTauri, pickFolder, pickProgram, type CacheInfo } from '../api';
   import YtdlpSetup from '../components/YtdlpSetup.svelte';
@@ -399,7 +400,11 @@
       </p>
     </SettingsGroup>{/if}
 
-  <SettingsGroup title="Lyrics" icon="lyrics" hint="Size, highlights and animations">
+  <SettingsGroup
+    title="Lyrics"
+    icon="lyrics"
+    hint="Size, animations and lyrics written by listening"
+  >
     <label class="field check">
       <input type="checkbox" bind:checked={settings.autoFetchLyrics} />
       <span>Find lyrics online automatically (LRCLIB)</span>
@@ -426,6 +431,7 @@
       <span>Lyric size</span>
       <input type="range" min="0.6" max="1.6" step="0.05" bind:value={settings.lyricSize} />
     </label>
+    <SpeechSettings />
     <p class="muted small">
       Melody also uses <code>.lrc</code> files next to your songs and lyrics embedded in the tags.
     </p>

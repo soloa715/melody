@@ -15,12 +15,15 @@
     showAlbum = true,
     showArt = true,
     numbered = false,
+    alone = false,
     extraMenu,
   }: {
     tracks: Track[];
     showAlbum?: boolean;
     showArt?: boolean;
     numbered?: boolean;
+    /** The list is no playlist (search results): a song is followed by songs like it. */
+    alone?: boolean;
     extraMenu?: (t: Track[], index: number) => MenuItem[];
   } = $props();
 
@@ -37,7 +40,8 @@
   }
 
   function play(i: number) {
-    player.playTracks(tracks, i);
+    if (alone) player.playSong(tracks, i);
+    else player.playTracks(tracks, i);
   }
 
   function click(e: MouseEvent, i: number) {

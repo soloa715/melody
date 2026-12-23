@@ -200,6 +200,22 @@ pub async fn refresh(
 }
 
 /// Calls the Web API. Returns `Value::Null` for empty answers (204).
+/// Unix seconds until which Spotify asked for no more requests.
+static WAIT_UNTIL: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// How many seconds Spotify still wants to be left alone, 0 for none.
+pub fn wait_seconds() -> i64 {
+    (WAIT_UNTIL.load(std::sync::atomic::Ordering::Relaxed) - crate::db::now()).max(0)
+}
+
+/// How long to wait after a 429. Going over the daily quota can mean hours.
+fn retry_after(header: Option<&str>) -> i64 {
+    header
+        .and_then(|h| h.trim().parse::<i64>().ok())
+        .unwrap_or(60)
+        .clamp(1, 24 * 3600)
+}
+
 pub async fn call(
     http: &reqwest::Client,
     token: &str,
@@ -220,6 +236,14 @@ pub async fn call(
     }
     let r = req.send().await?;
     let status = r.status();
+    if status.as_u16() == 429 {
+        let header = r.headers().get("retry-after");
+        let wait = retry_after(header.and_then(|h| h.to_str().ok()));
+        WAIT_UNTIL.store(
+            crate::db::now() + wait,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
     let text = r.text().await.unwrap_or_default();
     if !status.is_success() {
         bail!("{}", explain_error(status.as_u16(), &text));
@@ -323,6 +347,40 @@ pub fn page_tracks(page: &Value) -> Vec<Track> {
         .unwrap_or_default()
 }
 
+/// What the playlist sync needs to know of one of the account's playlists.
+pub fn to_original(v: &Value) -> Option<crate::spotify_sync::Original> {
+    let id = s(&v["id"]);
+    if id.is_empty() {
+        return None;
+    }
+    let total = v["items"]["total"]
+        .as_u64()
+        .or(v["tracks"]["total"].as_u64());
+    Some(crate::spotify_sync::Original {
+        id,
+        name: s(&v["name"]),
+        snapshot: s(&v["snapshot_id"]),
+        empty: total == Some(0),
+    })
+}
+
+/// The liked songs, from the first page of `/me/tracks`. Spotify gives them no version
+/// mark, so the count and the newest song stand in for it.
+pub fn liked_original(page: &Value) -> Option<crate::spotify_sync::Original> {
+    let total = page["total"].as_u64().filter(|n| *n > 0)?;
+    let first = &page["items"][0];
+    Some(crate::spotify_sync::Original {
+        id: crate::spotify_sync::LIKED.into(),
+        name: crate::spotify_sync::LIKED_NAME.into(),
+        snapshot: format!(
+            "{total} {} {}",
+            s(&first["added_at"]),
+            s(&first["track"]["id"])
+        ),
+        empty: false,
+    })
+}
+
 pub fn to_playlist(v: &Value) -> Option<Item> {
     let id = s(&v["id"]);
     if id.is_empty() {
@@ -420,6 +478,34 @@ mod tests {
           "track_number":3,"artists":[{"name":"A"},{"name":"B"}],
           "album":{"name":"Album","release_date":"2020-02-02","artists":[{"name":"A"}],
                    "images":[{"url":"https://i.scdn.co/image/x"}]}})
+    }
+
+    #[test]
+    fn waits_as_long_as_spotify_asks() {
+        assert_eq!(retry_after(Some("7200")), 7200);
+        assert_eq!(retry_after(Some("soon")), 60);
+        assert_eq!(retry_after(None), 60);
+    }
+
+    #[test]
+    fn reads_playlists_for_the_sync() {
+        let o = to_original(&serde_json::json!({
+            "id": "p1", "name": "Gym", "snapshot_id": "v3", "items": { "total": 0 }
+        }))
+        .unwrap();
+        assert_eq!((o.name.as_str(), o.snapshot.as_str()), ("Gym", "v3"));
+        assert!(o.empty);
+        // Spotify leaves out what it may not show.
+        assert!(to_original(&Value::Null).is_none());
+        let page = |total: u64, id: &str| {
+            serde_json::json!({
+                "total": total, "items": [{ "added_at": "2026", "track": { "id": id } }]
+            })
+        };
+        let a = liked_original(&page(2, "x")).unwrap().snapshot;
+        assert_ne!(a, liked_original(&page(3, "x")).unwrap().snapshot);
+        assert_ne!(a, liked_original(&page(2, "y")).unwrap().snapshot);
+        assert!(liked_original(&page(0, "x")).is_none());
     }
 
     #[test]

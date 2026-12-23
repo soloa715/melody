@@ -473,7 +473,9 @@ pub fn friendly_error(stderr: &str) -> String {
         None => line,
     };
     let lower = msg.to_lowercase();
-    if lower.contains("not a bot") || lower.contains("sign in to confirm") {
+    if lower.contains("confirm your age") {
+        "That video is age-restricted and needs a signed-in YouTube account".into()
+    } else if lower.contains("not a bot") || lower.contains("sign in to confirm") {
         "YouTube wants a sign-in check for this computer right now. Try again later, or update yt-dlp in Settings.".into()
     } else if lower.contains("javascript runtime") || lower.contains("js runtime") {
         "yt-dlp needs Deno for YouTube. Click Install in Settings → yt-dlp.".into()
@@ -488,6 +490,31 @@ pub fn friendly_error(stderr: &str) -> String {
     } else {
         msg.to_string()
     }
+}
+
+/// Whether an error is about YouTube, yt-dlp or the connection as a whole, rather than
+/// about the one song that was asked for.
+pub fn is_general_trouble(e: &str) -> bool {
+    let e = e.to_lowercase();
+    [
+        "sign-in check",
+        "isn't a bot",
+        "needs deno",
+        "isn't installed",
+        "took too long",
+        "internet connection",
+        "too many requests",
+        "http error 429",
+        "unable to download webpage",
+        "unable to download api page",
+        "urlopen error",
+        "getaddrinfo",
+        "name resolution",
+        "timed out",
+        "connection",
+    ]
+    .iter()
+    .any(|t| e.contains(t))
 }
 
 async fn run_json(args: &[String], limit: Duration) -> Result<Value> {
@@ -903,7 +930,9 @@ async fn android(command: &str, args: Value) -> Result<Value> {
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 fn friendly_android_error(e: &str) -> String {
     let l = e.to_lowercase();
-    if l.contains("sign in to confirm") || l.contains("recaptcha") {
+    if l.contains("confirm your age") {
+        "This video is age-restricted, so Melody can't play it.".into()
+    } else if l.contains("sign in to confirm") || l.contains("recaptcha") {
         "YouTube wants to check this phone isn't a bot. Try again in a few minutes.".into()
     } else if l.contains("age") && l.contains("restrict") {
         "This video is age-restricted, so Melody can't play it.".into()
@@ -1280,6 +1309,17 @@ pub async fn self_update() -> Result<String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn tells_song_trouble_from_general_trouble() {
+        let age = friendly_error("ERROR: [youtube] x: Sign in to confirm your age.");
+        assert!(age.contains("age-restricted"));
+        let gone = friendly_error("ERROR: [youtube] x: Video unavailable");
+        assert!(!is_general_trouble(&age) && !is_general_trouble(&gone));
+        let bot = friendly_error("ERROR: [youtube] x: Sign in to confirm you’re not a bot.");
+        assert!(is_general_trouble(&bot));
+        assert!(is_general_trouble("yt-dlp took too long to answer"));
+    }
 
     #[test]
     fn youtube_search_entries_keep_youtube_uris() {

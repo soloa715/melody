@@ -6,6 +6,7 @@ import { api, type LyricsChoice, type Track } from './api';
 import { parseLyrics, type Lyrics } from './lyrics';
 import { deck } from './deck.svelte';
 import { settings, toast } from './state.svelte';
+import { speech } from './speech.svelte';
 
 const stamp = (t: number) => {
   const m = Math.floor(t / 60);
@@ -65,10 +66,29 @@ class SongLyrics {
       const found = await api.getLyrics(snap, online);
       if (deck.current?.id !== id) return;
       if (found) this.show(found.text, found.source);
-      else this.status = 'none';
+      else {
+        this.status = 'none';
+        if (online && settings.speechAuto) this.make(true);
+      }
     } catch (e) {
       if (deck.current?.id === id) this.status = 'error';
       console.warn(e);
+    }
+  }
+
+  /** Writes lyrics by listening to the song. `auto`: nobody asked, so stay quiet. */
+  async make(auto = false) {
+    const t = deck.current;
+    if (!t || !speech.ready) return;
+    const track = $state.snapshot(t) as Track;
+    try {
+      const made = await speech.make(track, auto);
+      if (!made) return;
+      if (deck.current?.id === track.id) this.show(made.text, made.source);
+      if (!auto) toast(`Lyrics written for "${track.title}"`);
+    } catch (e) {
+      if (auto) console.warn(e);
+      else toast(String(e), 'error');
     }
   }
 
