@@ -281,6 +281,8 @@ export interface Settings {
   speechLanguage: string;
   /** Write lyrics by itself when none are found. */
   speechAuto: boolean;
+  /** Built-in models run on the graphics card when there is one. */
+  speechGpu: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -302,6 +304,7 @@ const DEFAULTS: Settings = {
   ollamaModel: '',
   speechLanguage: '',
   speechAuto: false,
+  speechGpu: true,
 };
 
 function loadSettings(): Settings {

@@ -2664,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "melody"
-version = "0.8.0"
+version = "0.8.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2674,6 +2674,7 @@ dependencies = [
  "env_logger",
  "futures",
  "futures-util",
+ "libloading 0.8.9",
  "lofty",
  "log",
  "md-5",
@@ -5713,6 +5714,7 @@ version = "0.16.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2088172d00f936c348d6a72f488dc2660ab3f507263a195df308a3c2383229f6"
 dependencies = [
+ "libc",
  "whisper-rs-sys",
 ]
 

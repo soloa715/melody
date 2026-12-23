@@ -292,6 +292,22 @@ pub fn speech_models(state: State<'_, AppState>) -> Vec<transcribe::ModelInfo> {
     transcribe::models(&speech_dir(&state))
 }
 
+/// The graphics card the built-in models can use. `again`: use it although Melody closed
+/// the last time it did.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[tauri::command]
+pub async fn speech_gpu(state: State<'_, AppState>, again: bool) -> Res<crate::gpu::Gpu> {
+    let dir = speech_dir(&state);
+    tauri::async_runtime::spawn_blocking(move || {
+        if again {
+            crate::gpu::forgive(&dir);
+        }
+        crate::gpu::info(&dir)
+    })
+    .await
+    .map_err(err)
+}
+
 #[tauri::command]
 pub async fn speech_download(app: AppHandle, state: State<'_, AppState>, id: String) -> Res<()> {
     transcribe::download(&speech_dir(&state), &id, |done, total| {

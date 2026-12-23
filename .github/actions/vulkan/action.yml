@@ -1,0 +1,32 @@
+name: Vulkan SDK
+description: What it takes to build whisper.cpp for graphics cards on Windows and Ubuntu 22.04
+runs:
+  using: composite
+  steps:
+    - name: Install the Vulkan SDK (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        VERSION: 1.4.313.2
+      run: |
+        $setup = "$env:RUNNER_TEMP/vulkan-sdk.exe"
+        curl.exe -fsSL --retry 5 -o $setup "https://sdk.lunarg.com/sdk/download/$env:VERSION/windows/vulkansdk-windows-X64-$env:VERSION.exe"
+        if ($LASTEXITCODE) { throw "The Vulkan SDK couldn't be downloaded" }
+        Write-Host "SHA-256: $((Get-FileHash $setup).Hash)"
+        $by = (Get-AuthenticodeSignature $setup)
+        Write-Host "Signed by: $($by.SignerCertificate.Subject) ($($by.Status))"
+        if ($by.Status -ne 'Valid') { throw "The Vulkan SDK isn't signed" }
+        Start-Process $setup -ArgumentList '--accept-licenses', '--default-answer', '--confirm-command', 'install' -Wait
+        $sdk = "C:\VulkanSDK\$env:VERSION"
+        & "$sdk\Bin\glslc.exe" --version
+        Add-Content $env:GITHUB_ENV "VULKAN_SDK=$sdk"
+        Add-Content $env:GITHUB_PATH "$sdk\Bin"
+    - name: Install the Vulkan SDK (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo curl -fsSL --retry 5 -o /etc/apt/trusted.gpg.d/lunarg.asc https://packages.lunarg.com/lunarg-signing-key-pub.asc
+        sudo curl -fsSL --retry 5 -o /etc/apt/sources.list.d/lunarg-vulkan-jammy.list https://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
+        sudo apt-get update
+        sudo apt-get install -y vulkan-sdk
+        glslc --version

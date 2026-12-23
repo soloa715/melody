@@ -75,6 +75,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+      - uses: ./.github/actions/vulkan
       - run: npm ci
       # beforeBuildCommand also downloads yt-dlp and Deno into the installer.
       - run: npx tauri build ${{ matrix.args }}

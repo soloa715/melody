@@ -4,6 +4,8 @@ mod audiocache;
 mod commands;
 mod db;
 mod discord;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+mod gpu;
 mod import;
 mod lyrics;
 mod names;
@@ -256,6 +258,8 @@ pub fn run() {
             commands::lyrics_choices,
             commands::choose_lyrics,
             commands::speech_models,
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            commands::speech_gpu,
             commands::speech_download,
             commands::speech_stop_download,
             commands::speech_delete,
@@ -365,6 +369,13 @@ pub fn run() {
             commands::remote_status,
             commands::remote_update,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Melody");
+        .build(tauri::generate_context!())
+        .expect("error while running Melody")
+        .run(|_app, _event| {
+            // Closing Melody in the middle of a song is no crash of the graphics card.
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if let tauri::RunEvent::Exit = _event {
+                gpu::done();
+            }
+        });
 }

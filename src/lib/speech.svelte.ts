@@ -8,6 +8,7 @@ import {
   streamUrl,
   type FoundLyrics,
   type OllamaModel,
+  type SpeechGpu,
   type SpeechModel,
   type Track,
 } from './api';
@@ -34,6 +35,8 @@ async function samplesOf(track: Track): Promise<Float32Array<ArrayBuffer>> {
 class Speech {
   /** Models Melody can run itself; empty on phones. */
   models = $state<SpeechModel[]>([]);
+  /** Null until looked up. */
+  gpu = $state<SpeechGpu | null>(null);
   ollama = $state<OllamaModel[]>([]);
   ollamaError = $state('');
   looking = $state(false);
@@ -53,6 +56,11 @@ class Speech {
 
   async refresh() {
     this.models = await api.speechModels().catch(() => []);
+  }
+
+  /** Looks for a graphics card; `again` after Melody crashed with it. */
+  async findGpu(again = false) {
+    this.gpu = await api.speechGpu(again).catch(() => null);
   }
 
   async findOllama() {
@@ -120,6 +128,7 @@ class Speech {
         model: settings.speech === 'ollama' ? settings.ollamaModel : settings.speechModel,
         address: settings.ollamaAddress,
         language: settings.speechLanguage,
+        gpu: settings.speechGpu,
       });
     } catch (e) {
       if (this.stopped) return null;

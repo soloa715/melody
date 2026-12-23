@@ -1,6 +1,6 @@
 [package]
 name = "melody"
-version = "0.8.0"
+version = "0.8.1"
 description = "A music client with custom letter-by-letter lyric rendering"
 authors = ["Melody contributors"]
 edition = "2021"
@@ -48,9 +48,19 @@ log = "0.4"
 env_logger = "0.11"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
+# Speech to text for songs without lyrics (whisper.cpp, built in), on the graphics card
+# where there is one: through Vulkan on PCs, through Metal on Macs with Apple's chips.
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+whisper-rs = { version = "0.16", features = ["raw-api", "vulkan"] }
+libloading = "0.8"
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+whisper-rs = { version = "0.16", features = ["raw-api", "metal"] }
+
+[target.'cfg(all(target_os = "macos", not(target_arch = "aarch64")))'.dependencies]
+whisper-rs = { version = "0.16", features = ["raw-api"] }
+
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
-# Speech to text for songs without lyrics (whisper.cpp, built in).
-whisper-rs = "0.16"
 discord-rich-presence = "1.1"
 tauri-plugin-window-state = "2"
 tauri-plugin-global-shortcut = "2"
