@@ -3,9 +3,10 @@
 
 import { untrack } from 'svelte';
 import { api, type LyricsChoice, type Track } from './api';
+import { align, languageOf } from './align';
 import { parseLyrics, type Lyrics } from './lyrics';
 import { deck } from './deck.svelte';
-import { settings, toast } from './state.svelte';
+import { nav, settings, toast } from './state.svelte';
 import { speech } from './speech.svelte';
 
 const stamp = (t: number) => {
@@ -22,7 +23,13 @@ class SongLyrics {
   pickQuery = $state('');
   pickBusy = $state(false);
   choices = $state<LyricsChoice[] | null>(null);
+  /** Set after the timing was fixed: how sure it is, and the way back. */
+  timed = $state<{ sure: boolean; undo: () => void } | null>(null);
+  /** The lyrics as they were found or saved, which `lyrics` was read from. */
+  private text = '';
   private loadedFor = '';
+  /** Songs whose timing couldn't be found, so Melody doesn't try by itself again. */
+  private untimeable = new Set<string>();
 
   /** Loads the lyrics when the song changed; does nothing otherwise. */
   follow(id: string | undefined) {
@@ -34,6 +41,8 @@ class SongLyrics {
   }
 
   private show(text: string, source: string) {
+    this.text = text;
+    this.timed = null;
     if (text.trim()) {
       this.lyrics = parseLyrics(text, source);
       this.status = 'idle';
@@ -65,8 +74,12 @@ class SongLyrics {
       }
       const found = await api.getLyrics(snap, online);
       if (deck.current?.id !== id) return;
-      if (found) this.show(found.text, found.source);
-      else {
+      if (found) {
+        this.show(found.text, found.source);
+        const words = this.text.trim();
+        const untimed = words && !parseLyrics(words).synced;
+        if (untimed && settings.speechAuto && !this.untimeable.has(id)) this.fixTiming(true);
+      } else {
         this.status = 'none';
         if (online && settings.speechAuto) this.make(true);
       }
@@ -90,6 +103,56 @@ class SongLyrics {
       if (auto) console.warn(e);
       else toast(String(e), 'error');
     }
+  }
+
+  /** Listens to the song and times the lyrics there are to the singing. */
+  async fixTiming(auto = false) {
+    const t = deck.current;
+    const lyrics = this.lyrics;
+    if (!t || !lyrics) return;
+    if (!speech.ready) {
+      if (auto) return;
+      toast('Set up a speech model first, so Melody can listen');
+      nav.go({ name: 'settings' });
+      return;
+    }
+    const track = $state.snapshot(t) as Track;
+    const { text, source = 'saved' } = { text: this.text, source: lyrics.source };
+    const same = () => deck.current?.id === track.id;
+    try {
+      const heard = await speech.hear(
+        track,
+        auto,
+        languageOf(lyrics.lines.map((l) => l.text).join('\n')),
+      );
+      // Edited or replaced in the meantime: those lyrics win.
+      if (!heard || (same() && this.text !== text)) return;
+      const made = align(lyrics, parseLyrics(heard.text), track.duration);
+      if (!made) {
+        this.untimeable.add(track.id);
+        throw "Melody couldn't hear enough of these words. They may be for another song, or a better speech model may help.";
+      }
+      await api.saveLyrics(track.id, made.text);
+      if (same()) {
+        this.editing = false;
+        this.show(made.text, 'timed by listening');
+        this.timed = {
+          sure: made.heard >= 0.6,
+          undo: () => this.undoTiming(track.id, text, source),
+        };
+      } else if (!auto) toast(`Lyrics timed for "${track.title}"`);
+    } catch (e) {
+      if (auto) console.warn(e);
+      else toast(String(e), 'error');
+    }
+  }
+
+  private async undoTiming(id: string, text: string, source: string) {
+    // Lyrics from the song's own files are still there under the saved ones.
+    if (source === 'file' || source === 'embedded') await api.deleteSavedLyrics(id);
+    else await api.saveLyrics(id, text);
+    this.untimeable.add(id);
+    if (deck.current?.id === id) this.show(text, source);
   }
 
   startEdit() {

@@ -4,6 +4,7 @@
   import { isVideo, player } from '../player.svelte';
   import { video } from '../outside.svelte';
   import { songLyrics } from '../songLyrics.svelte';
+  import { speech } from '../speech.svelte';
   import { nav, settings } from '../state.svelte';
   import { formatTime } from '../format';
   import Cover from './Cover.svelte';
@@ -47,6 +48,17 @@
         >
           <Icon name="search" size={18} />
         </button>
+        {#if songLyrics.lyrics}
+          <button
+            class="icon"
+            title="Timing wrong? Fix it by listening"
+            aria-label="Fix the lyrics timing by listening"
+            disabled={!!speech.job}
+            onclick={() => songLyrics.fixTiming()}
+          >
+            <Icon name="timing" size={18} />
+          </button>
+        {/if}
         <button
           class="icon"
           title="Edit lyrics"

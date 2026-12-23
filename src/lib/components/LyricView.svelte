@@ -157,12 +157,24 @@
   .lyrics {
     height: 100%;
     overflow-y: auto;
-    padding: 40vh 24px;
+    padding: 0 24px;
     scrollbar-width: none;
     mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
     font-size: calc(clamp(22px, 3.4vw, 40px) * var(--size, 1));
     font-weight: 700;
     line-height: 1.35;
+  }
+  /* Room to centre the first and last line. As padding it would make the box taller than
+     its place. */
+  .lyrics::before,
+  .lyrics::after {
+    content: '';
+    display: block;
+    height: 40vh;
+  }
+  /* Nothing to centre: start near the top. */
+  .lyrics:not(.synced)::before {
+    height: 10vh;
   }
   .lyrics::-webkit-scrollbar {
     display: none;
@@ -589,7 +601,7 @@
   @media (max-width: 700px), (max-height: 500px) {
     .lyrics {
       font-size: calc(28px * var(--size, 1));
-      padding: 34vh 22px;
+      padding: 0 22px;
     }
     /* Blurring every line is too much work for a phone. */
     .synced .line:not(.current) {

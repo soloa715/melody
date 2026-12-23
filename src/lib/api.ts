@@ -288,6 +288,8 @@ export interface SpeechJob {
   address: string;
   language: string;
   gpu: boolean;
+  /** Only listen: the result times other lyrics and isn't saved. */
+  draft: boolean;
 }
 
 export interface SpotifyStatus {

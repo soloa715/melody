@@ -696,6 +696,9 @@ pub struct Job {
     /// Whether the built-in model may use the graphics card.
     #[serde(default)]
     pub gpu: bool,
+    /// Only listen: the result times other lyrics and isn't saved.
+    #[serde(default)]
+    pub draft: bool,
 }
 
 /// Runs a job, one at a time, and returns the lyrics as LRC.
