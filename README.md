@@ -171,6 +171,10 @@ Standard `.lrc` files work as they are. For word timing, colours and animations,
 - `<start,end>` times a word (`<start>` alone also works, as in "A2" word-timed LRC)
 - `[c:#hex]` colours the word, `[a:name]` animates it
 
+## 🔒 Privacy
+
+Melody keeps your data on your own devices. See the [privacy policy](PRIVACY.md).
+
 ## 📄 License
 
 [GPL-3.0-or-later](LICENSE). Melody uses [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor) (GPL-3.0) in its Android app, so Melody as a whole is GPL-3.0 too.
