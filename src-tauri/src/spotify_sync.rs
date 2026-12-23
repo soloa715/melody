@@ -20,6 +20,8 @@ pub const LIKED_NAME: &str = "Spotify liked songs";
 /// How long an unchanged playlist goes without being read in full. That read also looks
 /// again for songs that weren't found before.
 const FULL_READ: i64 = 24 * 3600;
+/// The same when many songs weren't found, which is more likely a bad connection.
+const RETRY_READ: i64 = 20 * 60;
 /// How often playlists outside the account (public links) are read.
 const PUBLIC_READ: i64 = 20 * 60;
 
@@ -115,7 +117,7 @@ pub fn plan(
                 || l.snapshot != o.snapshot
                 || l.name != o.name
                 || l.error.is_some()
-                || now - l.read >= FULL_READ;
+                || now - l.read >= l.full_read_after();
             if due {
                 out.read.push((l.clone(), Some(o.clone())));
             } else {
@@ -190,6 +192,15 @@ pub fn has_own_songs(link: &Link, here: &[String]) -> bool {
 }
 
 impl Link {
+    fn full_read_after(&self) -> i64 {
+        let missing = self.songs.iter().filter(|s| s.id.is_none()).count();
+        if missing * 4 > self.songs.len() {
+            RETRY_READ
+        } else {
+            FULL_READ
+        }
+    }
+
     /// The address `import_spotify_link` reads it from.
     pub fn address(&self) -> String {
         match self.spotify.as_str() {
@@ -394,6 +405,23 @@ mod tests {
         // Once a day everything is read.
         let p = plan(&links, Some(&acc), &skip, true, false, 1000 + FULL_READ);
         assert_eq!(reads(&p), ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn songs_not_found_are_tried_again_soon() {
+        let mut l = link("a", "1");
+        l.songs = songs(&["x", "y"]);
+        let acc = account(vec![original("a", "1")]);
+        let due = |l: &Link| {
+            let none = HashSet::new();
+            let at = 1000 + RETRY_READ;
+            !plan(&[l.clone()], Some(&acc), &none, true, false, at)
+                .read
+                .is_empty()
+        };
+        assert!(!due(&l));
+        l.songs[0].id = None;
+        assert!(due(&l));
     }
 
     #[test]
