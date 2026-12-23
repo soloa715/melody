@@ -12,7 +12,7 @@
   $effect(() => s.follow(t?.id));
 
   function openSettings() {
-    nav.go({ name: 'settings' });
+    nav.go({ name: 'settings', page: 'lyrics' });
   }
 </script>
 

@@ -8,7 +8,28 @@
   import { library, nav, saveSettings, settings, toast } from '../state.svelte';
   import Icon from '../components/Icon.svelte';
   import SettingsGroup from '../components/SettingsGroup.svelte';
+  import { downloads } from '../downloads.svelte';
+  import { formatSize, plural } from '../format';
+  import { settingsPage } from '../settingsPage.svelte';
+  import { ui } from '../ui.svelte';
   import { remote } from '../extras.svelte';
+
+  let { page }: { page?: string } = $props();
+
+  // Computers show one page at a time next to a list of them; phones list the groups.
+  const PAGES = [
+    { id: 'look', label: 'Appearance', icon: 'sparkle' },
+    { id: 'music', label: 'Music library', icon: 'music' },
+    { id: 'lyrics', label: 'Lyrics', icon: 'lyrics' },
+    { id: 'storage', label: 'Downloads & storage', icon: 'download' },
+    { id: 'devices', label: 'Devices', icon: 'devices' },
+    { id: 'accounts', label: 'Accounts & sharing', icon: 'link' },
+    ...(isPhone ? [] : [{ id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'sliders' }]),
+    { id: 'about', label: 'Updates & playback', icon: 'refresh' },
+  ];
+  // svelte-ignore state_referenced_locally
+  settingsPage.open = PAGES.some((p) => p.id === page) ? page! : settingsPage.open;
+  settingsPage.find = '';
 
   const ACCENTS = [
     '#f0b44c',
@@ -42,8 +63,6 @@
     toast('Song cache cleared');
     loadCache();
   }
-  const sizeOf = (b: number) =>
-    b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : `${Math.round(b / 1e6)} MB`;
 
   let downloadDir = $state('');
   api.downloadDir().then((d) => (downloadDir = d));
@@ -103,13 +122,6 @@
     lbUser = '';
   }
 
-  let youtube = $state('');
-  api.youtubeKey().then((k) => (youtube = k));
-  async function saveYoutube() {
-    await api.setYoutubeKey(youtube);
-    toast(youtube.trim() ? 'YouTube API key saved' : 'YouTube API key removed');
-  }
-
   $effect(() => {
     // Persist whenever any setting changes.
     JSON.stringify(settings);
@@ -117,50 +129,14 @@
   });
 </script>
 
-<div class="page settings">
-  <header class="page-head"><h1>Settings</h1></header>
-
-  <SettingsGroup title="Music folders" icon="folder" hint="Where Melody looks for songs">
-    <p class="muted">Melody scans these folders (and everything inside them) for music.</p>
-    <ul class="folders">
-      {#each library.folders as f (f)}
-        <li>
-          <Icon name="folder" size={18} />
-          <span class="path">{f}</span>
-          <button
-            class="icon"
-            aria-label="Remove folder"
-            title="Remove folder"
-            onclick={() => library.removeFolder(f)}
-          >
-            <Icon name="trash" size={16} />
-          </button>
-        </li>
-      {:else}
-        <li class="muted">No folders yet.</li>
-      {/each}
-    </ul>
-    <div class="row">
-      <button class="btn primary" onclick={add} disabled={!isTauri}>
-        <Icon name="plus" size={16} />
-        {isPhone ? 'Find music on this phone' : 'Add folder'}
-      </button>
-      <button
-        class="btn"
-        onclick={() => library.rescan()}
-        disabled={!library.folders.length || (library.scan !== null && !library.scan.done)}
-      >
-        <Icon name="refresh" size={16} /> Rescan library
-      </button>
-    </div>
-    {#if library.scan && !library.scan.done}
-      <progress max={library.scan.total || 1} value={library.scan.scanned}></progress>
-    {/if}
-  </SettingsGroup>
-
-  <DevicesSettings />
-
-  <SettingsGroup title="Appearance" icon="sparkle" hint="Theme, colors and animations">
+{#snippet groups()}
+  <SettingsGroup
+    page="look"
+    words="dark light theme accent color blur art animations motion vibrate"
+    title="Appearance"
+    icon="sparkle"
+    hint="Theme, colors and animations"
+  >
     <label class="field">
       <span>Theme</span>
       <select bind:value={settings.theme}>
@@ -204,7 +180,71 @@
     {/if}
   </SettingsGroup>
 
-  <SettingsGroup title="Library tools" icon="album" hint="Find duplicate songs">
+  <SettingsGroup
+    page="music"
+    words="add folder scan rescan files"
+    title="Music folders"
+    icon="folder"
+    hint="Where Melody looks for songs"
+  >
+    <p class="muted">Melody scans these folders (and everything inside them) for music.</p>
+    <ul class="folders">
+      {#each library.folders as f (f)}
+        <li>
+          <Icon name="folder" size={18} />
+          <span class="path">{f}</span>
+          <button
+            class="icon"
+            aria-label="Remove folder"
+            title="Remove folder"
+            onclick={() => library.removeFolder(f)}
+          >
+            <Icon name="trash" size={16} />
+          </button>
+        </li>
+      {:else}
+        <li class="muted">No folders yet.</li>
+      {/each}
+    </ul>
+    <div class="row">
+      <button class="btn primary" onclick={add} disabled={!isTauri}>
+        <Icon name="plus" size={16} />
+        {isPhone ? 'Find music on this phone' : 'Add folder'}
+      </button>
+      <button
+        class="btn"
+        onclick={() => library.rescan()}
+        disabled={!library.folders.length || (library.scan !== null && !library.scan.done)}
+      >
+        <Icon name="refresh" size={16} /> Rescan library
+      </button>
+    </div>
+    {#if library.scan && !library.scan.done}
+      <progress max={library.scan.total || 1} value={library.scan.scanned}></progress>
+    {/if}
+  </SettingsGroup>
+
+  <SettingsGroup
+    page="music"
+    title="More music"
+    icon="plus"
+    hint="Spotify, playlists from other apps and your own servers"
+    words="spotify import connect navidrome jellyfin plex subsonic webdav server"
+  >
+    <div class="ytdlp-row">
+      <button class="btn" onclick={() => nav.go({ name: 'spotify' })}>Spotify</button>
+      <button class="btn" onclick={() => nav.go({ name: 'import' })}>Import a playlist</button>
+      <button class="btn" onclick={() => nav.go({ name: 'connect' })}>Connect a server</button>
+    </div>
+  </SettingsGroup>
+
+  <SettingsGroup
+    page="music"
+    words="duplicates tags edit info"
+    title="Library tools"
+    icon="album"
+    hint="Find duplicate songs"
+  >
     <p class="muted small">
       Melody watches your music folders and picks up added or removed songs on its own. {isPhone
         ? 'Hold a song'
@@ -214,45 +254,134 @@
     <button class="btn" onclick={() => nav.go({ name: 'duplicates' })}>Find duplicates</button>
   </SettingsGroup>
 
-  <SettingsGroup title="Scrobbling" icon="wave" hint="Send your plays to ListenBrainz">
-    {#if lbUser}
-      <p>Sending what you play to ListenBrainz as <b>{lbUser}</b>.</p>
-      <button class="btn" onclick={disconnectLb}>Disconnect</button>
-    {:else}
-      <form class="lb" onsubmit={connectLb}>
-        <label class="field">
-          <span
-            >ListenBrainz user token (from <a
-              href="https://listenbrainz.org/settings/"
-              target="_blank"
-              rel="noreferrer">listenbrainz.org/settings</a
-            >)</span
-          >
-          <input bind:value={lbToken} placeholder="Token" />
-        </label>
-        <button class="btn" type="submit" disabled={!lbToken.trim()}>Connect</button>
-      </form>
+  <SettingsGroup
+    page="lyrics"
+    words="lrclib size words animation"
+    title="Lyrics"
+    icon="lyrics"
+    hint="Size, animations and where they come from"
+  >
+    <label class="field check">
+      <input type="checkbox" bind:checked={settings.autoFetchLyrics} />
+      <span>Find lyrics online automatically (LRCLIB)</span>
+    </label>
+    <label class="field check">
+      <input type="checkbox" bind:checked={settings.lyricAnimations} />
+      <span>Word animations (glow, bounce, wave…)</span>
+    </label>
+    <label class="field">
+      <span>Make key words stand out</span>
+      <select bind:value={settings.lyricHighlights}>
+        <option value="full">Color, size and movement</option>
+        <option value="subtle">Color only</option>
+        <option value="off">Off</option>
+      </select>
+    </label>
+    {#if isPhone}
+      <label class="field check">
+        <input type="checkbox" bind:checked={settings.lyricsAwake} />
+        <span>Keep the screen on while lyrics are open</span>
+      </label>
+    {/if}
+    <label class="field">
+      <span>Lyric size</span>
+      <input type="range" min="0.6" max="1.6" step="0.05" bind:value={settings.lyricSize} />
+    </label>
+    <p class="muted small">
+      Melody also uses <code>.lrc</code> files next to your songs and lyrics embedded in the tags.
+    </p>
+  </SettingsGroup>
+
+  <SettingsGroup
+    page="lyrics"
+    title="Lyrics by listening"
+    icon="wave"
+    hint="A model on your computer writes and times lyrics"
+    words="speech whisper ollama timing graphics card gpu model language ai"
+  >
+    <SpeechSettings />
+  </SettingsGroup>
+
+  <SettingsGroup
+    page="storage"
+    title="Downloads"
+    icon="download"
+    hint="Songs you can play without internet"
+    words="offline save folder files remove space"
+  >
+    <div class="ytdlp-row">
+      <span class="grow">
+        {downloads.tracks.length
+          ? `${plural(downloads.tracks.length, 'song')} · ${formatSize(downloads.bytes)}`
+          : 'Nothing downloaded yet'}
+      </span>
+      <button class="btn" onclick={() => nav.go({ name: 'downloads' })}>Show downloads</button>
+      <button
+        class="btn"
+        disabled={!downloads.tracks.length}
+        onclick={() => {
+          for (const p of downloads.kept) downloads.keep(p, false);
+          downloads.remove(downloads.tracks);
+        }}>Remove all</button
+      >
+    </div>
+    <p class="muted small">
+      Press the download button on a song or a playlist. Downloads stay until you remove them. A
+      downloaded playlist also downloads the songs you add to it later.
+    </p>
+    {#if !isPhone}
+      <div class="field">
+        <span>“Save as a file” puts songs in</span>
+        <div class="ytdlp-row">
+          <code class="grow">{downloadDir || '…'}</code>
+          <button class="btn" onclick={pickDownloadDir}>Change…</button>
+        </div>
+      </div>
     {/if}
   </SettingsGroup>
 
-  {#if !isPhone}<SettingsGroup title="Discord" icon="server" hint="Show what you play">
+  <SettingsGroup
+    page="storage"
+    words="space disk offline limit clear"
+    title="Song cache"
+    icon="import"
+    hint="Songs you played, kept to start at once"
+  >
+    {#if cache}
       <label class="field">
-        <span>Show what I'm listening to on my Discord profile</span>
-        <input type="checkbox" bind:checked={settings.discordPresence} />
+        <span
+          >Keep songs on this {isPhone ? 'phone' : 'computer'} so they start instantly (and the next ones
+          in the queue)</span
+        >
+        <input type="checkbox" bind:checked={cache.enabled} onchange={saveCache} />
       </label>
-      {#if isTauri}
-        <label class="field">
-          <span>Discord application ID (leave empty to use Melody's)</span>
-          <input bind:value={discordId} onchange={saveDiscordId} placeholder="Application ID" />
-        </label>
-      {/if}
-      <p class="muted small">
-        Discord shows the song, artist, cover and time left while the Discord app is open on this
-        computer.
-      </p>
-    </SettingsGroup>{/if}
+      <label class="field">
+        <span>Use up to</span>
+        <select bind:value={cache.limit_mb} onchange={saveCache} disabled={!cache.enabled}>
+          <option value={512}>500 MB (about 100 songs)</option>
+          <option value={1024}>1 GB (about 250 songs)</option>
+          <option value={2048}>2 GB (about 500 songs)</option>
+          <option value={5120}>5 GB (about 1,200 songs)</option>
+          <option value={10240}>10 GB (about 2,500 songs)</option>
+          <option value={20480}>20 GB (about 5,000 songs)</option>
+        </select>
+      </label>
+      <div class="ytdlp-row">
+        <span class="muted grow">
+          {cache.songs}
+          {cache.songs === 1 ? 'song' : 'songs'} · {formatSize(cache.used_bytes)} used. The songs played
+          longest ago make room for new ones.
+        </span>
+        <button class="btn" onclick={clearCache} disabled={!cache.songs}>Clear</button>
+      </div>
+    {/if}
+  </SettingsGroup>
+
+  <DevicesSettings />
 
   {#if !isPhone}<SettingsGroup
+      page="devices"
+      words="web page wifi control link"
       title="Phone remote"
       icon="devices"
       hint="Control Melody from a phone"
@@ -277,7 +406,106 @@
       {/if}
     </SettingsGroup>{/if}
 
-  <SettingsGroup title="Updates" icon="refresh" hint="Melody version">
+  <SettingsGroup
+    page="accounts"
+    words="listenbrainz token history"
+    title="Scrobbling"
+    icon="wave"
+    hint="Send your plays to ListenBrainz"
+  >
+    {#if lbUser}
+      <p>Sending what you play to ListenBrainz as <b>{lbUser}</b>.</p>
+      <button class="btn" onclick={disconnectLb}>Disconnect</button>
+    {:else}
+      <form class="lb" onsubmit={connectLb}>
+        <label class="field">
+          <span
+            >ListenBrainz user token (from <a
+              href="https://listenbrainz.org/settings/"
+              target="_blank"
+              rel="noreferrer">listenbrainz.org/settings</a
+            >)</span
+          >
+          <input bind:value={lbToken} placeholder="Token" />
+        </label>
+        <button class="btn" type="submit" disabled={!lbToken.trim()}>Connect</button>
+      </form>
+    {/if}
+  </SettingsGroup>
+
+  {#if !isPhone}<SettingsGroup
+      page="accounts"
+      words="status presence profile application id"
+      title="Discord"
+      icon="server"
+      hint="Show what you play"
+    >
+      <label class="field">
+        <span>Show what I'm listening to on my Discord profile</span>
+        <input type="checkbox" bind:checked={settings.discordPresence} />
+      </label>
+      {#if isTauri}
+        <label class="field">
+          <span>Discord application ID (leave empty to use Melody's)</span>
+          <input bind:value={discordId} onchange={saveDiscordId} placeholder="Application ID" />
+        </label>
+      {/if}
+      <p class="muted small">
+        Discord shows the song, artist, cover and time left while the Discord app is open on this
+        computer.
+      </p>
+    </SettingsGroup>{/if}
+
+  {#if !isPhone}<SettingsGroup
+      page="shortcuts"
+      words="keys hotkeys"
+      title="Keyboard shortcuts"
+      icon="sliders"
+      hint="Every key"
+    >
+      <dl class="keys">
+        <dt>Space</dt>
+        <dd>Play / pause</dd>
+        <dt>← / →</dt>
+        <dd>Seek 5 seconds</dd>
+        <dt>Ctrl + ← / →</dt>
+        <dd>Previous / next song</dd>
+        <dt>↑ / ↓</dt>
+        <dd>Volume</dd>
+        <dt>M</dt>
+        <dd>Mute</dd>
+        <dt>S</dt>
+        <dd>Shuffle</dd>
+        <dt>R</dt>
+        <dd>Repeat mode</dd>
+        <dt>L</dt>
+        <dd>Now playing & lyrics</dd>
+        <dt>Q</dt>
+        <dd>Queue</dd>
+        <dt>E</dt>
+        <dd>Sound: equalizer, crossfade, speed, sleep timer</dd>
+        <dt>[ / ]</dt>
+        <dd>Slower / faster</dd>
+        <dt>\</dt>
+        <dd>A-B loop: set start, set end, clear</dd>
+        <dt>P</dt>
+        <dd>Mini player</dd>
+        <dt>/ or Ctrl + F</dt>
+        <dd>Search</dd>
+        <dt>Backspace</dt>
+        <dd>Back (also the back button of a mouse)</dd>
+        <dt>?</dt>
+        <dd>This list</dd>
+      </dl>
+    </SettingsGroup>{/if}
+
+  <SettingsGroup
+    page="about"
+    words="version check install new"
+    title="Updates"
+    icon="refresh"
+    hint="Melody version"
+  >
     {#if isTauri}
       <div class="ytdlp-row">
         <div class="grow">
@@ -320,41 +548,12 @@
     {/if}
   </SettingsGroup>
 
-  <SettingsGroup title="Song cache" icon="import" hint="Songs kept for instant play">
-    {#if cache}
-      <label class="field">
-        <span
-          >Keep songs on this {isPhone ? 'phone' : 'computer'} so they start instantly (and the next ones
-          in the queue)</span
-        >
-        <input type="checkbox" bind:checked={cache.enabled} onchange={saveCache} />
-      </label>
-      <label class="field">
-        <span>Use up to</span>
-        <select bind:value={cache.limit_mb} onchange={saveCache} disabled={!cache.enabled}>
-          <option value={512}>500 MB (about 100 songs)</option>
-          <option value={1024}>1 GB (about 250 songs)</option>
-          <option value={2048}>2 GB (about 500 songs)</option>
-          <option value={5120}>5 GB (about 1,200 songs)</option>
-          <option value={10240}>10 GB (about 2,500 songs)</option>
-          <option value={20480}>20 GB (about 5,000 songs)</option>
-        </select>
-      </label>
-      <div class="ytdlp-row">
-        <span class="muted grow">
-          {cache.songs}
-          {cache.songs === 1 ? 'song' : 'songs'} · {sizeOf(cache.used_bytes)} used. The songs played longest
-          ago make room for new ones.
-        </span>
-        <button class="btn" onclick={clearCache} disabled={!cache.songs}>Clear</button>
-      </div>
-    {/if}
-  </SettingsGroup>
-
   {#if !isPhone}<SettingsGroup
-      title="yt-dlp (YouTube, SoundCloud and more)"
+      page="about"
+      words="deno youtube soundcloud ffmpeg engine online songs"
+      title="Online songs (yt-dlp)"
       icon="youtube"
-      hint="Playback engine"
+      hint="What finds and plays songs from the internet"
     >
       <YtdlpSetup compact />
       {#if isTauri}
@@ -365,114 +564,86 @@
           {/if}
         </div>
       {/if}
-      <div class="field">
-        <span>Songs you save from YouTube and other sites go to</span>
-        <div class="ytdlp-row">
-          <code class="grow">{downloadDir || '…'}</code>
-          <button class="btn" onclick={pickDownloadDir}>Change…</button>
-        </div>
+    </SettingsGroup>{/if}
+{/snippet}
+
+<div class="page settings">
+  <header class="page-head">
+    <h1>Settings</h1>
+    <label class="searchbox">
+      <Icon name="search" size={16} />
+      <input type="search" placeholder="Find a setting" bind:value={settingsPage.find} />
+    </label>
+  </header>
+
+  {#if ui.compact}
+    {@render groups()}
+  {:else}
+    <div class="split">
+      <nav aria-label="Settings pages">
+        {#each PAGES as p (p.id)}
+          <button
+            class:active={!settingsPage.find.trim() && settingsPage.open === p.id}
+            onclick={() => ((settingsPage.open = p.id), (settingsPage.find = ''))}
+          >
+            <Icon name={p.icon} size={18} />
+            {p.label}
+          </button>
+        {/each}
+      </nav>
+      <div class="groups">
+        {@render groups()}
+        <p class="none muted">No setting matches “{settingsPage.find}”.</p>
       </div>
-      {#if ytdlp.status?.path}
-        <p class="muted small">
-          {ytdlp.status.ffmpeg
-            ? 'ffmpeg found: saved songs get tags and cover art from yt-dlp.'
-            : 'Saved songs are tagged by Melody. Install ffmpeg for the best results.'}
-          With yt-dlp, YouTube plays as audio in Melody's player, so the YouTube API key below is optional.
-        </p>
-      {/if}
-    </SettingsGroup>{/if}
-
-  {#if !isPhone}<SettingsGroup title="Online services" icon="cloud" hint="API keys">
-      <label class="field">
-        <span
-          >YouTube API key (free from <a
-            href="https://console.cloud.google.com/apis/credentials"
-            target="_blank"
-            rel="noreferrer">Google Cloud</a
-          >, with the YouTube Data API enabled)</span
-        >
-        <input bind:value={youtube} onchange={saveYoutube} placeholder="API key" />
-      </label>
-      <p class="muted small">
-        Spotify is set up on the <button class="linkish" onclick={() => nav.go({ name: 'spotify' })}
-          >Spotify page</button
-        >.
-      </p>
-    </SettingsGroup>{/if}
-
-  <SettingsGroup
-    title="Lyrics"
-    icon="lyrics"
-    hint="Size, animations and lyrics written by listening"
-  >
-    <label class="field check">
-      <input type="checkbox" bind:checked={settings.autoFetchLyrics} />
-      <span>Find lyrics online automatically (LRCLIB)</span>
-    </label>
-    <label class="field check">
-      <input type="checkbox" bind:checked={settings.lyricAnimations} />
-      <span>Word animations (glow, bounce, wave…)</span>
-    </label>
-    <label class="field">
-      <span>Make key words stand out</span>
-      <select bind:value={settings.lyricHighlights}>
-        <option value="full">Color, size and movement</option>
-        <option value="subtle">Color only</option>
-        <option value="off">Off</option>
-      </select>
-    </label>
-    {#if isPhone}
-      <label class="field check">
-        <input type="checkbox" bind:checked={settings.lyricsAwake} />
-        <span>Keep the screen on while lyrics are open</span>
-      </label>
-    {/if}
-    <label class="field">
-      <span>Lyric size</span>
-      <input type="range" min="0.6" max="1.6" step="0.05" bind:value={settings.lyricSize} />
-    </label>
-    <SpeechSettings />
-    <p class="muted small">
-      Melody also uses <code>.lrc</code> files next to your songs and lyrics embedded in the tags.
-    </p>
-  </SettingsGroup>
-
-  {#if !isPhone}<SettingsGroup title="Keyboard shortcuts" icon="sliders" hint="Every key">
-      <dl class="keys">
-        <dt>Space</dt>
-        <dd>Play / pause</dd>
-        <dt>← / →</dt>
-        <dd>Seek 5 seconds</dd>
-        <dt>Ctrl + ← / →</dt>
-        <dd>Previous / next song</dd>
-        <dt>↑ / ↓</dt>
-        <dd>Volume</dd>
-        <dt>M</dt>
-        <dd>Mute</dd>
-        <dt>S</dt>
-        <dd>Shuffle</dd>
-        <dt>R</dt>
-        <dd>Repeat mode</dd>
-        <dt>L</dt>
-        <dd>Now playing & lyrics</dd>
-        <dt>Q</dt>
-        <dd>Queue</dd>
-        <dt>E</dt>
-        <dd>Sound: equalizer, crossfade, speed, sleep timer</dd>
-        <dt>[ / ]</dt>
-        <dd>Slower / faster</dd>
-        <dt>\</dt>
-        <dd>A-B loop: set start, set end, clear</dd>
-        <dt>P</dt>
-        <dd>Mini player</dd>
-        <dt>Ctrl + F</dt>
-        <dd>Search</dd>
-      </dl>
-    </SettingsGroup>{/if}
+    </div>
+  {/if}
 </div>
 
 <style>
+  @media (max-width: 700px) {
+    .page-head .searchbox {
+      width: 100%;
+    }
+  }
+  .split {
+    display: grid;
+    grid-template-columns: 210px minmax(0, 720px);
+    gap: 32px;
+    align-items: start;
+  }
+  nav {
+    position: sticky;
+    top: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  nav button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 12px;
+    border-radius: 8px;
+    text-align: left;
+    font-weight: 500;
+    color: var(--muted);
+  }
+  nav button:hover {
+    color: var(--fg);
+    background: var(--hover);
+  }
+  nav button.active {
+    color: var(--fg);
+    background: var(--selected);
+  }
+  .none {
+    display: none;
+  }
+  .none:first-child {
+    display: block;
+  }
   .ytdlp-row {
+    margin-top: 6px;
     display: flex;
     gap: 8px;
     align-items: center;
@@ -517,21 +688,6 @@
     margin-top: 12px;
     accent-color: var(--accent);
   }
-  .field {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .field.check {
-    justify-content: flex-start;
-  }
-  .linkish {
-    color: var(--accent);
-    text-decoration: underline;
-  }
   .url {
     user-select: text;
     word-break: break-all;
@@ -540,17 +696,13 @@
     display: flex;
     gap: 8px;
   }
-  .field input[type='checkbox'] {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--accent);
-  }
   .field input[type='range'] {
     accent-color: var(--accent);
     width: 200px;
   }
   .swatches {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
   }

@@ -71,6 +71,8 @@ const LYRICS: Record<string, string> = {
 };
 
 export function installDemo() {
+  const downloaded: Track[] = [];
+  const imported: Track[] = [];
   const albums = [
     { album: 'Neon Waves', artist: 'Demo Synths', h: 190, year: 2025 },
     { album: 'Quiet Hours', artist: 'The Placeholders', h: 300, year: 2023 },
@@ -346,7 +348,7 @@ export function installDemo() {
         return null;
       case 'get_playlist_tracks':
         return (playlists.find((p) => p.id === a.id)?.ids ?? []).map((i) =>
-          tracks.find((t) => t.id === i)!,
+          [...tracks, ...imported].find((t) => t.id === i)!,
         );
       case 'set_playlist_tracks':
         playlists.forEach((p) => p.id === a.id && (p.ids = [...a.trackIds]));
@@ -464,6 +466,8 @@ export function installDemo() {
         };
       }
       case 'import_tracks':
+        imported.push(...a.tracks);
+        return null;
       case 'record_track_play':
         return null;
       case 'get_smart_playlists':
@@ -693,6 +697,24 @@ export function installDemo() {
         return { enabled: true, limit_mb: 2048, used_bytes: 412_000_000, songs: 97 };
       case 'set_cache':
       case 'clear_cache':
+        return null;
+      case 'downloads':
+        return { tracks: downloaded, bytes: downloaded.length * 4_200_000 };
+      case 'download_song':
+        return new Promise((done) =>
+          setTimeout(() => {
+            downloaded.unshift(a.track);
+            done(null);
+          }, 700),
+        );
+      case 'remove_downloads':
+        for (const u of a.uris)
+          downloaded.splice(
+            downloaded.findIndex((t) => t.uri === u),
+            1,
+          );
+        return null;
+      case 'stop_download':
         return null;
       case 'get_discord_app_id':
         return '';

@@ -87,6 +87,8 @@
 
 <SettingsGroup
   id="devices"
+  page="devices"
+  words="wifi pairing code google drive sync phone computer name"
   title="Your devices"
   icon="devices"
   hint="Sync and play between phone and computer"
@@ -233,32 +235,12 @@
     margin: 22px 0 6px;
     font-size: 0.95em;
   }
-  .field {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 10px 0;
-    border-bottom: 1px solid var(--border);
-  }
-  .field.check {
-    justify-content: flex-start;
-  }
-  .field input[type='checkbox'] {
-    width: 18px;
-    height: 18px;
-    accent-color: var(--accent);
-  }
-  .field input:not([type='checkbox']) {
-    min-width: 0;
-    flex: 0 1 300px;
-  }
   .item {
     display: flex;
     align-items: center;
     gap: 10px;
     padding: 10px 12px;
-    background: var(--card);
+    background: var(--raised);
     border: 1px solid var(--border);
     border-radius: 8px;
     margin: 8px 0;

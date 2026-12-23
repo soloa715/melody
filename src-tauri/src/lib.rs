@@ -4,6 +4,7 @@ mod audiocache;
 mod commands;
 mod db;
 mod discord;
+mod downloads;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod gpu;
 mod import;
@@ -78,6 +79,7 @@ fn init_state(app: &tauri::App) -> anyhow::Result<AppState> {
                 .unwrap_or(audiocache::DEFAULT_LIMIT_MB),
         );
     }
+    downloads::init(data.join("downloads"));
     let bundled = app.path().resource_dir().ok().map(|r| r.join("tools"));
     sources::ytdlp::init(data.join("tools"), bundled, ytdlp_path);
     let http = reqwest::Client::builder()
@@ -333,6 +335,10 @@ pub fn run() {
             commands::cache_info,
             commands::set_cache,
             commands::clear_cache,
+            commands::downloads,
+            commands::download_song,
+            commands::stop_download,
+            commands::remove_downloads,
             commands::ytdlp_download,
             commands::get_download_dir,
             commands::set_download_dir,

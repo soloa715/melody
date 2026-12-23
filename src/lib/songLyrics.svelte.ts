@@ -113,7 +113,7 @@ class SongLyrics {
     if (!speech.ready) {
       if (auto) return;
       toast('Set up a speech model first, so Melody can listen');
-      nav.go({ name: 'settings' });
+      nav.go({ name: 'settings', page: 'lyrics' });
       return;
     }
     const track = $state.snapshot(t) as Track;

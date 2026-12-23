@@ -60,7 +60,7 @@
         </p>
       {:else}
         <p class="muted">
-          Install yt-dlp with your package manager, then pick it in Settings → yt-dlp.
+          Install yt-dlp with your package manager, then pick it in Settings → Updates & playback.
         </p>
       {/if}
       {#if !compact}
@@ -86,7 +86,10 @@
     gap: 10px;
   }
   .card.compact {
-    padding: 12px 16px;
+    padding: 0;
+    border: 0;
+    background: none;
+    margin: 0 0 12px;
   }
   h2 {
     margin: 0;

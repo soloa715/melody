@@ -5,7 +5,7 @@
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 pub const RATE: usize = 16_000;
@@ -88,19 +88,22 @@ pub fn delete(dir: &Path, id: &str) -> Result<()> {
 }
 
 static STOP_DOWNLOAD: AtomicBool = AtomicBool::new(false);
-static STOP: AtomicBool = AtomicBool::new(false);
+/// The job being worked on, and the last one that was stopped. Later jobs have higher
+/// numbers, so stopping one can't touch the next, even while it still winds down.
+static CURRENT: AtomicU64 = AtomicU64::new(1);
+static STOPPED: AtomicU64 = AtomicU64::new(0);
 
 pub fn stop_download() {
     STOP_DOWNLOAD.store(true, Ordering::Relaxed);
 }
 
-/// Stops the song being worked on.
-pub fn stop() {
-    STOP.store(true, Ordering::Relaxed);
+/// Stops a job, also one that hasn't started yet.
+pub fn stop(number: u64) {
+    STOPPED.fetch_max(number, Ordering::Relaxed);
 }
 
 fn stopped() -> bool {
-    STOP.load(Ordering::Relaxed)
+    CURRENT.load(Ordering::Relaxed) <= STOPPED.load(Ordering::Relaxed)
 }
 
 /// Downloads a model; `progress` gets (bytes so far, bytes in all).
@@ -384,6 +387,9 @@ fn whisper_file(
     let ctx = WhisperContext::new_with_params(path, params)
         .context("The speech model couldn't be opened. Delete it and download it again.")?;
     let mut state = ctx.create_state()?;
+    if stopped() {
+        bail!("Stopped");
+    }
     let mut p = FullParams::new(SamplingStrategy::BeamSearch {
         beam_size: 5,
         patience: -1.0,
@@ -403,6 +409,9 @@ fn whisper_file(
     } else {
         Some(language)
     };
+    if stopped() {
+        bail!("Stopped");
+    }
     p.set_language(Some(heard.unwrap_or("auto")));
     p.set_token_timestamps(true);
     // Text carried over from before makes the model repeat itself in songs.
@@ -650,17 +659,26 @@ pub async fn ollama(
         if !language.is_empty() {
             form = form.text("language", language.to_string());
         }
-        let r = http
+        let answer = http
             .post(format!("{base}/v1/audio/transcriptions"))
             // The first piece waits for Ollama to load the model.
             .timeout(Duration::from_secs(300))
             .multipart(form)
-            .send()
-            .await
-            .map_err(|e| match e.is_timeout() {
-                true => anyhow!("Ollama took too long. Try a smaller model."),
-                false => no_ollama(&base),
-            })?;
+            .send();
+        let stop = async {
+            while !stopped() {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        // Hanging up makes Ollama stop as well.
+        let r = tokio::select! {
+            r = answer => r,
+            _ = stop => bail!("Stopped"),
+        }
+        .map_err(|e| match e.is_timeout() {
+            true => anyhow!("Ollama took too long. Try a smaller model."),
+            false => no_ollama(&base),
+        })?;
         let status = r.status();
         let body: serde_json::Value = r.json().await.unwrap_or_default();
         if !status.is_success() {
@@ -699,6 +717,8 @@ pub struct Job {
     /// Only listen: the result times other lyrics and isn't saved.
     #[serde(default)]
     pub draft: bool,
+    /// Counts up with every job, to stop the right one.
+    pub number: u64,
 }
 
 /// Runs a job, one at a time, and returns the lyrics as LRC.
@@ -710,10 +730,17 @@ pub async fn run(
     progress: impl Fn(i32) + Send + 'static,
 ) -> Result<String> {
     static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _one = ONE
-        .try_lock()
-        .map_err(|_| anyhow!("Melody is still listening to another song"))?;
-    STOP.store(false, Ordering::Relaxed);
+    // A stopped job needs a moment to end: a model can't be interrupted within a step.
+    let _one = ONE.lock().await;
+    CURRENT.store(job.number, Ordering::Relaxed);
+    if stopped() {
+        bail!("Stopped");
+    }
+    let progress = move |percent| {
+        if !stopped() {
+            progress(percent);
+        }
+    };
     if samples.len() < RATE {
         bail!("This song's audio couldn't be read");
     }
@@ -841,6 +868,9 @@ mod tests {
                 "/v1/audio/transcriptions",
                 routing::post(|body: axum::body::Bytes| async move {
                     let has = |s: &[u8]| body.windows(s.len()).any(|w| w == s);
+                    if has(b"slow") {
+                        tokio::time::sleep(Duration::from_secs(60)).await;
+                    }
                     let ok = has(b"RIFF") && has(b"gemma4:e2b") && has(b"name=\"language\"");
                     Json(json!({ "text": if ok { "one two\n[Music]" } else { "bad request" } }))
                 }),
@@ -861,6 +891,25 @@ mod tests {
             2,
             "{t}"
         );
+
+        // Stopping ends a job in the middle of a request, and one still waiting for its
+        // turn, but not the one after them.
+        let job = |model: &str, number| {
+            let v = json!({"track": "t", "engine": "ollama", "model": model,
+                "address": address, "language": "en", "number": number});
+            serde_json::from_value::<Job>(v).unwrap()
+        };
+        let (a, b, c) = (job("slow", 10), job("slow", 11), job("gemma4:e2b", 12));
+        let go = |j| run(&http, PathBuf::new(), j, s.clone(), |_| {});
+        let at = std::time::Instant::now();
+        let (a, b, c, _) = tokio::join!(go(&a), go(&b), go(&c), async {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            stop(11);
+        });
+        assert_eq!(a.unwrap_err().to_string(), "Stopped");
+        assert_eq!(b.unwrap_err().to_string(), "Stopped");
+        assert!(c.unwrap().contains("one two"));
+        assert!(at.elapsed() < Duration::from_secs(5));
     }
 
     /// MELODY_TEST_WHISPER=model.bin MELODY_TEST_PCM=song.f32 cargo test -- --ignored hears

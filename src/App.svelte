@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { fly } from 'svelte/transition';
   import { api, initServer, isPhone, isTauri, onEvent } from './lib/api';
@@ -22,18 +22,15 @@
   import AlbumView from './lib/views/AlbumView.svelte';
   import Artists from './lib/views/Artists.svelte';
   import ArtistView from './lib/views/ArtistView.svelte';
+  import Downloads from './lib/views/Downloads.svelte';
   import Favorites from './lib/views/Favorites.svelte';
   import PlaylistView from './lib/views/PlaylistView.svelte';
   import Search from './lib/views/Search.svelte';
   import Settings from './lib/views/Settings.svelte';
-  import Radio from './lib/views/Radio.svelte';
-  import Podcasts from './lib/views/Podcasts.svelte';
   import ServerView from './lib/views/ServerView.svelte';
   import ItemPage from './lib/views/ItemPage.svelte';
   import Connect from './lib/views/Connect.svelte';
-  import YouTube from './lib/views/YouTube.svelte';
   import Spotify from './lib/views/Spotify.svelte';
-  import SoundCloud from './lib/views/SoundCloud.svelte';
   import VideoDock from './lib/components/VideoDock.svelte';
   import SoundCloudTile from './lib/components/SoundCloudTile.svelte';
   import './lib/outside.svelte';
@@ -44,6 +41,7 @@
   import Recap from './lib/views/Recap.svelte';
   import MiniPlayer from './lib/components/MiniPlayer.svelte';
   import { remote, setMini, theme, updateArtAccent } from './lib/extras.svelte';
+  import { downloads } from './lib/downloads.svelte';
   import { imports } from './lib/imports.svelte';
   import { devices } from './lib/sync.svelte';
   import { ms, ui } from './lib/ui.svelte';
@@ -56,10 +54,7 @@
 
   // Pages reached from the tabs or the sidebar don't need a back button.
   const TABS = ['home', 'search', 'library', 'settings'];
-  const SIDEBAR = [
-    ...['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts'],
-    ...['connect', 'import', 'youtube', 'spotify', 'soundcloud', 'recap', 'library'],
-  ];
+  const SIDEBAR = ['home', 'library', 'favorites', 'downloads', 'settings', 'playlist', 'search'];
 
   let main: HTMLElement | undefined = $state();
   let ready = $state(false);
@@ -81,6 +76,7 @@
       devices.refresh();
       imports.loadLinks();
       await library.refresh();
+      await downloads.refresh();
       // Android, first start: ask to read the phone's music and add its Music folder.
       if (isPhone && !library.folders.length && !localStorage.getItem('phone-music-asked')) {
         localStorage.setItem('phone-music-asked', '1');
@@ -99,6 +95,12 @@
     const i = player.index;
     const q = player.queue;
     if (i >= 0) prefetch(q.slice(i + 1, i + 3));
+  });
+
+  // Playlists that stay downloaded may have new songs.
+  $effect(() => {
+    void library.version;
+    if (ready) untrack(() => downloads.checkKept());
   });
 
   // Theme + accent colour.
@@ -180,7 +182,7 @@
     } else if (k === 'ArrowDown' && !el.closest('[role=option]')) {
       e.preventDefault();
       deck.setVolume(deck.volume - 0.05);
-    } else if (ctrl && k.toLowerCase() === 'f') {
+    } else if ((ctrl && /^[fk]$/i.test(k)) || k === '/') {
       e.preventDefault();
       nav.nowPlaying = false;
       document.querySelector<HTMLInputElement>('.side input[type=search]')?.focus();
@@ -196,12 +198,20 @@
     else if (k === ']') player.setSpeed(player.fx.speed + 0.05);
     else if (k === '\\') player.cycleLoop();
     else if (k === 'p') setMini(!nav.mini);
+    else if (k === '?') nav.go({ name: 'settings', page: 'shortcuts' });
     else if (k === 'Escape') nav.nowPlaying = false;
     else if (k === 'Backspace') nav.back();
   }
+
+  // The back button on the side of a mouse.
+  function onMouse(e: MouseEvent) {
+    if (e.button !== 3 || isPhone) return;
+    e.preventDefault();
+    nav.back();
+  }
 </script>
 
-<svelte:window onkeydown={onKey} onclick={onClick} />
+<svelte:window onkeydown={onKey} onclick={onClick} onmouseup={onMouse} />
 
 {#if nav.mini}
   <MiniPlayer />
@@ -243,16 +253,14 @@
                 {/key}
               {:else if nav.route.name === 'favorites'}
                 <Favorites />
+              {:else if nav.route.name === 'downloads'}
+                <Downloads />
               {:else if nav.route.name === 'playlist'}
                 <PlaylistView id={nav.route.id} />
               {:else if nav.route.name === 'search'}
                 <Search query={nav.route.query} />
               {:else if nav.route.name === 'settings'}
-                <Settings />
-              {:else if nav.route.name === 'radio'}
-                <Radio />
-              {:else if nav.route.name === 'podcasts'}
-                <Podcasts />
+                <Settings page={nav.route.page} />
               {:else if nav.route.name === 'server'}
                 {#key nav.route.id}
                   <ServerView id={nav.route.id} />
@@ -266,12 +274,8 @@
                     title={nav.route.title}
                   />
                 {/key}
-              {:else if nav.route.name === 'youtube'}
-                <YouTube />
               {:else if nav.route.name === 'spotify'}
                 <Spotify />
-              {:else if nav.route.name === 'soundcloud'}
-                <SoundCloud />
               {:else if nav.route.name === 'import'}
                 <Import />
               {:else if nav.route.name === 'smart'}

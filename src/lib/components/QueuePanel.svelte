@@ -3,6 +3,7 @@
   import { deck } from '../deck.svelte';
   import { menu, nav, trackMenu } from '../state.svelte';
   import { formatTime } from '../format';
+  import { saveAsPlaylist } from '../playlistActions';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
 
@@ -50,6 +51,16 @@
 <aside class="queue" class:compact={ui.compact}>
   <header>
     <h2>Queue</h2>
+    {#if deck.queue.length}
+      <button
+        class="icon"
+        title="Save the queue as a playlist"
+        aria-label="Save the queue as a playlist"
+        onclick={() => saveAsPlaylist(deck.queue)}
+      >
+        <Icon name="playlist" size={18} />
+      </button>
+    {/if}
     <button class="btn small" onclick={() => deck.clearUpcoming()}>Clear upcoming</button>
     <button class="icon" aria-label="Close queue" onclick={() => (nav.queueOpen = false)}>
       <Icon name="close" size={18} />

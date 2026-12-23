@@ -19,8 +19,8 @@ const RATE = 16000;
 const LONGEST = 20 * 60;
 
 /** Decodes a song to 16 kHz mono samples, which is what speech models listen to. */
-async function samplesOf(track: Track): Promise<Float32Array<ArrayBuffer>> {
-  const r = await fetch(streamUrl(track));
+async function samplesOf(track: Track, signal: AbortSignal): Promise<Float32Array<ArrayBuffer>> {
+  const r = await fetch(streamUrl(track), { signal });
   if (!r.ok) throw (await r.text()) || "This song's audio couldn't be read";
   const audio = await new OfflineAudioContext(1, 1, RATE).decodeAudioData(await r.arrayBuffer());
   if (audio.duration > LONGEST) throw 'Songs over 20 minutes are too long for this';
@@ -51,7 +51,9 @@ class Speech {
     reading: boolean;
     percent: number;
   } | null>(null);
-  private stopped = false;
+  private stopper = new AbortController();
+  /** The last job's number: the time, so it also counts up after a restart of the page. */
+  private number = 0;
 
   /** Everything is set up, so lyrics can be written. */
   ready = $derived(
@@ -137,32 +139,37 @@ class Speech {
       throw 'Melody is still listening to another song';
     }
     if (auto && track.duration > LONGEST) return null;
-    this.stopped = false;
+    const number = (this.number = Math.max(this.number + 1, Date.now()));
+    const { signal } = (this.stopper = new AbortController());
+    // Stopping frees the screen at once; the model ends its step in the background.
+    const stopped = new Promise<null>((done) => signal.addEventListener('abort', () => done(null)));
     this.job = { id: track.id, title: track.title, timing, reading: true, percent: 0 };
-    try {
-      const samples = await samplesOf(track);
-      if (this.stopped) return null;
-      this.job.reading = false;
-      return await api.makeLyrics(samples.buffer, {
+    const work = async () => {
+      const samples = await samplesOf(track, signal);
+      if (signal.aborted) return null;
+      if (this.job) this.job.reading = false;
+      return api.makeLyrics(samples.buffer, {
         track: track.id,
-        engine: settings.speech,
+        engine: settings.speech === 'ollama' ? 'ollama' : 'melody',
         model: settings.speech === 'ollama' ? settings.ollamaModel : settings.speechModel,
         address: settings.ollamaAddress,
         language,
         gpu: settings.speechGpu,
         draft: timing,
+        number,
       });
-    } catch (e) {
-      if (this.stopped) return null;
-      throw e;
+    };
+    try {
+      return await Promise.race([work(), stopped]);
     } finally {
-      this.job = null;
+      // After a stop, another song may already be on.
+      if (this.number === number) this.job = null;
     }
   }
 
   stop() {
-    this.stopped = true;
-    api.stopLyrics();
+    this.stopper.abort();
+    api.stopLyrics(this.number);
   }
 }
 

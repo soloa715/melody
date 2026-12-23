@@ -262,7 +262,6 @@ player.external = (tracks, start) => {
 export async function playOutsideLink(link: string): Promise<boolean> {
   const url = link.trim();
   if (ytdlp.ready && /^https?:\/\//i.test(url)) {
-    if (/soundcloud\.com\//i.test(url)) rememberSoundCloud(url);
     return playLink(url);
   }
   if (/^https?:\/\/([a-z0-9-]+\.)?(youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(url)) {
@@ -276,30 +275,7 @@ export async function playOutsideLink(link: string): Promise<boolean> {
   }
   if (/^https?:\/\/(www\.|m\.|on\.)?soundcloud\.com\//i.test(url)) {
     soundcloud.play(url);
-    rememberSoundCloud(url);
     return true;
   }
   return false;
-}
-
-// Recently played SoundCloud links, kept on this computer.
-const SC_KEY = 'melody.soundcloud';
-export const soundcloudLinks = $state<{ list: string[] }>({
-  list: (() => {
-    try {
-      return JSON.parse(localStorage.getItem(SC_KEY) ?? '[]') as string[];
-    } catch {
-      return [];
-    }
-  })(),
-});
-
-export function rememberSoundCloud(url: string) {
-  soundcloudLinks.list = [url, ...soundcloudLinks.list.filter((u) => u !== url)].slice(0, 30);
-  localStorage.setItem(SC_KEY, JSON.stringify(soundcloudLinks.list));
-}
-
-export function forgetSoundCloud(url: string) {
-  soundcloudLinks.list = soundcloudLinks.list.filter((u) => u !== url);
-  localStorage.setItem(SC_KEY, JSON.stringify(soundcloudLinks.list));
 }

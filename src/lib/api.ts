@@ -290,6 +290,8 @@ export interface SpeechJob {
   gpu: boolean;
   /** Only listen: the result times other lyrics and isn't saved. */
   draft: boolean;
+  /** Counts up with every job, to stop the right one. */
+  number: number;
 }
 
 export interface SpotifyStatus {
@@ -458,7 +460,6 @@ export interface UpdateInfo {
 }
 
 /** Where yt-dlp can search. */
-export type YtdlpSite = 'youtube' | 'music' | 'soundcloud';
 
 export const api = {
   getFolders: () => call<string[]>('get_folders'),
@@ -480,12 +481,6 @@ export const api = {
   recordPlay: (track: Track) => call<void>('record_track_play', { track }),
   importTracks: (tracks: Track[]) => call<void>('import_tracks', { tracks }),
 
-  radioTop: () => call<Track[]>('radio_top'),
-  radioSearch: (name: string, tag: string, country: string) =>
-    call<Track[]>('radio_search', { name, tag, country }),
-
-  podcastSearch: (term: string) => call<Item[]>('podcast_search', { term }),
-  podcastTop: () => call<Item[]>('podcast_top'),
   podcastSubscriptions: () => call<Item[]>('podcast_subscriptions'),
   podcastSubscribe: (item: Item) => call<void>('podcast_subscribe', { item }),
   podcastUnsubscribe: (url: string) => call<void>('podcast_unsubscribe', { url }),
@@ -533,7 +528,6 @@ export const api = {
   ytdlpInstall: () => call<YtdlpStatus>('ytdlp_install'),
   ytdlpUpdate: () => call<string>('ytdlp_update'),
   ytdlpSetPath: (path: string) => call<YtdlpStatus>('ytdlp_set_path', { path }),
-  ytdlpSearch: (site: YtdlpSite, query: string) => call<Track[]>('ytdlp_search', { site, query }),
   ytdlpOpen: (url: string) => call<Track[]>('ytdlp_open', { url }),
   ytdlpRadio: (uri: string) => call<Track[]>('ytdlp_radio', { uri }),
   ytdlpCheck: (uri: string) => call<void>('ytdlp_check', { uri }),
@@ -549,13 +543,14 @@ export const api = {
   setCache: (enabled: boolean, limitMb: number) =>
     call<void>('set_cache', { settings: { enabled, limit_mb: limitMb } }),
   clearCache: () => call<void>('clear_cache'),
+  downloads: () => call<{ tracks: Track[]; bytes: number }>('downloads'),
+  /** Answers when the song is there; 'song-download' events tell how far it is. */
+  downloadSong: (track: Track) => call<void>('download_song', { track }),
+  stopDownload: (uri: string) => call<void>('stop_download', { uri }),
+  removeDownloads: (uris: string[]) => call<void>('remove_downloads', { uris }),
   ytdlpDownload: (track: Track) => call<Track>('ytdlp_download', { track }),
   downloadDir: () => call<string>('get_download_dir'),
   setDownloadDir: (path: string) => call<void>('set_download_dir', { path }),
-  youtubeKey: () => call<string>('get_youtube_key'),
-  setYoutubeKey: (key: string) => call<void>('set_youtube_key', { key }),
-  youtubeSearch: (query: string) => call<Track[]>('youtube_search', { query }),
-  youtubePopular: (region: string) => call<Track[]>('youtube_popular', { region }),
   youtubeLink: (url: string) => call<Track>('youtube_link', { url }),
   spotifyAuto: () => call<SpotifyAuto>('spotify_auto'),
   setSpotifyAuto: (on: boolean) => call<void>('set_spotify_auto', { on }),
@@ -606,7 +601,7 @@ export const api = {
   ollamaModels: (address: string) => call<OllamaModel[]>('ollama_models', { address }),
   makeLyrics: (samples: ArrayBuffer, job: SpeechJob) =>
     callRaw<FoundLyrics>('make_lyrics', samples, job),
-  stopLyrics: () => call<void>('stop_lyrics'),
+  stopLyrics: (number: number) => call<void>('stop_lyrics', { number }),
   lyricsChoices: (query: string, duration: number) =>
     call<LyricsChoice[]>('lyrics_choices', { query, duration }),
   chooseLyrics: (trackId: string, id: number) =>

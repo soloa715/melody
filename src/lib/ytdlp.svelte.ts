@@ -154,7 +154,7 @@ export function ytdlpMenu(tracks: Track[]): MenuItem[] {
     items.push({ label: 'Start song radio', action: () => startRadio(one) });
   }
   items.push({
-    label: online.length > 1 ? `Save ${online.length} songs to library` : 'Save to library',
+    label: online.length > 1 ? `Save ${online.length} songs as files` : 'Save as a file',
     action: () => saveToLibrary(online),
   });
   return items;

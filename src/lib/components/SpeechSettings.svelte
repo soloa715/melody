@@ -154,23 +154,7 @@
   .speech {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    margin: 16px 0;
-    padding: 16px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    background: var(--card);
-  }
-  .speech .field:not(.check) {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    max-width: 420px;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+    gap: 10px;
   }
   p {
     margin: 0;

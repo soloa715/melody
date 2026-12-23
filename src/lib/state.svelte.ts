@@ -14,6 +14,7 @@ import {
   type Track,
 } from './api';
 import { player } from './player.svelte';
+import { downloads } from './downloads.svelte';
 import { ytdlpMenu } from './ytdlp.svelte';
 
 // ---------- library ----------
@@ -146,9 +147,8 @@ export type Route =
   | { name: 'favorites' }
   | { name: 'playlist'; id: string }
   | { name: 'search'; query: string }
-  | { name: 'settings' }
-  | { name: 'radio' }
-  | { name: 'podcasts' }
+  | { name: 'settings'; page?: string }
+  | { name: 'downloads' }
   | { name: 'server'; id: string }
   | { name: 'item'; source: string; kind: string; id: string; title?: string }
   | { name: 'connect' }
@@ -156,9 +156,7 @@ export type Route =
   | { name: 'smart'; id: string }
   | { name: 'duplicates' }
   | { name: 'recap' }
-  | { name: 'youtube' }
-  | { name: 'spotify' }
-  | { name: 'soundcloud' };
+  | { name: 'spotify' };
 
 class Nav {
   route = $state<Route>({ name: 'home' });
@@ -330,18 +328,22 @@ export interface Toast {
   id: number;
   text: string;
   kind: 'info' | 'error';
+  /** Takes back what the message is about. */
+  undo?: () => void;
 }
 
 export const toasts = $state<Toast[]>([]);
 let toastId = 0;
 
-export function toast(text: string, kind: Toast['kind'] = 'info') {
+export function toast(text: string, kind: Toast['kind'] = 'info', undo?: () => void) {
   const id = ++toastId;
-  toasts.push({ id, text, kind });
-  setTimeout(() => {
-    const i = toasts.findIndex((t) => t.id === id);
-    if (i >= 0) toasts.splice(i, 1);
-  }, 4000);
+  toasts.push({ id, text, kind, undo });
+  setTimeout(() => dismiss(id), undo ? 8000 : 4000);
+}
+
+export function dismiss(id: number) {
+  const i = toasts.findIndex((t) => t.id === id);
+  if (i >= 0) toasts.splice(i, 1);
 }
 
 // ---------- text prompt (window.prompt isn't available in every webview) ----------
@@ -472,7 +474,7 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
       { label: 'Go to artist', action: () => nav.go({ name: 'artist', artist: one.artist }) },
     );
   }
-  const online = ytdlpMenu(tracks);
+  const online = [...downloads.menu(tracks), ...ytdlpMenu(tracks)];
   if (online.length) items.push({ separator: true, label: '' }, ...online);
   if (extra.length) items.push({ separator: true, label: '' }, ...extra);
   return items;
