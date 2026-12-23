@@ -378,6 +378,8 @@ export function installDemo() {
             mb: 574,
           },
         ].map((m) => ({ ...m, ready: speechReady.has(m.id) }));
+      case 'speech_gpu':
+        return { name: 'NVIDIA GeForce RTX 3060', crashed: false };
       case 'speech_download':
         speechReady.add(a.id);
         return null;

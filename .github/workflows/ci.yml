@@ -42,7 +42,7 @@ jobs:
       - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev glslc libvulkan-dev
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -70,6 +70,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libssl-dev patchelf
+      - uses: ./.github/actions/vulkan
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -80,6 +81,11 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npx tauri build
+      # Melody has to start on computers without Vulkan (see gpu.rs).
+      - name: Vulkan isn't required
+        run: |
+          readelf -d src-tauri/target/release/melody | grep NEEDED
+          ! readelf -d src-tauri/target/release/melody | grep -i vulkan
       - uses: actions/upload-artifact@v4
         with:
           name: melody-Linux
@@ -155,11 +161,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.targets }}
+      - uses: ./.github/actions/vulkan
+        if: runner.os == 'Windows'
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
+          workspaces: ${{ runner.os == 'Windows' && 'src-tauri -> ../../../../t' || 'src-tauri' }}
       - run: npm ci
       - run: npx tauri build ${{ matrix.args }}
+      # Melody has to start on computers without Vulkan (see gpu.rs).
+      - name: Vulkan isn't required
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          objdump -p src-tauri/target/release/melody.exe | grep "DLL Name" | tee dlls.txt
+          grep -qi kernel32 dlls.txt
+          ! grep -i vulkan dlls.txt
       # The in-app updater runs the installer this way over a running Melody.
       - name: Updating closes Melody and starts it again
         if: runner.os == 'Windows'

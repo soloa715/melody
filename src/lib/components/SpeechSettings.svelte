@@ -25,6 +25,7 @@
   const builtIn = $derived(speech.models.length > 0);
   $effect(() => {
     if (settings.speech === 'ollama') speech.findOllama();
+    if (settings.speech === 'melody' && settings.speechGpu) speech.findGpu();
   });
 </script>
 
@@ -75,6 +76,23 @@
         </li>
       {/each}
     </ul>
+    <label class="field check">
+      <input type="checkbox" bind:checked={settings.speechGpu} />
+      <span>Use the graphics card (faster)</span>
+    </label>
+    {#if settings.speechGpu && speech.gpu?.crashed}
+      <p class="trouble small" role="alert">
+        Melody closed the last time it used the graphics card, so it uses the processor for now.
+        Updating the graphics driver can help.
+        <button class="btn small" onclick={() => speech.findGpu(true)}>Try the card again</button>
+      </p>
+    {:else if settings.speechGpu && speech.gpu}
+      <p class="muted small">
+        {speech.gpu.name
+          ? `Uses ${speech.gpu.name}, or the processor if that doesn't work.`
+          : 'No graphics card that can do this was found, so the processor does it.'}
+      </p>
+    {/if}
   {:else if settings.speech === 'ollama'}
     <label class="field">
       <span>Ollama address</span>

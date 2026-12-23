@@ -267,6 +267,14 @@ export interface SpeechModel {
   ready: boolean;
 }
 
+/** The graphics card the built-in models can use. */
+export interface SpeechGpu {
+  /** Null when there is none. */
+  name: string | null;
+  /** Melody closed the last time it used the card, so it isn't used for now. */
+  crashed: boolean;
+}
+
 export interface OllamaModel {
   name: string;
   /** Ollama says it can listen. */
@@ -279,6 +287,7 @@ export interface SpeechJob {
   model: string;
   address: string;
   language: string;
+  gpu: boolean;
 }
 
 export interface SpotifyStatus {
@@ -588,6 +597,7 @@ export const api = {
   saveLyrics: (trackId: string, text: string) => call<void>('save_lyrics', { trackId, text }),
   deleteSavedLyrics: (trackId: string) => call<void>('delete_saved_lyrics', { trackId }),
   speechModels: () => call<SpeechModel[]>('speech_models'),
+  speechGpu: (again: boolean) => call<SpeechGpu>('speech_gpu', { again }),
   speechDownload: (id: string) => call<void>('speech_download', { id }),
   speechStopDownload: () => call<void>('speech_stop_download'),
   speechDelete: (id: string) => call<void>('speech_delete', { id }),

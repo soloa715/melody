@@ -261,6 +261,17 @@ fn stamp(t: f64) -> String {
     format!("{:02}:{:02}.{:02}", cs / 6000, cs / 100 % 60, cs % 100)
 }
 
+#[derive(Debug)]
+struct NoWords;
+
+impl std::fmt::Display for NoWords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The model heard no words in this song")
+    }
+}
+
+impl std::error::Error for NoWords {}
+
 /// Writes the lines as LRC, with word times when the model gave them.
 fn to_lrc(lines: &[Vec<Word>], word_times: bool) -> Result<String> {
     let mut out = vec![MARK.to_string()];
@@ -296,7 +307,7 @@ fn to_lrc(lines: &[Vec<Word>], word_times: bool) -> Result<String> {
         before = text;
     }
     if out.len() == 1 {
-        bail!("The model heard no words in this song");
+        return Err(NoWords.into());
     }
     Ok(out.join("\n"))
 }
@@ -310,6 +321,7 @@ pub fn whisper(
     dir: &Path,
     id: &str,
     language: &str,
+    use_gpu: bool,
     samples: &[f32],
     progress: impl Fn(i32) + 'static,
 ) -> Result<String> {
@@ -321,11 +333,34 @@ pub fn whisper(
     if !path.is_file() {
         bail!("Download the speech model in Settings → Lyrics first");
     }
-    whisper_file(&path, language, samples, progress)
+    let progress = std::rc::Rc::new(progress);
+    if let Some(card) = use_gpu.then(|| crate::gpu::pick(dir)).flatten() {
+        let told = progress.clone();
+        let made = {
+            let _in_use = crate::gpu::InUse::new(dir)?;
+            whisper_file(&path, language, Some(card), samples, move |p| told(p))
+        };
+        match made {
+            // Too little memory on the card, for example.
+            Err(e) if !stopped() && !e.is::<NoWords>() => {
+                eprintln!("the graphics card couldn't write the lyrics: {e:#}");
+                progress(0);
+            }
+            made => return made,
+        }
+    }
+    whisper_file(&path, language, None, samples, move |p| progress(p))
 }
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
-pub fn whisper(_: &Path, _: &str, _: &str, _: &[f32], _: impl Fn(i32) + 'static) -> Result<String> {
+pub fn whisper(
+    _: &Path,
+    _: &str,
+    _: &str,
+    _: bool,
+    _: &[f32],
+    _: impl Fn(i32) + 'static,
+) -> Result<String> {
     bail!("On phones, lyrics can be made with Ollama on your computer")
 }
 
@@ -333,6 +368,7 @@ pub fn whisper(_: &Path, _: &str, _: &str, _: &[f32], _: impl Fn(i32) + 'static)
 fn whisper_file(
     path: &Path,
     language: &str,
+    card: Option<i32>,
     samples: &[f32],
     progress: impl Fn(i32) + 'static,
 ) -> Result<String> {
@@ -343,7 +379,9 @@ fn whisper_file(
     static LOGS: std::sync::Once = std::sync::Once::new();
     LOGS.call_once(whisper_rs::install_logging_hooks);
 
-    let ctx = WhisperContext::new_with_params(path, WhisperContextParameters::default())
+    let mut params = WhisperContextParameters::default();
+    params.use_gpu(card.is_some()).gpu_device(card.unwrap_or(0));
+    let ctx = WhisperContext::new_with_params(path, params)
         .context("The speech model couldn't be opened. Delete it and download it again.")?;
     let mut state = ctx.create_state()?;
     let mut p = FullParams::new(SamplingStrategy::BeamSearch {
@@ -655,6 +693,9 @@ pub struct Job {
     /// "en", "ar"… or empty to let the model tell.
     #[serde(default)]
     pub language: String,
+    /// Whether the built-in model may use the graphics card.
+    #[serde(default)]
+    pub gpu: bool,
 }
 
 /// Runs a job, one at a time, and returns the lyrics as LRC.
@@ -685,7 +726,9 @@ pub async fn run(
         .await;
     }
     let (id, language) = (job.model.clone(), job.language.clone());
-    tokio::task::spawn_blocking(move || whisper(&dir, &id, &language, &samples, progress)).await?
+    let gpu = job.gpu;
+    tokio::task::spawn_blocking(move || whisper(&dir, &id, &language, gpu, &samples, progress))
+        .await?
 }
 
 #[cfg(test)]
@@ -829,7 +872,13 @@ mod tests {
             .iter()
             .map(|b| f32::from_le_bytes(*b))
             .collect();
-        let t = whisper_file(Path::new(&var("MELODY_TEST_WHISPER")), "", &pcm, |_| {});
-        println!("{}", t.unwrap());
+        let dir = std::env::temp_dir().join("melody-gpu-live");
+        println!("{:?}", crate::gpu::info(&dir));
+        for card in [crate::gpu::pick(&dir), None] {
+            let at = std::time::Instant::now();
+            let model = var("MELODY_TEST_WHISPER");
+            let t = whisper_file(Path::new(&model), "", card, &pcm, |_| {});
+            println!("card {card:?}, {:.1?}\n{}", at.elapsed(), t.unwrap());
+        }
     }
 }
