@@ -1,7 +1,9 @@
 <script lang="ts">
   import type { Track } from '../api';
   import { player } from '../player.svelte';
-  import { library, menu, trackMenu, type MenuItem } from '../state.svelte';
+  import { library, menu, toast, trackMenu, type MenuItem } from '../state.svelte';
+  import { drag, haptic, ui, type DragInfo } from '../ui.svelte';
+  import Heart from './Heart.svelte';
   import { formatTime } from '../format';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
@@ -57,13 +59,37 @@
   function context(e: MouseEvent, i: number) {
     if (!selected.has(i)) selected = new Set([i]);
     const picked = [...selected].sort((a, b) => a - b).map((k) => tracks[k]);
-    menu.show(e, [
-      {
-        label: picked.length > 1 ? `Play ${picked.length} songs` : 'Play',
-        action: () => player.playTracks(picked),
-      },
-      ...trackMenu(picked, extraMenu?.(picked, i) ?? []),
-    ]);
+    menu.show(
+      e,
+      [
+        {
+          label: picked.length > 1 ? `Play ${picked.length} songs` : 'Play',
+          action: () => player.playTracks(picked),
+        },
+        ...trackMenu(picked, extraMenu?.(picked, i) ?? []),
+      ],
+      picked.length === 1 ? picked[0] : null,
+    );
+  }
+
+  // Phones: swipe a song right to queue it, left to like it.
+  const SWIPE = 72;
+  let swipe = $state<{ i: number; dx: number; held: boolean } | null>(null);
+  function swipeMove(d: DragInfo, i: number) {
+    const past = Math.abs(d.dx) > SWIPE;
+    if (past && !(swipe && Math.abs(swipe.dx) > SWIPE)) haptic();
+    // Resists after the point where letting go does something.
+    const dx = past ? Math.sign(d.dx) * (SWIPE + (Math.abs(d.dx) - SWIPE) * 0.3) : d.dx;
+    swipe = { i, dx, held: true };
+  }
+  function swipeEnd(d: DragInfo, done: boolean, i: number) {
+    swipe = { i, dx: 0, held: false };
+    if (!done || Math.abs(d.dx) <= SWIPE) return;
+    const t = tracks[i];
+    if (d.dx > 0) {
+      player.addToQueue([t]);
+      toast(`Added to the queue: ${t.title}`);
+    } else library.toggleFavorite(t);
   }
 
   function key(e: KeyboardEvent, i: number) {
@@ -71,59 +97,80 @@
   }
 </script>
 
-<div class="list" role="listbox" aria-multiselectable="true">
+<div class="list stagger" role="listbox" aria-multiselectable="true">
   {#each tracks as t, i (t.id + ':' + i)}
     {@const active = player.current?.id === t.id}
-    <div
-      class="row"
-      class:selected={selected.has(i)}
-      class:active
-      role="option"
-      aria-selected={selected.has(i)}
-      tabindex="0"
-      onclick={(e) => click(e, i)}
-      ondblclick={() => play(i)}
-      oncontextmenu={(e) => context(e, i)}
-      onkeydown={(e) => key(e, i)}
-      onmouseenter={() => hover(t)}
-      onmouseleave={() => clearTimeout(hoverTimer)}
-    >
-      <div class="num">
-        {#if active && player.playing}
-          <span class="bars"><i></i><i></i><i></i></span>
-        {:else}
-          <span class="n">{numbered ? (t.track_number ?? i + 1) : i + 1}</span>
+    {@const dx = swipe?.i === i ? swipe.dx : 0}
+    <div class="slot">
+      {#if dx}
+        <div class="under" class:left={dx < 0} class:ready={Math.abs(dx) > SWIPE}>
+          <Icon name={dx > 0 ? 'queue' : t.favorite ? 'heart' : 'heart-fill'} size={20} />
+        </div>
+      {/if}
+      <div
+        class="row"
+        class:held={dx !== 0}
+        style:transform={dx ? `translateX(${dx}px)` : null}
+        use:drag={{
+          axis: 'x',
+          disabled: !ui.compact,
+          move: (d) => swipeMove(d, i),
+          end: (d, done) => swipeEnd(d, done, i),
+        }}
+        class:selected={selected.has(i)}
+        class:active
+        role="option"
+        aria-selected={selected.has(i)}
+        tabindex="0"
+        onclick={(e) => click(e, i)}
+        ondblclick={() => play(i)}
+        oncontextmenu={(e) => context(e, i)}
+        onkeydown={(e) => key(e, i)}
+        onmouseenter={() => hover(t)}
+        onmouseleave={() => clearTimeout(hoverTimer)}
+      >
+        <div class="num">
+          {#if active && player.playing}
+            <span class="bars"><i></i><i></i><i></i></span>
+          {:else}
+            <span class="n">{numbered ? (t.track_number ?? i + 1) : i + 1}</span>
+          {/if}
+          <button class="playbtn" aria-label="Play" onclick={(e) => (e.stopPropagation(), play(i))}>
+            <Icon name="play" size={16} />
+          </button>
+        </div>
+        {#if showArt}
+          <div class="pic">
+            <Cover
+              art={t.art}
+              seed={t.album || t.title}
+              size={ui.compact ? '48px' : '40px'}
+              radius={ui.compact ? '9px' : '4px'}
+            />
+            {#if ui.compact && active}
+              <span class="over"
+                ><span class="bars" class:still={!player.playing}><i></i><i></i><i></i></span></span
+              >
+            {/if}
+          </div>
         {/if}
-        <button class="playbtn" aria-label="Play" onclick={(e) => (e.stopPropagation(), play(i))}>
-          <Icon name="play" size={16} />
+        <div class="main">
+          <div class="title" dir="auto">{t.title}</div>
+          <div class="sub" dir="auto">{t.artist}</div>
+        </div>
+        {#if showAlbum}
+          <div class="album">{t.album}</div>
+        {/if}
+        <div class="fav" class:on={t.favorite}><Heart track={t} size={ui.compact ? 19 : 16} /></div>
+        <div class="dur">
+          {#if t.source === 'radio'}<span class="live">LIVE</span>{:else if t.duration}{formatTime(
+              t.duration,
+            )}{/if}
+        </div>
+        <button class="more" aria-label="More" onclick={(e) => context(e, i)}>
+          <Icon name="more" size={18} />
         </button>
       </div>
-      {#if showArt}
-        <Cover art={t.art} seed={t.album} size="40px" radius="4px" />
-      {/if}
-      <div class="main">
-        <div class="title">{t.title}</div>
-        <div class="sub">{t.artist}</div>
-      </div>
-      {#if showAlbum}
-        <div class="album">{t.album}</div>
-      {/if}
-      <button
-        class="fav"
-        class:on={t.favorite}
-        aria-label={t.favorite ? 'Remove from favorites' : 'Add to favorites'}
-        onclick={(e) => (e.stopPropagation(), library.toggleFavorite(t))}
-      >
-        <Icon name={t.favorite ? 'heart-fill' : 'heart'} size={16} />
-      </button>
-      <div class="dur">
-        {#if t.source === 'radio'}<span class="live">LIVE</span>{:else if t.duration}{formatTime(
-            t.duration,
-          )}{/if}
-      </div>
-      <button class="more" aria-label="More" onclick={(e) => context(e, i)}>
-        <Icon name="more" size={18} />
-      </button>
     </div>
   {/each}
 </div>
@@ -145,6 +192,49 @@
     content-visibility: auto;
     contain-intrinsic-size: auto 56px;
     outline: none;
+  }
+  .slot {
+    position: relative;
+  }
+  .slot .row {
+    transition:
+      transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1),
+      background 0.15s;
+  }
+  .slot .held {
+    transition: none;
+  }
+  .under {
+    position: absolute;
+    inset: 4px 0;
+    display: flex;
+    align-items: center;
+    padding: 0 22px;
+    border-radius: 12px;
+    color: var(--muted);
+    background: var(--raised);
+  }
+  .under.left {
+    justify-content: flex-end;
+  }
+  .under.ready {
+    color: var(--on-accent);
+    background: var(--accent);
+  }
+  .pic {
+    position: relative;
+    flex: none;
+  }
+  .over {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 9px;
+    background: rgb(0 0 0 / 0.5);
+  }
+  .still i {
+    animation-play-state: paused;
   }
   .row:hover {
     background: var(--hover);
@@ -218,10 +308,11 @@
   .more {
     color: var(--muted);
     opacity: 0;
+  }
+  .more {
     padding: 6px;
   }
   .fav.on {
-    color: var(--accent2);
     opacity: 1;
   }
   .row:hover .fav,
@@ -256,6 +347,7 @@
   }
   @media (max-width: 700px) {
     .album,
+    .fav:not(.on),
     .num {
       display: none;
     }
@@ -263,7 +355,24 @@
       opacity: 1;
     }
     .row {
-      padding: 0 4px;
+      height: 64px;
+      padding: 0;
+      gap: 13px;
+      contain-intrinsic-size: auto 64px;
+      background: var(--bg);
+    }
+    .row:hover,
+    .row.selected {
+      background: var(--bg);
+    }
+    .title {
+      font-weight: 600;
+    }
+    .dur {
+      display: none;
+    }
+    .more {
+      padding: 12px 0 12px 8px;
     }
   }
 </style>

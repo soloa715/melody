@@ -45,4 +45,20 @@
     flex: 1;
     min-width: 0;
   }
+  @media (max-width: 700px) {
+    .banner {
+      flex-wrap: wrap;
+      margin: 0;
+      padding: 12px 14px;
+      border-radius: 16px;
+    }
+    .text {
+      flex-basis: 60%;
+    }
+    .btn {
+      order: 3;
+      flex: 1 0 100%;
+      justify-content: center;
+    }
+  }
 </style>

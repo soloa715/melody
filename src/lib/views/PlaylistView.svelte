@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type Track } from '../api';
+  import { api, isPhone, type Track } from '../api';
   import { ask, library, nav, toast } from '../state.svelte';
   import Collection from './Collection.svelte';
   import { imports } from '../imports.svelte';
@@ -81,7 +81,9 @@
     seed={playlist.name}
     {tracks}
     {extraMenu}
-    empty="Right-click any song and choose Add to playlist."
+    empty={isPhone
+      ? 'Hold any song and choose Add to playlist.'
+      : 'Right-click any song and choose Add to playlist.'}
   >
     {#snippet actions()}
       <button class="btn" onclick={rename}>Rename</button>

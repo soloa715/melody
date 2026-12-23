@@ -131,8 +131,9 @@ export interface SyncStatus {
     nearby: { id: string; name: string }[];
   };
   drive: {
+    /** This build has Melody's Google client, so signing in is possible. */
+    available: boolean;
     signed_in: boolean;
-    client_id: string;
     last_sync: number | null;
     error: string | null;
     busy: boolean;
@@ -261,7 +262,9 @@ export interface PhoneNowPlaying {
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 /** The Android app: no yt-dlp, Discord, mini player or folder picker. */
 export const isPhone =
-  isTauri && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+  (isTauri && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)) ||
+  // `npm run dev`, then /?phone: the Android app's screens in a browser.
+  (import.meta.env.DEV && !isTauri && globalThis.location?.search === '?phone');
 
 let mock: ((cmd: string, args: Record<string, unknown>) => unknown) | null = null;
 
@@ -510,8 +513,8 @@ export const api = {
   syncPlayOn: (peerId: string, now: SyncNow) => call<void>('sync_play_on', { peerId, now }),
   syncTake: (peerId: string) => call<SyncNow | null>('sync_take', { peerId }),
   syncControl: (peerId: string, c: string) => call<void>('sync_control', { peerId, c }),
-  driveSignIn: (clientId: string, clientSecret: string) =>
-    call<void>('drive_sign_in', { clientId, clientSecret }),
+  driveSignIn: () => call<void>('drive_sign_in'),
+  keepAwake: (on: boolean) => call<void>('keep_awake', { on }),
   driveSignOut: () => call<void>('drive_sign_out'),
   driveSync: () => call<void>('drive_sync'),
   lyricsQuery: (title: string, artist: string) => call<string>('lyrics_query', { title, artist }),

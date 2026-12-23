@@ -5,11 +5,23 @@
   // progress (0–1) into a CSS variable. Letters reveal themselves with pure CSS from
   // that variable and their index, so 60 fps animation costs almost nothing.
   import { onDestroy } from 'svelte';
+  import { findEmphasis } from '../emphasis';
   import { currentLineIndex, type Lyrics } from '../lyrics';
   import { player } from '../player.svelte';
   import { settings } from '../state.svelte';
+  import { ui } from '../ui.svelte';
 
-  let { lyrics }: { lyrics: Lyrics } = $props();
+  let { lyrics, title = '' }: { lyrics: Lyrics; title?: string } = $props();
+
+  // Words that stand out: bigger, coloured by what they're about, with a small animation.
+  let marks = $derived(
+    lyrics.synced && settings.lyricHighlights !== 'off' ? findEmphasis(lyrics, title) : [],
+  );
+  function look(li: number, wi: number, anim?: string) {
+    const m = marks[li]?.[wi];
+    if (anim) return `anim-${anim}`;
+    return m ? `key ${m.strong ? 'strong' : ''} mood-${m.mood ?? 'plain'}` : '';
+  }
 
   let container: HTMLDivElement | undefined = $state();
   let lineIdx = $state(-1);
@@ -40,6 +52,12 @@
     for (const li of [idx, idx + 1]) {
       const line = lyrics.lines[li];
       if (!line) continue;
+      if (!line.words.length) {
+        // A break in the singing: three dots fill up until the next line.
+        const g = Math.max(0, Math.min(1, (t - line.start) / Math.max(0.1, line.end - line.start)));
+        (container.children[li] as HTMLElement).style.setProperty('--g', g.toFixed(3));
+        continue;
+      }
       const els = (wordEls[li] ??= wordsOf(container.children[li]));
       line.words.forEach((w, wi) => {
         const el = els[wi];
@@ -88,7 +106,8 @@
   role="region"
   aria-label="Lyrics"
   class:synced={lyrics.synced}
-  class:noanim={!settings.lyricAnimations}
+  class:noanim={!settings.lyricAnimations || !ui.motion}
+  class:subtle={settings.lyricHighlights === 'subtle'}
   style:--size={settings.lyricSize}
   bind:this={container}
   onwheel={() => (userScrolledAt = Date.now())}
@@ -109,19 +128,19 @@
       {#if !lyrics.synced}
         {line.text}
       {:else if !line.words.length}
-        <span class="gap">♪</span>
+        <span class="gap" aria-label="Instrumental break"><i></i><i></i><i></i></span>
       {:else if rtl}
-        {#each line.words as w}
+        {#each line.words as w, wi}
           <span
-            class="word joined {w.anim ? `anim-${w.anim}` : ''}"
+            class="word joined {look(i, wi, w.anim)}"
             style:--c={w.color ?? null}
             style:--p={i < lineIdx ? 1 : 0}>{w.text}</span
           >{' '}
         {/each}
       {:else}
-        {#each line.words as w}
+        {#each line.words as w, wi}
           <span
-            class="word {w.anim ? `anim-${w.anim}` : ''}"
+            class="word {look(i, wi, w.anim)}"
             style:--n={[...w.text].length}
             style:--c={w.color ?? null}
             style:--p={i < lineIdx ? 1 : 0}
@@ -220,7 +239,199 @@
     text-shadow: none;
   }
   .gap {
-    opacity: 0.6;
+    display: inline-flex;
+    gap: 0.28em;
+    padding: 0.4em 0;
+  }
+  .gap i {
+    --r: clamp(0, calc(var(--g, 0) * 3 - var(--k, 0)), 1);
+    width: 0.32em;
+    height: 0.32em;
+    border-radius: 50%;
+    background: var(--fg);
+    opacity: calc(0.25 + var(--r) * 0.75);
+    transform: scale(calc(0.8 + var(--r) * 0.4));
+  }
+  .gap i:nth-child(2) {
+    --k: 1;
+  }
+  .gap i:nth-child(3) {
+    --k: 2;
+  }
+  .past .gap i {
+    --r: 0;
+  }
+
+  /* Words that stand out. Their size is fixed from the start, so lines never reflow while
+     they're sung; colour and movement arrive with the voice. */
+  .key {
+    font-size: 1.16em;
+    font-weight: 800;
+    --c: color-mix(in srgb, var(--k1, var(--accent)) 78%, var(--fg));
+    --lyric-dim: color-mix(in srgb, var(--k1, var(--accent)) 42%, transparent);
+  }
+  .key.strong {
+    font-size: 1.32em;
+  }
+  .subtle .key {
+    font-size: 1em;
+    font-weight: inherit;
+  }
+  .mood-love {
+    --k1: #ff6f9f;
+  }
+  .mood-fire {
+    --k1: #ff7a2f;
+  }
+  .mood-night {
+    --k1: #9a8cff;
+  }
+  .mood-light {
+    --k1: #ffd257;
+  }
+  .mood-sad {
+    --k1: #6fa8ff;
+  }
+  .mood-move {
+    --k1: #4fe08d;
+  }
+  .mood-water {
+    --k1: #3fd0e6;
+  }
+  .mood-loud {
+    --k1: #ff5a52;
+  }
+  .mood-sky {
+    --k1: #8fdcff;
+  }
+  :global([data-theme='light']) .key {
+    --c: color-mix(in srgb, var(--k1, var(--accent)) 62%, #000);
+  }
+  .key .letter {
+    text-shadow: 0 0 calc(var(--r) * 0.7em)
+      color-mix(in srgb, var(--c) calc(var(--r) * 70%), transparent);
+  }
+  .past .key .letter {
+    text-shadow: none;
+  }
+  /* The whole word moves, so this works for joined scripts like Arabic too. */
+  .current .sung.key {
+    animation: land 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .current .sung.mood-love {
+    animation: heartbeat 1.1s ease-in-out infinite;
+  }
+  .current .sung.mood-fire {
+    animation: flicker 0.5s ease-in-out infinite alternate;
+  }
+  .current .sung.mood-night,
+  .current .sung.mood-light {
+    animation: shimmer 1.6s ease-in-out infinite alternate;
+  }
+  .current .sung.mood-sad {
+    animation: sink 1.4s ease-out both;
+  }
+  .current .sung.mood-move {
+    animation: hop 0.55s ease-in-out 3;
+  }
+  .current .sung.mood-water {
+    animation: sway 1.8s ease-in-out infinite;
+  }
+  .current .sung.mood-loud {
+    animation: rattle 0.45s linear both;
+  }
+  .current .sung.mood-sky {
+    animation: lift 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .subtle .key,
+  .noanim .key {
+    animation: none !important;
+  }
+  @keyframes land {
+    0% {
+      transform: scale(0.9);
+    }
+    45% {
+      transform: scale(1.12);
+    }
+  }
+  @keyframes heartbeat {
+    0%,
+    45%,
+    100% {
+      transform: scale(1);
+    }
+    15% {
+      transform: scale(1.09);
+    }
+    30% {
+      transform: scale(1.02);
+    }
+    38% {
+      transform: scale(1.06);
+    }
+  }
+  @keyframes flicker {
+    from {
+      transform: skewX(-1.5deg);
+      filter: brightness(1);
+    }
+    to {
+      transform: skewX(1.5deg) scale(1.03);
+      filter: brightness(1.3);
+    }
+  }
+  @keyframes shimmer {
+    from {
+      filter: brightness(0.95);
+    }
+    to {
+      filter: brightness(1.35);
+    }
+  }
+  @keyframes sink {
+    from {
+      transform: translateY(-0.12em);
+    }
+    to {
+      transform: translateY(0.05em);
+    }
+  }
+  @keyframes hop {
+    50% {
+      transform: translateY(-0.2em) rotate(-2deg);
+    }
+  }
+  @keyframes sway {
+    0%,
+    100% {
+      transform: rotate(-1.5deg);
+    }
+    50% {
+      transform: rotate(1.5deg) translateY(-0.06em);
+    }
+  }
+  @keyframes rattle {
+    0%,
+    100% {
+      transform: none;
+    }
+    20%,
+    60% {
+      transform: translateX(-0.06em) scale(1.06);
+    }
+    40%,
+    80% {
+      transform: translateX(0.06em) scale(1.06);
+    }
+  }
+  @keyframes lift {
+    from {
+      transform: translateY(0.12em);
+    }
+    to {
+      transform: translateY(-0.1em);
+    }
   }
 
   /* Per-word animations from Melody's styled lyrics ([a:name]). They play once a word is sung. */
@@ -373,6 +584,16 @@
     }
     100% {
       transform: none;
+    }
+  }
+  @media (max-width: 700px), (max-height: 500px) {
+    .lyrics {
+      font-size: calc(28px * var(--size, 1));
+      padding: 34vh 22px;
+    }
+    /* Blurring every line is too much work for a phone. */
+    .synced .line:not(.current) {
+      filter: none;
     }
   }
 </style>

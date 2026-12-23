@@ -4,16 +4,30 @@
   // makes Melody find the best recording of it.
   import { untrack } from 'svelte';
   import { api, type Item, type SearchResults, type Track } from '../api';
-  import { library, nav } from '../state.svelte';
+  import { library, menu, nav, trackMenu } from '../state.svelte';
   import { player } from '../player.svelte';
   import { prefetch } from '../ytdlp.svelte';
   import { formatTime } from '../format';
+  import { searches } from '../searches.svelte';
+  import { ui } from '../ui.svelte';
   import Cover from '../components/Cover.svelte';
   import ItemGrid from '../components/ItemGrid.svelte';
   import Icon from '../components/Icon.svelte';
   import TrackList from '../components/TrackList.svelte';
 
   let { query }: { query: string } = $props();
+
+  // A search is remembered once its results have been looked at for a moment.
+  $effect(() => {
+    if (!query.trim() || !(songs.length || local.length)) return;
+    const q = query;
+    const id = setTimeout(() => searches.add(q), 2000);
+    return () => clearTimeout(id);
+  });
+  function again(q: string) {
+    typed = q;
+    nav.replace({ name: 'search', query: q });
+  }
 
   let local = $state<Track[]>([]);
   let found = $state<SearchResults | null>(null);
@@ -75,22 +89,67 @@
 </script>
 
 <div class="page">
+  {#if ui.compact}
+    <header class="page-head"><h1>Search</h1></header>
+  {/if}
   <label class="phone-search">
     <Icon name="search" size={18} />
-    <!-- svelte-ignore a11y_autofocus -->
     <input
       type="search"
       placeholder="What do you want to listen to?"
       bind:value={typed}
       oninput={onType}
-      autofocus={!query}
     />
+    {#if typed}
+      <button class="icon small" aria-label="Clear" onclick={() => again('')}>
+        <Icon name="close" size={18} />
+      </button>
+    {/if}
   </label>
   {#if !query.trim()}
-    <p class="muted">Search for any song, artist or album.</p>
+    {#if searches.recent.length}
+      <div class="recent-head">
+        <h2>Recent searches</h2>
+        <button class="btn small" onclick={() => searches.clear()}>Clear</button>
+      </div>
+      <div class="recent stagger">
+        {#each searches.recent as r (r)}
+          <div>
+            <button class="again" onclick={() => again(r)}>
+              <Icon name="search" size={18} /><span dir="auto">{r}</span>
+            </button>
+            <button class="icon" aria-label="Remove {r}" onclick={() => searches.remove(r)}>
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+        {/each}
+      </div>
+    {:else}
+      <p class="muted">Search for any song, artist or album.</p>
+    {/if}
+    {#if library.artists.length}
+      <h2>Artists in your library</h2>
+      <div class="grid small stagger">
+        {#each [...library.artists]
+          .sort((a, b) => b.track_count - a.track_count)
+          .slice(0, 9) as a (a.name)}
+          <button class="card center" onclick={() => nav.go({ name: 'artist', artist: a.name })}>
+            <Cover art={a.art} seed={a.name} round />
+            <span class="card-title" dir="auto">{a.name}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
   {/if}
   {#if loading && !found}
-    <p class="muted searching"><span class="spin"></span> Searching for “{query}”…</p>
+    <div class="wait" role="status" aria-label="Searching for {query}">
+      {#each { length: 6 } as _, i}
+        <div>
+          <i class="skeleton" style:width="48px" style:height="48px"></i>
+          <i class="skeleton" style:width="{64 - ((i * 17) % 30)}%" style:height="16px"></i>
+        </div>
+      {/each}
+    </div>
   {/if}
 
   {#if songs.length}
@@ -128,6 +187,7 @@
             class:now={player.current?.id === t.id}
             onclick={() => player.playTracks(songs, i)}
             onmouseenter={() => prefetch([t])}
+            oncontextmenu={(e) => menu.show(e, trackMenu([t]), t)}
           >
             <div class="song-art"><Cover art={t.art} seed={t.album || t.title} radius="4px" /></div>
             <span class="song-text">
@@ -195,8 +255,8 @@
       gap: 10px;
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 14px;
+      border-radius: 14px;
+      padding: 12px 14px;
       margin-bottom: 18px;
     }
     .phone-search input {
@@ -209,10 +269,47 @@
       padding: 0;
     }
   }
-  .searching {
+  .phone-search {
+    transition: border-color 0.2s;
+  }
+  .phone-search:focus-within {
+    border-color: var(--accent);
+  }
+  .recent-head {
     display: flex;
     align-items: center;
-    gap: 10px;
+    justify-content: space-between;
+  }
+  .recent > div {
+    display: flex;
+    align-items: center;
+  }
+  .again {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 11px 0;
+    text-align: left;
+    color: var(--muted);
+  }
+  .again span {
+    color: var(--fg);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .wait {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 18px;
+  }
+  .wait div {
+    display: flex;
+    align-items: center;
+    gap: 13px;
   }
   .top-row {
     display: grid;

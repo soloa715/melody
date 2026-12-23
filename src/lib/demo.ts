@@ -52,6 +52,17 @@ const LYRICS: Record<string, string> = {
 [00:13.00]Click any line to jump right to it
 [00:17.00]Or press L to close this view
 [00:21.00]And keep listening`,
+  // Nobody styled these: Melody picks the words that stand out.
+  d4: `[00:00.50]Walking home beneath the stars
+[00:03.50]You set my heart on fire
+[00:07.00]And we go dancing in the rain
+[00:10.50]
+[00:14.50]So hold on to the night
+[00:18.00]Till the ocean meets the sky
+[00:21.50]No more tears, just one more song`,
+  d5: `[00:00.50]يا حبيبي الليل طويل
+[00:04.50]وقلبي معك في كل مكان
+[00:08.50]والقمر فوق البحر`,
   // Right-to-left scripts work too.
   d3: `[00:01.00]أهلاً بك في ميلودي
 [00:05.00]الكلمات تظهر من اليمين إلى اليسار
@@ -245,8 +256,8 @@ export function installDemo() {
             nearby: [{ id: 'laptop', name: 'Work laptop' }],
           },
           drive: {
+            available: true,
             signed_in: false,
-            client_id: '',
             last_sync: null,
             error: null,
             busy: false,

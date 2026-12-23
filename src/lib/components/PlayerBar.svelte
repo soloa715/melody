@@ -1,11 +1,13 @@
 <script lang="ts">
   import { player } from '../player.svelte';
-  import { library, nav } from '../state.svelte';
+  import { nav } from '../state.svelte';
   import { formatTime } from '../format';
   import { isLive, isPhone } from '../api';
   import { devices } from '../sync.svelte';
   import Cover from './Cover.svelte';
+  import Heart from './Heart.svelte';
   import Icon from './Icon.svelte';
+  import PlayIcon from './PlayIcon.svelte';
   import Seek from './Seek.svelte';
   import { setMini } from '../extras.svelte';
 
@@ -27,14 +29,7 @@
           {t.artist}
         </button>
       </div>
-      <button
-        class="icon fav"
-        class:on={t.favorite}
-        aria-label="Favorite"
-        onclick={() => t && library.toggleFavorite(t)}
-      >
-        <Icon name={t.favorite ? 'heart-fill' : 'heart'} size={18} />
-      </button>
+      <Heart track={t} />
     {/if}
   </div>
 
@@ -59,7 +54,7 @@
         disabled={!t}
         onclick={() => player.toggle()}
       >
-        <Icon name={player.playing ? 'pause' : 'play'} size={20} />
+        <PlayIcon playing={player.playing} />
       </button>
       <button class="icon" aria-label="Next" onclick={() => player.next()}>
         <Icon name="next" size={20} />
@@ -268,9 +263,6 @@
   .vol {
     width: 110px;
   }
-  .fav.on {
-    color: var(--accent2);
-  }
   .err {
     position: absolute;
     top: -34px;
@@ -281,29 +273,5 @@
     padding: 4px 12px;
     border-radius: 6px;
     font-size: 0.85em;
-  }
-  @media (max-width: 700px) {
-    .bar {
-      grid-template-columns: 1fr auto;
-      gap: 8px;
-      padding-top: 14px;
-    }
-    .center {
-      display: contents;
-    }
-    .controls .small,
-    .controls .icon:first-of-type,
-    .right {
-      display: none;
-    }
-    .progress {
-      position: absolute;
-      top: -8px;
-      left: 0;
-      right: 0;
-    }
-    .time {
-      display: none;
-    }
   }
 </style>

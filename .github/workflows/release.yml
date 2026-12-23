@@ -17,6 +17,12 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+# Melody's Google client for Drive sync, built into the app so users just sign in.
+# Without these repository secrets the app builds fine, with Drive sync hidden.
+env:
+  MELODY_GOOGLE_CLIENT_ID: ${{ secrets.MELODY_GOOGLE_CLIENT_ID }}
+  MELODY_GOOGLE_CLIENT_SECRET: ${{ secrets.MELODY_GOOGLE_CLIENT_SECRET }}
+
 jobs:
   prepare:
     name: Version

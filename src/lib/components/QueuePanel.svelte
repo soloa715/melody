@@ -1,9 +1,42 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { player } from '../player.svelte';
   import { menu, nav, trackMenu } from '../state.svelte';
   import { formatTime } from '../format';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
+
+  import { drag, haptic, ui, type DragInfo } from '../ui.svelte';
+
+  // Phones: hold the handle and move the song up or down.
+  let lift = $state<{ i: number; dy: number } | null>(null);
+  let rowH = 56;
+  let liftTo = $derived(
+    lift ? Math.max(0, Math.min(player.queue.length - 1, lift.i + Math.round(lift.dy / rowH))) : -1,
+  );
+  function liftMove(d: DragInfo, i: number) {
+    if (!lift) haptic();
+    lift = { i, dy: d.dy };
+  }
+  function liftEnd(done: boolean) {
+    if (lift && done && liftTo !== lift.i) player.move(lift.i, liftTo);
+    lift = null;
+  }
+  /** How far a row makes way for the one being moved. */
+  function shift(i: number): number {
+    if (!lift) return 0;
+    if (i === lift.i) return lift.dy;
+    if (i > lift.i && i <= liftTo) return -rowH;
+    if (i < lift.i && i >= liftTo) return rowH;
+    return 0;
+  }
+
+  // Open on the song that's playing.
+  let list: HTMLOListElement | undefined = $state();
+  $effect(() => {
+    const row = list?.children[untrack(() => player.index)] as HTMLElement | undefined;
+    if (list && row) list.scrollTop = Math.max(0, row.offsetTop - list.offsetTop - rowH);
+  });
 
   let dragFrom = $state<number | null>(null);
   let dragOver = $state<number | null>(null);
@@ -14,7 +47,7 @@
   }
 </script>
 
-<aside class="queue">
+<aside class="queue" class:compact={ui.compact}>
   <header>
     <h2>Queue</h2>
     <button class="btn small" onclick={() => player.clearUpcoming()}>Clear upcoming</button>
@@ -25,13 +58,15 @@
   {#if !player.queue.length}
     <p class="empty">The queue is empty.</p>
   {/if}
-  <ol>
+  <ol bind:this={list} class:lifting={lift !== null}>
     {#each player.queue as t, i (t.id + ':' + i)}
       <li
         class:current={i === player.index}
         class:played={i < player.index}
         class:over={dragOver === i}
-        draggable="true"
+        class:lifted={lift?.i === i}
+        style:transform={lift ? `translateY(${shift(i)}px)` : null}
+        draggable={!ui.compact}
         ondragstart={() => (dragFrom = i)}
         ondragover={(e) => (e.preventDefault(), (dragOver = i))}
         ondragleave={() => dragOver === i && (dragOver = null)}
@@ -39,12 +74,16 @@
         ondragend={() => (dragFrom = dragOver = null)}
         ondblclick={() => player.jumpTo(i)}
         oncontextmenu={(e) =>
-          menu.show(e, [
-            { label: 'Play', action: () => player.jumpTo(i) },
-            { label: 'Remove from queue', action: () => player.removeAt(i) },
-            { separator: true, label: '' },
-            ...trackMenu([t]).slice(2),
-          ])}
+          menu.show(
+            e,
+            [
+              { label: 'Play', action: () => player.jumpTo(i) },
+              { label: 'Remove from queue', action: () => player.removeAt(i) },
+              { separator: true, label: '' },
+              ...trackMenu([t]).slice(2),
+            ],
+            t,
+          )}
       >
         <Cover art={t.art} seed={t.album} size="36px" radius="4px" />
         <button class="meta" onclick={() => player.jumpTo(i)}>
@@ -53,8 +92,17 @@
         </button>
         <span class="dur">{formatTime(t.duration)}</span>
         <button class="icon rm" aria-label="Remove" onclick={() => player.removeAt(i)}>
-          <Icon name="close" size={14} />
+          <Icon name="close" size={ui.compact ? 18 : 14} />
         </button>
+        {#if ui.compact}
+          <span
+            class="handle"
+            aria-hidden="true"
+            use:drag={{ axis: 'y', move: (d) => liftMove(d, i), end: (_, done) => liftEnd(done) }}
+          >
+            <Icon name="grip" size={20} />
+          </span>
+        {/if}
       </li>
     {/each}
   </ol>
@@ -137,8 +185,44 @@
     color: var(--muted);
     padding: 0 16px;
   }
+  .compact {
+    width: 100%;
+    flex: 1;
+    border: 0;
+    background: none;
+  }
+  .compact h2 {
+    font-size: 21px;
+  }
+  .compact header {
+    padding: 0 12px 8px 20px;
+  }
+  .compact li {
+    height: 56px;
+    padding: 0 4px 0 12px;
+  }
+  .compact .dur {
+    display: none;
+  }
+  .compact .rm {
+    opacity: 1;
+  }
+  .lifting li {
+    transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .lifting .lifted {
+    transition: none;
+    position: relative;
+    z-index: 1;
+    opacity: 1;
+    background: var(--selected);
+  }
+  .handle {
+    padding: 10px;
+    color: var(--muted);
+  }
   @media (max-width: 1000px) {
-    .queue {
+    .queue:not(.compact) {
       position: absolute;
       right: 0;
       top: 0;

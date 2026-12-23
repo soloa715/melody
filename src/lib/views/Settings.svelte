@@ -6,6 +6,7 @@
   import { updates } from '../updates.svelte';
   import { library, nav, saveSettings, settings, toast } from '../state.svelte';
   import Icon from '../components/Icon.svelte';
+  import SettingsGroup from '../components/SettingsGroup.svelte';
   import { remote } from '../extras.svelte';
 
   const ACCENTS = [
@@ -118,8 +119,7 @@
 <div class="page settings">
   <header class="page-head"><h1>Settings</h1></header>
 
-  <section>
-    <h2>Music folders</h2>
+  <SettingsGroup title="Music folders" icon="folder" hint="Where Melody looks for songs">
     <p class="muted">Melody scans these folders (and everything inside them) for music.</p>
     <ul class="folders">
       {#each library.folders as f (f)}
@@ -155,12 +155,11 @@
     {#if library.scan && !library.scan.done}
       <progress max={library.scan.total || 1} value={library.scan.scanned}></progress>
     {/if}
-  </section>
+  </SettingsGroup>
 
   <DevicesSettings />
 
-  <section>
-    <h2>Appearance</h2>
+  <SettingsGroup title="Appearance" icon="sparkle" hint="Theme, colors and animations">
     <label class="field">
       <span>Theme</span>
       <select bind:value={settings.theme}>
@@ -192,19 +191,29 @@
       <input type="checkbox" bind:checked={settings.artTheme} />
       <span>Take the accent color from the album art of the playing song</span>
     </label>
-  </section>
+    <label class="field check">
+      <input type="checkbox" bind:checked={settings.motion} />
+      <span>Animations (pages, lists, buttons)</span>
+    </label>
+    {#if isPhone}
+      <label class="field check">
+        <input type="checkbox" bind:checked={settings.haptics} />
+        <span>Vibrate lightly on swipes and likes</span>
+      </label>
+    {/if}
+  </SettingsGroup>
 
-  <section>
-    <h2>Library tools</h2>
+  <SettingsGroup title="Library tools" icon="album" hint="Find duplicate songs">
     <p class="muted small">
-      Melody watches your music folders and picks up added or removed songs on its own. Right-click
-      songs and choose <b>Edit info…</b> to change their tags.
+      Melody watches your music folders and picks up added or removed songs on its own. {isPhone
+        ? 'Hold a song'
+        : 'Right-click a song'}
+      and choose <b>Edit info…</b> to change its tags.
     </p>
     <button class="btn" onclick={() => nav.go({ name: 'duplicates' })}>Find duplicates</button>
-  </section>
+  </SettingsGroup>
 
-  <section>
-    <h2>Scrobbling</h2>
+  <SettingsGroup title="Scrobbling" icon="wave" hint="Send your plays to ListenBrainz">
     {#if lbUser}
       <p>Sending what you play to ListenBrainz as <b>{lbUser}</b>.</p>
       <button class="btn" onclick={disconnectLb}>Disconnect</button>
@@ -223,10 +232,9 @@
         <button class="btn" type="submit" disabled={!lbToken.trim()}>Connect</button>
       </form>
     {/if}
-  </section>
+  </SettingsGroup>
 
-  {#if !isPhone}<section>
-      <h2>Discord</h2>
+  {#if !isPhone}<SettingsGroup title="Discord" icon="server" hint="Show what you play">
       <label class="field">
         <span>Show what I'm listening to on my Discord profile</span>
         <input type="checkbox" bind:checked={settings.discordPresence} />
@@ -241,32 +249,34 @@
         Discord shows the song, artist, cover and time left while the Discord app is open on this
         computer.
       </p>
-    </section>{/if}
+    </SettingsGroup>{/if}
 
-  <section>
-    <h2>Phone remote</h2>
-    {#if !isTauri}
-      <p class="muted small">The phone remote works in the desktop app.</p>
-    {:else if remote.url}
-      <p>
-        Open this address on a phone or tablet on the same Wi-Fi to control Melody:
-        <br /><b class="url">{remote.url}</b>
-      </p>
-      <div class="row-btns">
-        <button class="btn" onclick={copyRemote}>Copy link</button>
-        <button class="btn" onclick={() => remote.stop()}>Turn off</button>
-      </div>
-    {:else}
-      <p class="muted small">
-        Control playback from any phone on your network with a web page. No app to install; the link
-        has a secret key so only people you share it with can use it.
-      </p>
-      <button class="btn" onclick={startRemote}>Turn on</button>
-    {/if}
-  </section>
+  {#if !isPhone}<SettingsGroup
+      title="Phone remote"
+      icon="devices"
+      hint="Control Melody from a phone"
+    >
+      {#if !isTauri}
+        <p class="muted small">The phone remote works in the desktop app.</p>
+      {:else if remote.url}
+        <p>
+          Open this address on a phone or tablet on the same Wi-Fi to control Melody:
+          <br /><b class="url">{remote.url}</b>
+        </p>
+        <div class="row-btns">
+          <button class="btn" onclick={copyRemote}>Copy link</button>
+          <button class="btn" onclick={() => remote.stop()}>Turn off</button>
+        </div>
+      {:else}
+        <p class="muted small">
+          Control playback from any phone on your network with a web page. No app to install; the
+          link has a secret key so only people you share it with can use it.
+        </p>
+        <button class="btn" onclick={startRemote}>Turn on</button>
+      {/if}
+    </SettingsGroup>{/if}
 
-  <section>
-    <h2>Updates</h2>
+  <SettingsGroup title="Updates" icon="refresh" hint="Melody version">
     {#if isTauri}
       <div class="ytdlp-row">
         <div class="grow">
@@ -302,19 +312,19 @@
       <p class="muted small">
         Melody checks its GitHub releases when it starts and every 12 hours. Updates are checked
         against the release's checksums before they install, and your library and settings stay as
-        they are. yt-dlp updates itself in the background.
+        they are.{isPhone ? '' : ' yt-dlp updates itself in the background.'}
       </p>
     {:else}
       <p class="muted small">Updates work in the desktop app.</p>
     {/if}
-  </section>
+  </SettingsGroup>
 
-  <section>
-    <h2>Song cache</h2>
+  <SettingsGroup title="Song cache" icon="import" hint="Songs kept for instant play">
     {#if cache}
       <label class="field">
         <span
-          >Keep songs on this computer so they start instantly (and the next ones in the queue)</span
+          >Keep songs on this {isPhone ? 'phone' : 'computer'} so they start instantly (and the next ones
+          in the queue)</span
         >
         <input type="checkbox" bind:checked={cache.enabled} onchange={saveCache} />
       </label>
@@ -338,18 +348,13 @@
         <button class="btn" onclick={clearCache} disabled={!cache.songs}>Clear</button>
       </div>
     {/if}
-  </section>
+  </SettingsGroup>
 
-  {#if isPhone}
-    <section>
-      <h2>YouTube and SoundCloud</h2>
-      <p class="muted small">
-        On Android, Melody finds and plays songs with NewPipeExtractor, built into the app. Nothing
-        to set up.
-      </p>
-    </section>
-  {:else}<section>
-      <h2>yt-dlp (YouTube, SoundCloud and more)</h2>
+  {#if !isPhone}<SettingsGroup
+      title="yt-dlp (YouTube, SoundCloud and more)"
+      icon="youtube"
+      hint="Playback engine"
+    >
       <YtdlpSetup compact />
       {#if isTauri}
         <div class="ytdlp-row">
@@ -374,29 +379,27 @@
           With yt-dlp, YouTube plays as audio in Melody's player, so the YouTube API key below is optional.
         </p>
       {/if}
-    </section>{/if}
+    </SettingsGroup>{/if}
 
-  <section>
-    <h2>Online services</h2>
-    <label class="field">
-      <span
-        >YouTube API key (free from <a
-          href="https://console.cloud.google.com/apis/credentials"
-          target="_blank"
-          rel="noreferrer">Google Cloud</a
-        >, with the YouTube Data API enabled)</span
-      >
-      <input bind:value={youtube} onchange={saveYoutube} placeholder="API key" />
-    </label>
-    <p class="muted small">
-      Spotify is set up on the <button class="linkish" onclick={() => nav.go({ name: 'spotify' })}
-        >Spotify page</button
-      >.
-    </p>
-  </section>
+  {#if !isPhone}<SettingsGroup title="Online services" icon="cloud" hint="API keys">
+      <label class="field">
+        <span
+          >YouTube API key (free from <a
+            href="https://console.cloud.google.com/apis/credentials"
+            target="_blank"
+            rel="noreferrer">Google Cloud</a
+          >, with the YouTube Data API enabled)</span
+        >
+        <input bind:value={youtube} onchange={saveYoutube} placeholder="API key" />
+      </label>
+      <p class="muted small">
+        Spotify is set up on the <button class="linkish" onclick={() => nav.go({ name: 'spotify' })}
+          >Spotify page</button
+        >.
+      </p>
+    </SettingsGroup>{/if}
 
-  <section>
-    <h2>Lyrics</h2>
+  <SettingsGroup title="Lyrics" icon="lyrics" hint="Size, highlights and animations">
     <label class="field check">
       <input type="checkbox" bind:checked={settings.autoFetchLyrics} />
       <span>Find lyrics online automatically (LRCLIB)</span>
@@ -406,53 +409,63 @@
       <span>Word animations (glow, bounce, wave…)</span>
     </label>
     <label class="field">
+      <span>Make key words stand out</span>
+      <select bind:value={settings.lyricHighlights}>
+        <option value="full">Color, size and movement</option>
+        <option value="subtle">Color only</option>
+        <option value="off">Off</option>
+      </select>
+    </label>
+    {#if isPhone}
+      <label class="field check">
+        <input type="checkbox" bind:checked={settings.lyricsAwake} />
+        <span>Keep the screen on while lyrics are open</span>
+      </label>
+    {/if}
+    <label class="field">
       <span>Lyric size</span>
       <input type="range" min="0.6" max="1.6" step="0.05" bind:value={settings.lyricSize} />
     </label>
     <p class="muted small">
       Melody also uses <code>.lrc</code> files next to your songs and lyrics embedded in the tags.
     </p>
-  </section>
+  </SettingsGroup>
 
-  <section class:hidden={isPhone}>
-    <h2>Keyboard shortcuts</h2>
-    <dl class="keys">
-      <dt>Space</dt>
-      <dd>Play / pause</dd>
-      <dt>← / →</dt>
-      <dd>Seek 5 seconds</dd>
-      <dt>Ctrl + ← / →</dt>
-      <dd>Previous / next song</dd>
-      <dt>↑ / ↓</dt>
-      <dd>Volume</dd>
-      <dt>M</dt>
-      <dd>Mute</dd>
-      <dt>S</dt>
-      <dd>Shuffle</dd>
-      <dt>R</dt>
-      <dd>Repeat mode</dd>
-      <dt>L</dt>
-      <dd>Now playing & lyrics</dd>
-      <dt>Q</dt>
-      <dd>Queue</dd>
-      <dt>E</dt>
-      <dd>Sound: equalizer, crossfade, speed, sleep timer</dd>
-      <dt>[ / ]</dt>
-      <dd>Slower / faster</dd>
-      <dt>\</dt>
-      <dd>A-B loop: set start, set end, clear</dd>
-      <dt>P</dt>
-      <dd>Mini player</dd>
-      <dt>Ctrl + F</dt>
-      <dd>Search</dd>
-    </dl>
-  </section>
+  {#if !isPhone}<SettingsGroup title="Keyboard shortcuts" icon="sliders" hint="Every key">
+      <dl class="keys">
+        <dt>Space</dt>
+        <dd>Play / pause</dd>
+        <dt>← / →</dt>
+        <dd>Seek 5 seconds</dd>
+        <dt>Ctrl + ← / →</dt>
+        <dd>Previous / next song</dd>
+        <dt>↑ / ↓</dt>
+        <dd>Volume</dd>
+        <dt>M</dt>
+        <dd>Mute</dd>
+        <dt>S</dt>
+        <dd>Shuffle</dd>
+        <dt>R</dt>
+        <dd>Repeat mode</dd>
+        <dt>L</dt>
+        <dd>Now playing & lyrics</dd>
+        <dt>Q</dt>
+        <dd>Queue</dd>
+        <dt>E</dt>
+        <dd>Sound: equalizer, crossfade, speed, sleep timer</dd>
+        <dt>[ / ]</dt>
+        <dd>Slower / faster</dd>
+        <dt>\</dt>
+        <dd>A-B loop: set start, set end, clear</dd>
+        <dt>P</dt>
+        <dd>Mini player</dd>
+        <dt>Ctrl + F</dt>
+        <dd>Search</dd>
+      </dl>
+    </SettingsGroup>{/if}
 </div>
 
 <style>
-  .hidden {
-    display: none;
-  }
   .ytdlp-row {
     display: flex;
     gap: 8px;
@@ -465,10 +478,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .settings section {
-    max-width: 720px;
-    margin-bottom: 32px;
   }
   .folders {
     list-style: none;

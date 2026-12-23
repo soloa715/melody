@@ -184,13 +184,17 @@ export async function setMini(on: boolean) {
 
 // ---------- album-art theme ----------
 
-/** The accent colour to use now: from the cover when that setting is on. */
-export const theme = $state({ artAccent: null as string | null });
+export const theme = $state({
+  /** Colour of the playing song's cover. */
+  tint: null as string | null,
+});
 let lastArt: string | null = null;
 
 export async function updateArtAccent() {
-  const art = settings.artTheme ? artUrl(player.current?.art) : null;
+  const art = artUrl(player.current?.art);
   if (art === lastArt) return;
   lastArt = art;
-  theme.artAccent = art ? await accentFromImage(art) : null;
+  const tint = art ? await accentFromImage(art) : null;
+  // A faster skip may have asked for the next cover in the meantime.
+  if (art === lastArt) theme.tint = tint;
 }

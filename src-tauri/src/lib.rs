@@ -252,6 +252,7 @@ pub fn run() {
             commands::lyrics_choices,
             commands::choose_lyrics,
             commands::lyrics_query,
+            commands::keep_awake,
             commands::sync_status,
             commands::sync_set_lan,
             commands::sync_set_name,

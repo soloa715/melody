@@ -1,0 +1,230 @@
+<script lang="ts">
+  // The lyrics of the playing song, or what to do when there are none.
+  import { isLive } from '../api';
+  import { formatTime } from '../format';
+  import { player } from '../player.svelte';
+  import { songLyrics as s } from '../songLyrics.svelte';
+  import { settings } from '../state.svelte';
+  import LyricView from './LyricView.svelte';
+
+  let t = $derived(player.current);
+  $effect(() => s.follow(t?.id));
+</script>
+
+<div class="panel">
+  {#if s.picking}
+    <div class="editor pick">
+      <form
+        class="row"
+        onsubmit={(e) => {
+          e.preventDefault();
+          s.searchChoices();
+        }}
+      >
+        <input bind:value={s.pickQuery} placeholder="Artist and song" spellcheck="false" />
+        <button class="btn primary" disabled={s.pickBusy}>Search</button>
+      </form>
+      <div class="choices">
+        {#if s.choices === null || (s.pickBusy && !s.choices.length)}
+          <p class="hint">Searching…</p>
+        {:else if !s.choices.length}
+          <p class="hint">Nothing found. Try the artist and song name in another spelling.</p>
+        {:else}
+          {#each s.choices as c (c.id)}
+            <button class="choice" disabled={s.pickBusy} onclick={() => s.choose(c)}>
+              <b>{c.title}</b>
+              <span class="meta"
+                >{c.artist}{c.album ? ` · ${c.album}` : ''} · {formatTime(c.duration)}
+                {#if c.instrumental}· instrumental{:else if c.synced}· synced{/if}</span
+              >
+              {#if c.preview}<span class="preview" dir="auto">{c.preview}</span>{/if}
+            </button>
+          {/each}
+        {/if}
+      </div>
+      <div class="row">
+        <button class="btn" onclick={() => s.hide()}>No lyrics for this song</button>
+        <button class="btn" onclick={() => (s.picking = false)}>Cancel</button>
+      </div>
+    </div>
+  {:else if s.editing}
+    <div class="editor">
+      <p class="hint">
+        One line per lyric. Add timestamps like <code>[01:23.45]</code> to sync lines, or paste an
+        .lrc file. Melody's word styles work too, e.g.
+        <code>&lt;00:05.00,00:05.40&gt;[c:#ff00aa][a:glow]Shine</code>.
+      </p>
+      <textarea bind:value={s.draft} spellcheck="false"></textarea>
+      <div class="row">
+        <button class="btn" onclick={() => (s.editing = false)}>Cancel</button>
+        <button class="btn primary" onclick={() => s.saveEdit()}>Save</button>
+      </div>
+    </div>
+  {:else if s.lyrics}
+    <LyricView lyrics={s.lyrics} title={t?.title} />
+    {#if s.lyrics.source}<span class="src">Lyrics: {s.lyrics.source}</span>{/if}
+  {:else}
+    <div class="empty">
+      {#if s.status === 'loading'}
+        <div class="looking" role="status" aria-label="Looking for lyrics">
+          {#each [72, 90, 54, 80, 62] as w, i}
+            <i class="skeleton" style:width="{w}%" style:animation-delay="{i * 90}ms"></i>
+          {/each}
+        </div>
+      {:else if s.status === 'instrumental'}
+        <p>♪ Instrumental ♪</p>
+      {:else if t && isLive(t)}
+        <p class="live"><span class="dot"></span> Live radio</p>
+        <p>{t.title}<br />{t.artist}</p>
+      {:else if t?.source === 'podcast'}
+        <p>{t.album}</p>
+      {:else}
+        <p>
+          {s.status === 'error' ? "Couldn't reach the lyrics service." : 'No lyrics found.'}
+        </p>
+        <div class="row">
+          {#if s.status === 'error' || !settings.autoFetchLyrics}
+            <button class="btn" onclick={() => s.load(true)}>Search online</button>
+          {/if}
+          <button class="btn" onclick={() => s.startEdit()}>Add lyrics</button>
+        </div>
+      {/if}
+    </div>
+  {/if}
+</div>
+
+<style>
+  .panel {
+    position: relative;
+    height: 100%;
+    min-height: 0;
+  }
+  .looking {
+    width: min(100%, 460px);
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+  .looking i {
+    height: 24px;
+  }
+  .src {
+    position: absolute;
+    bottom: 0;
+    right: 8px;
+    font-size: 0.7em;
+    color: var(--muted);
+  }
+  @media (max-width: 700px) {
+    .src {
+      display: none;
+    }
+  }
+  .empty {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    text-align: center;
+    padding: 24px;
+  }
+  .row {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+  }
+  .editor {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    height: 100%;
+    padding: 8px 0;
+  }
+  .hint {
+    color: var(--muted);
+    font-size: 0.85em;
+    margin: 0;
+  }
+  textarea {
+    flex: 1;
+    resize: none;
+    background: color-mix(in srgb, var(--card) 70%, transparent);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    font:
+      14px/1.6 ui-monospace,
+      monospace;
+  }
+  .editor .row {
+    justify-content: flex-end;
+  }
+  .pick form {
+    display: flex;
+    gap: 8px;
+  }
+  .pick input {
+    flex: 1;
+    min-width: 0;
+  }
+  .choices {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .choice {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: start;
+    padding: 10px 12px;
+    border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+  .choice:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .choice .meta {
+    color: var(--muted);
+    font-size: 0.85em;
+  }
+  .choice .preview {
+    color: var(--muted);
+    font-size: 0.8em;
+    width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .live {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--danger);
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    font-size: 0.8em;
+    justify-content: center;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--danger);
+    animation: blink 1.4s infinite;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.3;
+    }
+  }
+</style>

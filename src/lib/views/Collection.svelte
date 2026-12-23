@@ -121,11 +121,19 @@
   @media (max-width: 700px) {
     .hero {
       flex-direction: column;
-      align-items: flex-start;
-      gap: 14px;
+      align-items: center;
+      text-align: center;
+      gap: 16px;
+      padding-top: 6px;
     }
     .hero-art {
-      width: 140px;
+      width: min(56vw, 230px);
+    }
+    .hero-info {
+      width: 100%;
+    }
+    .actions {
+      justify-content: center;
     }
   }
 </style>

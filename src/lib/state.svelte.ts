@@ -1,7 +1,5 @@
 // App-wide state: library data, navigation, settings and toasts.
 
-import { ytdlpMenu } from './ytdlp.svelte';
-
 import {
   api,
   isPhone,
@@ -16,6 +14,7 @@ import {
   type Track,
 } from './api';
 import { player } from './player.svelte';
+import { ytdlpMenu } from './ytdlp.svelte';
 
 // ---------- library ----------
 
@@ -138,6 +137,7 @@ onEvent<ScanProgress>('library-changed', async (p) => {
 
 export type Route =
   | { name: 'home' }
+  | { name: 'library' }
   | { name: 'songs' }
   | { name: 'albums' }
   | { name: 'album'; album: string; artist: string }
@@ -162,7 +162,9 @@ export type Route =
 
 class Nav {
   route = $state<Route>({ name: 'home' });
-  history: Route[] = [];
+  history = $state<Route[]>([]);
+  /** How the current page was reached, for the page animation. */
+  move: 'forward' | 'back' | 'tab' = 'tab';
   nowPlaying = $state(false);
   queueOpen = $state(false);
   soundOpen = $state(false);
@@ -170,17 +172,20 @@ class Nav {
   /** Compact always-on-top window. */
   mini = $state(false);
 
-  /** Phones: the sheet with everything the desktop sidebar shows. */
-  sheet = $state(false);
-
   go(r: Route) {
+    this.move = 'forward';
     this.history.push(this.route);
     if (this.history.length > 50) this.history.shift();
     this.route = r;
     this.nowPlaying = false;
-    this.sheet = false;
-    // Lets Android's back button step back through Melody's pages.
-    if (isPhone) history.pushState(null, '');
+  }
+
+  /** A tab at the bottom of the phone layout: starts over from there. Back leads home. */
+  tab(r: Route) {
+    this.move = 'tab';
+    this.history = r.name === 'home' ? [] : [{ name: 'home' }];
+    this.route = r;
+    this.nowPlaying = false;
   }
 
   /** Changes the page without adding a step to go back to (typing a search). */
@@ -188,12 +193,29 @@ class Nav {
     this.route = r;
   }
 
+  /** What lies over the page, topmost first, and how to close it. */
+  private overlays(): (() => void)[] {
+    const all: [boolean, () => void][] = [
+      [asker.open, () => asker.finish(false)],
+      [menu.open, () => menu.close()],
+      [tagEditor.tracks.length > 0, () => tagEditor.close()],
+      [this.devicesOpen, () => (this.devicesOpen = false)],
+      [this.queueOpen, () => (this.queueOpen = false)],
+      [this.soundOpen, () => (this.soundOpen = false)],
+      [this.nowPlaying, () => (this.nowPlaying = false)],
+    ];
+    return all.filter(([open]) => open).map(([, close]) => close);
+  }
+
+  /** How many times "back" does something before it leaves the app. */
+  get depth() {
+    return this.history.length + this.overlays().length;
+  }
+
   back() {
-    if (this.sheet || this.nowPlaying) {
-      this.sheet = false;
-      this.nowPlaying = false;
-      return;
-    }
+    const [top] = this.overlays();
+    if (top) return top();
+    this.move = 'back';
     const r = this.history.pop();
     if (r) this.route = r;
   }
@@ -201,12 +223,32 @@ class Nav {
 
 export const nav = new Nav();
 
-if (isPhone) {
+/** Android's back button (or gesture) goes through the web view's history. Keeps one
+ * history entry per open page and overlay, so back closes them one by one. */
+export function followBackButton() {
+  if (!isPhone) return;
+  let entries = 0;
+  let rewinding = false;
+  const match = () => {
+    if (rewinding) return;
+    const depth = nav.depth;
+    for (; entries < depth; entries++) history.pushState(null, '');
+    if (entries > depth) {
+      // Something was closed on screen: drop its entries without acting on them.
+      rewinding = true;
+      history.go(depth - entries);
+      entries = depth;
+    }
+  };
   addEventListener('popstate', () => {
-    // An open sheet or Now Playing closes first and keeps the page's back step.
-    if (nav.sheet || nav.nowPlaying) history.pushState(null, '');
-    nav.back();
+    if (rewinding) rewinding = false;
+    else {
+      entries = Math.max(0, entries - 1);
+      nav.back();
+    }
+    match();
   });
+  $effect(match);
 }
 
 // ---------- settings ----------
@@ -220,6 +262,14 @@ export interface Settings {
   blurBackground: boolean;
   /** Take the accent colour from the playing song's cover. */
   artTheme: boolean;
+  /** Make the words that matter most stand out in the lyrics. */
+  lyricHighlights: 'off' | 'subtle' | 'full';
+  /** Page, list and button animations. */
+  motion: boolean;
+  /** Short vibrations on phones for swipes and likes. */
+  haptics: boolean;
+  /** Phones: don't let the screen turn off while the lyrics are open. */
+  lyricsAwake: boolean;
   /** Show what's playing on Discord. */
   discordPresence: boolean;
 }
@@ -233,6 +283,10 @@ const DEFAULTS: Settings = {
   blurBackground: true,
   artTheme: false,
   discordPresence: true,
+  lyricHighlights: 'full',
+  motion: true,
+  haptics: true,
+  lyricsAwake: true,
 };
 
 function loadSettings(): Settings {
@@ -317,11 +371,14 @@ class Menu {
   x = $state(0);
   y = $state(0);
   items = $state<MenuItem[]>([]);
+  /** The song the menu is about, shown on top of it on phones. */
+  track = $state<Track | null>(null);
 
-  show(e: MouseEvent, items: MenuItem[]) {
+  show(e: MouseEvent, items: MenuItem[], track: Track | null = null) {
     e.preventDefault();
     e.stopPropagation();
     this.items = items;
+    this.track = track;
     this.x = e.clientX;
     this.y = e.clientY;
     this.open = true;

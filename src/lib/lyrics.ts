@@ -20,6 +20,8 @@ export interface LyricLine {
   end: number;
   text: string;
   words: LyricWord[];
+  /** The word times come from the lyrics, not from an estimate. */
+  timed?: boolean;
 }
 
 export interface Lyrics {
@@ -139,6 +141,7 @@ export function parseLyrics(text: string, source?: string): Lyrics {
       end: Math.max(nextStart, words?.[words.length - 1]?.end ?? 0),
       text,
       words: words ?? estimateWords(text, start, nextStart),
+      ...(words ? { timed: true } : {}),
     });
   }
   return { synced: true, source, lines };

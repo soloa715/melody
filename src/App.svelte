@@ -1,11 +1,13 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
+  import { cubicOut } from 'svelte/easing';
+  import { fly } from 'svelte/transition';
   import { api, initServer, isPhone, isTauri, onEvent } from './lib/api';
   import { updates } from './lib/updates.svelte';
   import UpdateBanner from './lib/components/UpdateBanner.svelte';
   import { prefetch, ytdlp } from './lib/ytdlp.svelte';
   import { player } from './lib/player.svelte';
-  import { library, nav, settings, toast } from './lib/state.svelte';
+  import { followBackButton, library, nav, settings, toast } from './lib/state.svelte';
   import Sidebar from './lib/components/Sidebar.svelte';
   import PlayerBar from './lib/components/PlayerBar.svelte';
   import NowPlaying from './lib/components/NowPlaying.svelte';
@@ -42,7 +44,20 @@
   import MiniPlayer from './lib/components/MiniPlayer.svelte';
   import { remote, setMini, theme, updateArtAccent } from './lib/extras.svelte';
   import './lib/sync.svelte';
+  import { ms, ui } from './lib/ui.svelte';
+  import PhoneBar from './lib/components/PhoneBar.svelte';
+  import PhoneNowPlaying from './lib/components/PhoneNowPlaying.svelte';
+  import PhoneTabs from './lib/components/PhoneTabs.svelte';
+  import Sheet from './lib/components/Sheet.svelte';
+  import Library from './lib/views/Library.svelte';
   import DevicesSheet from './lib/components/DevicesSheet.svelte';
+
+  // Pages reached from the tabs or the sidebar don't need a back button.
+  const TABS = ['home', 'search', 'library', 'settings'];
+  const SIDEBAR = [
+    ...['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts'],
+    ...['connect', 'import', 'youtube', 'spotify', 'soundcloud', 'recap', 'library'],
+  ];
 
   let main: HTMLElement | undefined = $state();
   let ready = $state(false);
@@ -89,21 +104,46 @@
       settings.theme === 'dark' ||
       (settings.theme === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
     root.dataset.theme = dark ? 'dark' : 'light';
-    root.style.setProperty('--accent', theme.artAccent ?? settings.accent);
+    root.style.setProperty('--accent', (settings.artTheme && theme.tint) || settings.accent);
   });
 
   // Album-art colours follow the playing song.
   $effect(() => {
     void player.current?.art;
-    void settings.artTheme;
     updateArtAccent();
   });
 
-  // Scroll to top on navigation.
+  followBackButton();
   $effect(() => {
-    void nav.route;
-    main?.scrollTo(0, 0);
+    document.documentElement.dataset.motion = ui.motion ? 'on' : 'off';
   });
+
+  // A page starts at its top; going back returns to where you were on it.
+  const pageKey = $derived(
+    nav.route.name === 'search' ? 'search' : JSON.stringify($state.snapshot(nav.route)),
+  );
+  const scrolls = new Map<string, number>();
+  let scrollKey = '';
+  $effect(() => {
+    scrollKey = pageKey;
+    const to = nav.move === 'back' ? (scrolls.get(pageKey) ?? 0) : 0;
+    const until = performance.now() + 600;
+    const go = async () => {
+      await tick();
+      if (!main || scrollKey !== key) return;
+      main.scrollTo(0, to);
+      // Lists that are still loading aren't tall enough yet.
+      if (main.scrollTop < to - 1 && performance.now() < until) requestAnimationFrame(go);
+    };
+    const key = pageKey;
+    go();
+  });
+  const slideIn = () => {
+    const d = ui.compact ? 28 : 10;
+    return nav.move === 'tab'
+      ? { y: 12, duration: ms(240), easing: cubicOut }
+      : { x: nav.move === 'back' ? -d : d, duration: ms(260), easing: cubicOut };
+  };
 
   // Web links open in the system browser, not inside Melody.
   async function onClick(e: MouseEvent) {
@@ -162,94 +202,113 @@
 {#if nav.mini}
   <MiniPlayer />
 {:else}
-  <div class="app">
-    <Sidebar />
+  <div class="app" class:compact={ui.compact}>
+    {#if !ui.compact}<Sidebar />{/if}
     <div class="content">
-      <main bind:this={main}>
+      <main bind:this={main} onscroll={() => main && scrolls.set(scrollKey, main.scrollTop)}>
         <div class="update-slot"><UpdateBanner /></div>
-        {#if nav.history.length && !['home', 'songs', 'albums', 'artists', 'favorites', 'settings', 'radio', 'podcasts', 'connect', 'import', 'youtube', 'spotify', 'soundcloud', 'recap'].includes(nav.route.name)}
-          <button
-            class="back icon"
-            aria-label="Back"
-            onclick={() => (isPhone ? history.back() : nav.back())}
-          >
+        {#if nav.history.length && !(ui.compact ? TABS : SIDEBAR).includes(nav.route.name)}
+          <button class="back icon" aria-label="Back" onclick={() => nav.back()}>
             <Icon name="back" size={22} />
           </button>
         {/if}
         {#if !ready}
-          <div class="loading">Loading your library…</div>
-        {:else if nav.route.name === 'home'}
-          <Home />
-        {:else if nav.route.name === 'songs'}
-          <Songs />
-        {:else if nav.route.name === 'albums'}
-          <Albums />
-        {:else if nav.route.name === 'album'}
-          {#key nav.route.album + nav.route.artist}
-            <AlbumView album={nav.route.album} artist={nav.route.artist} />
+          <div class="page loading" role="status" aria-label="Loading your library">
+            {#each [40, 100, 100, 70, 100] as w}
+              <i class="skeleton" style:width="{w}%" style:height="{w === 100 ? 120 : 30}px"></i>
+            {/each}
+          </div>
+        {:else}
+          {#key pageKey}
+            <div in:fly={slideIn()}>
+              {#if nav.route.name === 'home'}
+                <Home />
+              {:else if nav.route.name === 'songs'}
+                <Songs />
+              {:else if nav.route.name === 'albums'}
+                <Albums />
+              {:else if nav.route.name === 'album'}
+                {#key nav.route.album + nav.route.artist}
+                  <AlbumView album={nav.route.album} artist={nav.route.artist} />
+                {/key}
+              {:else if nav.route.name === 'artists'}
+                <Artists />
+              {:else if nav.route.name === 'artist'}
+                {#key nav.route.artist}
+                  <ArtistView artist={nav.route.artist} />
+                {/key}
+              {:else if nav.route.name === 'favorites'}
+                <Favorites />
+              {:else if nav.route.name === 'playlist'}
+                <PlaylistView id={nav.route.id} />
+              {:else if nav.route.name === 'search'}
+                <Search query={nav.route.query} />
+              {:else if nav.route.name === 'settings'}
+                <Settings />
+              {:else if nav.route.name === 'radio'}
+                <Radio />
+              {:else if nav.route.name === 'podcasts'}
+                <Podcasts />
+              {:else if nav.route.name === 'server'}
+                {#key nav.route.id}
+                  <ServerView id={nav.route.id} />
+                {/key}
+              {:else if nav.route.name === 'item'}
+                {#key nav.route.source + nav.route.kind + nav.route.id}
+                  <ItemPage
+                    source={nav.route.source}
+                    kind={nav.route.kind}
+                    id={nav.route.id}
+                    title={nav.route.title}
+                  />
+                {/key}
+              {:else if nav.route.name === 'youtube'}
+                <YouTube />
+              {:else if nav.route.name === 'spotify'}
+                <Spotify />
+              {:else if nav.route.name === 'soundcloud'}
+                <SoundCloud />
+              {:else if nav.route.name === 'import'}
+                <Import />
+              {:else if nav.route.name === 'smart'}
+                {#key nav.route.id}
+                  <SmartView id={nav.route.id} />
+                {/key}
+              {:else if nav.route.name === 'duplicates'}
+                <Duplicates />
+              {:else if nav.route.name === 'recap'}
+                <Recap />
+              {:else if nav.route.name === 'connect'}
+                <Connect />
+              {:else if nav.route.name === 'library'}
+                <Library />
+              {/if}
+            </div>
           {/key}
-        {:else if nav.route.name === 'artists'}
-          <Artists />
-        {:else if nav.route.name === 'artist'}
-          {#key nav.route.artist}
-            <ArtistView artist={nav.route.artist} />
-          {/key}
-        {:else if nav.route.name === 'favorites'}
-          <Favorites />
-        {:else if nav.route.name === 'playlist'}
-          <PlaylistView id={nav.route.id} />
-        {:else if nav.route.name === 'search'}
-          <Search query={nav.route.query} />
-        {:else if nav.route.name === 'settings'}
-          <Settings />
-        {:else if nav.route.name === 'radio'}
-          <Radio />
-        {:else if nav.route.name === 'podcasts'}
-          <Podcasts />
-        {:else if nav.route.name === 'server'}
-          {#key nav.route.id}
-            <ServerView id={nav.route.id} />
-          {/key}
-        {:else if nav.route.name === 'item'}
-          {#key nav.route.source + nav.route.kind + nav.route.id}
-            <ItemPage
-              source={nav.route.source}
-              kind={nav.route.kind}
-              id={nav.route.id}
-              title={nav.route.title}
-            />
-          {/key}
-        {:else if nav.route.name === 'youtube'}
-          <YouTube />
-        {:else if nav.route.name === 'spotify'}
-          <Spotify />
-        {:else if nav.route.name === 'soundcloud'}
-          <SoundCloud />
-        {:else if nav.route.name === 'import'}
-          <Import />
-        {:else if nav.route.name === 'smart'}
-          {#key nav.route.id}
-            <SmartView id={nav.route.id} />
-          {/key}
-        {:else if nav.route.name === 'duplicates'}
-          <Duplicates />
-        {:else if nav.route.name === 'recap'}
-          <Recap />
-        {:else if nav.route.name === 'connect'}
-          <Connect />
         {/if}
       </main>
-      {#if nav.nowPlaying}
+      {#if nav.nowPlaying && !ui.compact}
         <NowPlaying />
       {/if}
     </div>
-    {#if nav.queueOpen}
+    {#if ui.compact}
+      <div class="dock"><PhoneBar /><PhoneTabs /></div>
+    {:else if nav.queueOpen}
       <QueuePanel />
     {:else if nav.soundOpen}
       <SoundPanel />
     {/if}
-    <div class="player"><PlayerBar /></div>
+    {#if !ui.compact}<div class="player"><PlayerBar /></div>{/if}
   </div>
+  {#if ui.compact}
+    {#if nav.nowPlaying && player.current}<PhoneNowPlaying />{/if}
+    {#if nav.queueOpen}
+      <Sheet label="Queue" tall onclose={() => (nav.queueOpen = false)}><QueuePanel /></Sheet>
+    {/if}
+    {#if nav.soundOpen}
+      <Sheet label="Sound" tall onclose={() => (nav.soundOpen = false)}><SoundPanel /></Sheet>
+    {/if}
+  {/if}
 {/if}
 <VideoDock />
 <SoundCloudTile />
@@ -290,6 +349,11 @@
   .update-slot:not(:empty) {
     padding: 20px 32px 0;
   }
+  @media (max-width: 700px) {
+    .update-slot:not(:empty) {
+      padding: 14px 16px 0;
+    }
+  }
   .player {
     grid-area: player;
   }
@@ -305,14 +369,35 @@
     height: 36px;
   }
   .loading {
-    padding: 40px;
-    color: var(--muted);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
   }
-  @media (max-width: 700px) {
-    .app {
-      grid-template-columns: 1fr;
-      grid-template-rows: 1fr auto auto;
-      grid-template-areas: 'content' 'player' 'side';
-    }
+  .app.compact {
+    display: block;
+  }
+  .compact .content {
+    height: 100%;
+  }
+  .compact main {
+    padding-bottom: 150px;
+    scrollbar-width: none;
+  }
+  .compact main::-webkit-scrollbar {
+    display: none;
+  }
+  /* The page fades out under the small player and the tabs. */
+  .dock {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding-top: 26px;
+    background: linear-gradient(transparent, var(--bg) 34px);
+    pointer-events: none;
+    z-index: 10;
+  }
+  .dock > :global(*) {
+    pointer-events: auto;
   }
 </style>

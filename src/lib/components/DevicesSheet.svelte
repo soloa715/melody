@@ -4,7 +4,9 @@
   import { player } from '../player.svelte';
   import { nav } from '../state.svelte';
   import type { SyncNow } from '../api';
+  import { ui } from '../ui.svelte';
   import Icon from './Icon.svelte';
+  import Sheet from './Sheet.svelte';
 
   $effect(() => devices.watch());
 
@@ -35,9 +37,7 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="scrim" onclick={close}></div>
-<div class="sheet" role="dialog" aria-label="Your devices">
+{#snippet body()}
   <header>
     <h2>Your devices</h2>
     <button class="icon" aria-label="Close" onclick={close}><Icon name="close" size={18} /></button>
@@ -133,7 +133,17 @@
   >
     Device settings
   </button>
-</div>
+{/snippet}
+
+{#if ui.compact}
+  <Sheet label="Your devices" onclose={close}><div class="inner">{@render body()}</div></Sheet>
+{:else}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="scrim" onclick={close}></div>
+  <div class="sheet" role="dialog" aria-label="Your devices">
+    {@render body()}
+  </div>
+{/if}
 
 <style>
   .scrim {
@@ -158,16 +168,11 @@
     flex-direction: column;
     gap: 10px;
   }
-  @media (max-width: 700px) {
-    .sheet {
-      left: 0;
-      right: 0;
-      bottom: 0;
-      width: auto;
-      max-height: 80dvh;
-      border-radius: 14px 14px 0 0;
-      padding-bottom: calc(16px + env(safe-area-inset-bottom));
-    }
+  .inner {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 20px 8px;
   }
   header {
     display: flex;

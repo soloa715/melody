@@ -3,8 +3,8 @@
   import { api } from '../api';
   import { devices } from '../sync.svelte';
   import { toast } from '../state.svelte';
-  import { openUrl } from '@tauri-apps/plugin-opener';
   import Icon from './Icon.svelte';
+  import SettingsGroup from './SettingsGroup.svelte';
 
   $effect(() => devices.watch());
 
@@ -24,13 +24,7 @@
   let code = $state('');
   let busy = $state(false);
 
-  let clientId = $state('');
-  let clientSecret = $state('');
   let signingIn = $state(false);
-  let showSetup = $state(false);
-  $effect(() => {
-    if (drive?.client_id && !clientId) clientId = drive.client_id;
-  });
 
   async function saveName() {
     await api.syncSetName(name);
@@ -67,8 +61,7 @@
   async function signIn() {
     signingIn = true;
     try {
-      await api.driveSignIn(clientId, clientSecret);
-      clientSecret = '';
+      await api.driveSignIn();
       toast('Google Drive connected');
       devices.refresh();
     } catch (e) {
@@ -90,12 +83,14 @@
     if (s < 3600) return `${Math.round(s / 60)} min ago`;
     return new Date(at * 1000).toLocaleString();
   }
-
-  const open = (url: string) => openUrl(url).catch(() => window.open(url, '_blank'));
 </script>
 
-<section id="devices">
-  <h2>Your devices</h2>
+<SettingsGroup
+  id="devices"
+  title="Your devices"
+  icon="devices"
+  hint="Sync and play between phone and computer"
+>
   <p class="muted">
     Playlists, liked songs, saved songs and play history stay the same on your computer and your
     phone. You can also move what's playing from one to the other.
@@ -216,66 +211,22 @@
       Melody keeps one small file per device in a hidden app folder in your Drive. It can't see your
       other files.
     </p>
-  {:else}
+  {:else if drive?.available}
     <p class="muted small">
-      Sync even when your devices aren't on the same network. You set this up once on one device;
-      devices paired over Wi-Fi get it automatically.
-      <button class="linkish" onclick={() => (showSetup = !showSetup)}>
-        {showSetup ? 'Hide the steps' : 'How to set it up'}
-      </button>
+      Sync even when your devices aren't on the same network. Sign in once here; devices paired over
+      Wi-Fi get it automatically. Melody can only see its own hidden folder in your Drive.
     </p>
-    {#if showSetup}
-      <ol class="steps small">
-        <li>
-          Open <button
-            class="linkish"
-            onclick={() => open('https://console.cloud.google.com/projectcreate')}
-            >Google Cloud</button
-          > and create a project (any name, it's free).
-        </li>
-        <li>
-          Turn on the <button
-            class="linkish"
-            onclick={() =>
-              open('https://console.cloud.google.com/apis/library/drive.googleapis.com')}
-            >Google Drive API</button
-          >.
-        </li>
-        <li>
-          Under <button
-            class="linkish"
-            onclick={() => open('https://console.cloud.google.com/auth/branding')}
-            >Google Auth Platform</button
-          >, fill in the app name and your email. Choose “External”, then under Audience press
-          “Publish app” so the sign-in doesn't expire after a week.
-        </li>
-        <li>
-          Under <button
-            class="linkish"
-            onclick={() => open('https://console.cloud.google.com/auth/clients')}>Clients</button
-          >, create a client of type “Desktop app” and paste its client ID and client secret below.
-        </li>
-      </ol>
-    {/if}
-    <label class="field">
-      <span>Client ID</span>
-      <input bind:value={clientId} placeholder="….apps.googleusercontent.com" />
-    </label>
-    <label class="field">
-      <span>Client secret</span>
-      <input bind:value={clientSecret} type="password" placeholder="GOCSPX-…" />
-    </label>
     <div class="row-btns">
-      <button
-        class="btn primary"
-        onclick={signIn}
-        disabled={signingIn || !clientId.trim() || !clientSecret.trim()}
-      >
+      <button class="btn primary" onclick={signIn} disabled={signingIn}>
         {signingIn ? 'Finish signing in in your browser…' : 'Sign in with Google'}
       </button>
     </div>
+  {:else}
+    <p class="muted small">
+      This version of Melody was built without Google Drive sync. Syncing over Wi-Fi works.
+    </p>
   {/if}
-</section>
+</SettingsGroup>
 
 <style>
   h3 {
@@ -345,16 +296,6 @@
   }
   .error {
     color: var(--danger);
-  }
-  .steps {
-    margin: 8px 0;
-    padding-left: 20px;
-    color: var(--muted);
-    line-height: 1.6;
-  }
-  .linkish {
-    color: var(--accent);
-    text-decoration: underline;
   }
   .row-btns {
     display: flex;

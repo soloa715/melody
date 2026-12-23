@@ -1842,13 +1842,10 @@ pub async fn sync_control(peer_id: String, c: String) -> Res<()> {
 
 /// Starts the Google sign-in in the browser and waits for it to finish.
 #[tauri::command]
-pub async fn drive_sign_in(app: AppHandle, client_id: String, client_secret: String) -> Res<()> {
+pub async fn drive_sign_in(app: AppHandle) -> Res<()> {
     use tauri_plugin_opener::OpenerExt;
     let drive = hub()?.drive.clone();
-    let login = drive
-        .start_login(&client_id, &client_secret)
-        .await
-        .map_err(err)?;
+    let login = drive.start_login().await.map_err(err)?;
     app.opener()
         .open_url(&login.url, None::<&str>)
         .map_err(err)?;
@@ -1865,4 +1862,15 @@ pub fn drive_sign_out() -> Res<()> {
 pub async fn drive_sync() -> Res<()> {
     let drive = hub()?.drive.clone();
     drive.sync_now().await.map_err(err)
+}
+
+/// Phones: keeps the screen on while the lyrics are open.
+#[tauri::command]
+pub async fn keep_awake(on: bool) -> Res<()> {
+    #[cfg(target_os = "android")]
+    tauri_plugin_newpipe::call::<serde_json::Value>("keepAwake", serde_json::json!({ "on": on }))
+        .await?;
+    #[cfg(not(target_os = "android"))]
+    let _ = on;
+    Ok(())
 }

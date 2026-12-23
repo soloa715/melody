@@ -20,11 +20,30 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 
 - 🎵 **Plays your music library**: MP3, FLAC, OGG/Opus, AAC/M4A, WAV and more. Add folders and Melody scans them, reads the tags and cover art, and picks up changes each time it starts.
 - 📝 **Letter-by-letter lyrics**: synced lyrics light up letter by letter, with per-word colours and animations (glow, bounce, shake, scale, rotate, gradient, slide, wave, pulse, flip). Click a line to jump to it.
+- 🌟 **Key words stand out**: words from the title, words with a feeling (love, fire, قلب, corazón…) and long-held notes are bigger, coloured and move as they're sung. Settings → Lyrics turns this down or off.
 - 🔎 **Lyrics found automatically**: from `.lrc` files next to your songs, lyrics embedded in tags, or online from [LRCLIB](https://lrclib.net) (free, no account). Edit or paste lyrics right in the app.
 - 🎚️ **Proper player**: queue you can reorder, play next, shuffle, repeat one/all, seeking, volume, and it resumes where you left off.
 - 🗂️ **Library**: home page with stats and recently added/played, songs, albums, artists, favourites, playlists, search, right-click menus everywhere.
 - ⌨️ **Controls everywhere**: keyboard shortcuts, hardware media keys, and the OS media controls (lock screen, notification area).
 - 🌙 Dark, light or system theme with a custom accent colour, and a phone-friendly layout.
+
+### On Android
+
+- 📱 Bottom tabs, a small player you swipe to change songs, and a full-screen player: drag down to close, swipe the cover to skip, double-tap its sides to jump 10 seconds.
+- 👉 Swipe a song right to queue it, left to like it; hold it for everything else. Drag songs by their handle in the queue.
+- ✨ Animations throughout (Settings → Appearance turns them off; the system's "remove animations" is respected). The screen stays on while lyrics are open.
+- To work on these screens in a browser: `npm run dev`, then open `/?phone`.
+
+### Google Drive sync
+
+Users just press **Sign in with Google**. The app's own Google client is built in from two environment variables, which CI reads from repository secrets of the same names:
+
+| Secret | Value |
+| --- | --- |
+| `MELODY_GOOGLE_CLIENT_ID` | Client ID of an OAuth client of type **Desktop app** (also right for Android, because the sign-in returns to 127.0.0.1) |
+| `MELODY_GOOGLE_CLIENT_SECRET` | Its client secret |
+
+The Google Cloud project needs the Google Drive API turned on, and the app published ("In production"); in testing mode, sign-ins expire after seven days. The only scope is `drive.appdata`, which Google lists as non-sensitive. Builds without the secrets work, with Drive sync hidden. A desktop client's secret can be read out of the app, so don't use the client for anything else.
 
 ### Sound
 

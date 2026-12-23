@@ -1,15 +1,23 @@
 <script lang="ts">
   // Context menu, text prompt and toasts.
-  import { asker, menu, toasts, type MenuItem } from '../state.svelte';
+  import { fade, fly, scale } from 'svelte/transition';
+  import { flip } from 'svelte/animate';
+  import { asker, menu, nav, toasts, type MenuItem } from '../state.svelte';
+  import { ms, ui } from '../ui.svelte';
+  import Cover from './Cover.svelte';
+  import Icon from './Icon.svelte';
+  import Sheet from './Sheet.svelte';
 
   let sub = $state<MenuItem[] | null>(null);
+  $effect(() => {
+    if (menu.open) sub = null;
+  });
   let subY = $state(0);
   let menuEl: HTMLDivElement | undefined = $state();
   let pos = $state({ x: 0, y: 0 });
 
   $effect(() => {
     if (!menu.open || !menuEl) return;
-    sub = null;
     const r = menuEl.getBoundingClientRect();
     pos = {
       x: Math.min(menu.x, innerWidth - r.width - 8),
@@ -36,7 +44,43 @@
   onresize={() => menu.close()}
 />
 
-{#if menu.open}
+{#if menu.open && ui.compact}
+  <Sheet label="Actions" onclose={() => menu.close()}>
+    {#if menu.track && !sub}
+      <div class="about">
+        <Cover art={menu.track.art} seed={menu.track.album || menu.track.title} size="52px" />
+        <span>
+          <b dir="auto">{menu.track.title}</b>
+          <span class="muted" dir="auto">{menu.track.artist}</span>
+        </span>
+      </div>
+    {/if}
+    {#if sub}
+      <button class="act back" onclick={() => (sub = null)}
+        ><Icon name="back" size={18} /> Back</button
+      >
+    {/if}
+    {#key sub}
+      <div class="acts" role="menu" in:fade={{ duration: ms(160) }}>
+        {#each sub ?? menu.items as it}
+          {#if it.separator}
+            <hr />
+          {:else}
+            <button
+              class="act"
+              role="menuitem"
+              class:danger={it.danger}
+              onclick={() => (it.submenu ? (sub = it.submenu) : run(it))}
+            >
+              <span dir="auto">{it.label}</span>
+              {#if it.submenu}<span class="arrow">›</span>{/if}
+            </button>
+          {/if}
+        {/each}
+      </div>
+    {/key}
+  </Sheet>
+{:else if menu.open}
   <div
     class="menu"
     bind:this={menuEl}
@@ -44,6 +88,7 @@
     style:top="{pos.y}px"
     role="menu"
     tabindex="-1"
+    in:scale={{ start: 0.94, duration: ms(130) }}
     onclick={(e) => e.stopPropagation()}
     onkeydown={() => {}}
   >
@@ -74,12 +119,18 @@
 {/if}
 
 {#if asker.open}
-  <div class="scrim" role="presentation" onclick={() => asker.finish(false)}>
+  <div
+    class="scrim"
+    role="presentation"
+    transition:fade={{ duration: ms(160) }}
+    onclick={() => asker.finish(false)}
+  >
     <div
       class="dialog-wrap"
       role="dialog"
       aria-label={asker.title}
       tabindex="-1"
+      in:scale={{ start: 0.92, duration: ms(200) }}
       onclick={(e) => e.stopPropagation()}
       onkeydown={() => {}}
     >
@@ -96,9 +147,18 @@
   </div>
 {/if}
 
-<div class="toasts" aria-live="polite">
+<div class="toasts" class:high={ui.compact && nav.nowPlaying} aria-live="polite">
   {#each toasts as t (t.id)}
-    <div class="toast" class:error={t.kind === 'error'}>{t.text}</div>
+    <div
+      class="toast"
+      class:error={t.kind === 'error'}
+      role={t.kind === 'error' ? 'alert' : undefined}
+      in:fly={{ y: 24, duration: ms(260) }}
+      out:fade={{ duration: ms(180) }}
+      animate:flip={{ duration: ms(200) }}
+    >
+      {t.text}
+    </div>
   {/each}
 </div>
 
@@ -197,16 +257,60 @@
     border-radius: 8px;
     font-weight: 500;
     border: 1px solid var(--border);
-    animation: pop 0.2s ease-out;
+    text-align: center;
+  }
+  .about {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 4px 20px 14px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 6px;
+  }
+  .about > span {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .about > span > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .act {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    padding: 13px 22px;
+    font-size: 16px;
+    text-align: left;
+  }
+  .act:active {
+    background: var(--hover);
+  }
+  .back {
+    justify-content: flex-start;
+    gap: 8px;
+    color: var(--muted);
+  }
+  .acts hr {
+    margin: 6px 22px;
+  }
+  @media (max-width: 700px) {
+    .toasts {
+      width: calc(100vw - 32px);
+      bottom: 156px;
+      align-items: center;
+    }
+    /* Clear of the big player's buttons. */
+    .toasts.high {
+      bottom: auto;
+      top: calc(64px + env(safe-area-inset-top));
+    }
   }
   .toast.error {
     background: var(--danger);
     color: white;
-  }
-  @keyframes pop {
-    from {
-      transform: translateY(10px);
-      opacity: 0;
-    }
   }
 </style>

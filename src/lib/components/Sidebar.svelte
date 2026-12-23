@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { api } from '../api';
-  import { ask, library, menu, nav, toast, type Route } from '../state.svelte';
+  import { isPhone } from '../api';
+  import { newPlaylist, playlistMenu } from '../playlistActions';
+  import { library, nav, type Route } from '../state.svelte';
   import Icon from './Icon.svelte';
-  import { pickSavePath } from '../api';
   import { imports } from '../imports.svelte';
 
   let query = $state('');
@@ -25,14 +25,18 @@
     { route: { name: 'recap' }, label: 'Recap', icon: 'sparkle' },
   ];
 
-  const online: { route: Route; label: string; icon: string }[] = [
-    { route: { name: 'radio' }, label: 'Radio', icon: 'radio' },
-    { route: { name: 'podcasts' }, label: 'Podcasts', icon: 'podcast' },
-    { route: { name: 'youtube' }, label: 'YouTube & more', icon: 'youtube' },
-    { route: { name: 'spotify' }, label: 'Spotify', icon: 'spotify' },
-    { route: { name: 'soundcloud' }, label: 'SoundCloud', icon: 'cloud' },
-    { route: { name: 'import' }, label: 'Import & links', icon: 'link' },
-  ];
+  // The Android app finds these songs through Search, so it has no pages for them.
+  const DESKTOP_ONLY = ['radio', 'podcasts', 'youtube', 'soundcloud'];
+  const online = (
+    [
+      { route: { name: 'radio' }, label: 'Radio', icon: 'radio' },
+      { route: { name: 'podcasts' }, label: 'Podcasts', icon: 'podcast' },
+      { route: { name: 'youtube' }, label: 'YouTube & more', icon: 'youtube' },
+      { route: { name: 'spotify' }, label: 'Spotify', icon: 'spotify' },
+      { route: { name: 'soundcloud' }, label: 'SoundCloud', icon: 'cloud' },
+      { route: { name: 'import' }, label: 'Import & links', icon: 'link' },
+    ] as { route: Route; label: string; icon: string }[]
+  ).filter((o) => !isPhone || !DESKTOP_ONLY.includes(o.route.name));
 
   function isActive(r: Route) {
     const cur = nav.route;
@@ -40,79 +44,9 @@
     if (r.name === 'artists') return cur.name === 'artists' || cur.name === 'artist';
     return cur.name === r.name;
   }
-
-  async function newPlaylist() {
-    const name = await ask('New playlist', 'Playlist name');
-    if (!name) return;
-    const p = await api.createPlaylist(name);
-    await library.refreshPlaylists();
-    nav.go({ name: 'playlist', id: p.id });
-  }
-
-  function playlistMenu(e: MouseEvent, id: string, name: string) {
-    menu.show(e, [
-      {
-        label: 'Rename…',
-        action: async () => {
-          const n = await ask('Rename playlist', 'Playlist name', name);
-          if (n) {
-            await api.renamePlaylist(id, n);
-            await library.refreshPlaylists();
-          }
-        },
-      },
-      {
-        label: 'Export as M3U…',
-        action: async () => {
-          const path = await pickSavePath(`${name}.m3u8`);
-          if (!path) return;
-          try {
-            await api.exportPlaylist(id, path);
-            toast(`Saved ${name}`);
-          } catch (e) {
-            toast(String(e), 'error');
-          }
-        },
-      },
-      {
-        label: 'Delete',
-        danger: true,
-        action: async () => {
-          await api.deletePlaylist(id);
-          await library.refreshPlaylists();
-          if (nav.route.name === 'playlist' && nav.route.id === id) nav.go({ name: 'home' });
-          toast(`Deleted ${name}`);
-        },
-      },
-    ]);
-  }
 </script>
 
-<nav class="side" class:sheet={nav.sheet}>
-  <!-- Phones: four tabs; "Library" opens everything else as a sheet. -->
-  <div class="tabs">
-    <button
-      class:active={!nav.sheet && nav.route.name === 'home'}
-      onclick={() => nav.go({ name: 'home' })}
-    >
-      <Icon name="home" size={20} /><span>Home</span>
-    </button>
-    <button
-      class:active={!nav.sheet && nav.route.name === 'search'}
-      onclick={() => nav.go({ name: 'search', query: '' })}
-    >
-      <Icon name="search" size={20} /><span>Search</span>
-    </button>
-    <button class:active={nav.sheet} onclick={() => (nav.sheet = !nav.sheet)}>
-      <Icon name="playlist" size={20} /><span>Library</span>
-    </button>
-    <button
-      class:active={!nav.sheet && nav.route.name === 'settings'}
-      onclick={() => nav.go({ name: 'settings' })}
-    >
-      <Icon name="settings" size={20} /><span>Settings</span>
-    </button>
-  </div>
+<nav class="side">
   <div class="brand">
     <svg class="mark" viewBox="200 290 680 460" aria-hidden="true">
       <rect x="202" y="412" width="96" height="320" rx="48" />
@@ -355,65 +289,5 @@
     font-size: 0.8em;
     color: var(--accent);
     padding: 4px 10px;
-  }
-  .tabs {
-    display: none;
-  }
-  @media (max-width: 700px) {
-    .side {
-      width: 100%;
-      padding: 4px 4px calc(4px + env(safe-area-inset-bottom));
-      border-right: none;
-      border-top: 1px solid var(--border);
-      gap: 0;
-      position: relative;
-    }
-    .brand,
-    .search,
-    .scan,
-    .bottom {
-      display: none;
-    }
-    .main,
-    .scroll {
-      display: none;
-    }
-    .tabs {
-      display: flex;
-    }
-    .tabs button.active {
-      color: var(--accent);
-    }
-    .tabs button {
-      display: flex;
-      flex: 1;
-      flex-direction: column;
-      gap: 2px;
-      font-size: 0.7em;
-      padding: 6px 2px;
-      align-items: center;
-    }
-    /* The library sheet: the whole sidebar, full screen, tabs still at the bottom. */
-    .side.sheet {
-      position: fixed;
-      inset: 0;
-      z-index: 30;
-      overflow-y: auto;
-      padding-top: calc(16px + env(safe-area-inset-top));
-    }
-    .sheet .main,
-    .sheet .scroll {
-      display: block;
-      padding: 0 8px;
-    }
-    .sheet .tabs {
-      order: 99;
-      position: sticky;
-      bottom: 0;
-      margin-top: auto;
-      background: var(--side);
-      border-top: 1px solid var(--border);
-      padding-bottom: env(safe-area-inset-bottom);
-    }
   }
 </style>

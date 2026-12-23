@@ -1,9 +1,16 @@
 <script lang="ts">
-  import { pickFolder } from '../api';
-  import { library, nav } from '../state.svelte';
+  import { api, isPhone, pickFolder } from '../api';
+  import { library, nav, toast } from '../state.svelte';
   import Icon from '../components/Icon.svelte';
 
   async function add() {
+    if (isPhone) {
+      if (await api.phoneMusicAccess().catch(() => false)) {
+        await library.refresh();
+        library.rescan();
+      } else toast('Melody needs permission to read the music on this phone');
+      return;
+    }
     const p = await pickFolder();
     if (p) await library.addFolder(p);
   }
@@ -16,12 +23,17 @@
   {:else}
     <Icon name="music" size={48} />
     <h2>Your library is empty</h2>
-    <p>Add a folder with music and Melody will find every song in it.</p>
+    <p>
+      {isPhone
+        ? 'Search for any song to play it, or add the music on this phone.'
+        : 'Add a folder with music and Melody will find every song in it.'}
+    </p>
     <div class="row">
       <button class="btn primary" onclick={add}
-        ><Icon name="folder" size={16} /> Add music folder</button
+        ><Icon name="folder" size={16} />
+        {isPhone ? 'Find music on this phone' : 'Add music folder'}</button
       >
-      <button class="btn" onclick={() => nav.go({ name: 'settings' })}>Settings</button>
+      <button class="btn" onclick={() => nav.go({ name: 'search', query: '' })}>Search</button>
     </div>
   {/if}
 </div>

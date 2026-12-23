@@ -9,6 +9,7 @@ import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
+import android.view.WindowManager
 import android.webkit.WebView
 import app.tauri.annotation.Command
 import app.tauri.annotation.InvokeArg
@@ -35,6 +36,11 @@ class OpenArgs {
 @InvokeArg
 class UrlArgs {
   lateinit var url: String
+}
+
+@InvokeArg
+class KeepAwakeArgs {
+  var on: Boolean = false
 }
 
 @InvokeArg
@@ -146,6 +152,17 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     val out = JSObject()
     out.put("music", getPermissionState(music) == app.tauri.PermissionState.GRANTED)
     invoke.resolve(out)
+  }
+
+  /** Keeps the screen on while the lyrics are open. */
+  @Command
+  fun keepAwake(invoke: Invoke) {
+    val on = invoke.parseArgs(KeepAwakeArgs::class.java).on
+    activity.runOnUiThread {
+      val flag = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+      if (on) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+      invoke.resolve()
+    }
   }
 
   /** Waits for the next button press in the notification or on a headset. */
