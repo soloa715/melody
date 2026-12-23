@@ -35,6 +35,9 @@
 
   const isLink = (q: string) => /^https?:\/\//i.test(q);
 
+  /** A link opens a playlist or album, which keeps its order. */
+  let fromLink = $state(false);
+
   function remember(q: string) {
     recent = [q, ...recent.filter((r) => r !== q)].slice(0, 12);
     localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
@@ -44,11 +47,13 @@
     if (!q) return;
     query = q;
     if (isLink(q)) {
+      fromLink = true;
       title = 'From your link';
       list.run(() => api.ytdlpOpen(q));
       return;
     }
     remember(q);
+    fromLink = false;
     const name = SITES.find((s) => s.id === site)?.label ?? '';
     title = `${name} results for "${q}"`;
     list.run(() => api.ytdlpSearch(site, q));
@@ -138,7 +143,7 @@
         {saving ? 'Saving…' : 'Save all'}
       </button>
     </div>
-    <TrackList tracks={list.data} showAlbum={site !== 'youtube'} />
+    <TrackList tracks={list.data} showAlbum={site !== 'youtube'} alone={!fromLink} />
   {/if}
 </div>
 

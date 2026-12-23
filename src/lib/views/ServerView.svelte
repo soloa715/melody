@@ -115,7 +115,7 @@
         {#if found.data.items.length}<ItemGrid items={found.data.items} small />{/if}
         {#if found.data.tracks.length}
           <h2>Songs</h2>
-          <TrackList tracks={found.data.tracks} />
+          <TrackList tracks={found.data.tracks} alone />
         {/if}
       {/if}
     {:else}

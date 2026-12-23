@@ -67,7 +67,8 @@ The Google Cloud project needs the Google Drive API turned on, and the app publi
 
 ### Listening extras
 
-- 🎧 **Auto DJ** (Sound panel): when the queue runs out, Melody keeps going with similar songs from your library, by artist, genre and era, skipping what you just heard.
+- 💫 **Same vibe**: a song you pick on its own, from search or Home, is followed by songs that feel like it, not by the next search result. Melody combines what people play next to that song on YouTube with Deezer's artist radio and similar artists, compares tempo, loudness and age, keeps artists varied, and leaves out other versions and artists you skip. Playlists and albums keep their order. The switch is in the Sound panel.
+- 🎧 **Auto DJ** (Sound panel): the same when a playlist or album ends. Offline, the songs come from your library, by artist, genre and era.
 - 📊 **Recap**: hours listened, top songs, artists, albums and genres, and when in the day you listen, for the last 7 or 30 days, this year or all time.
 - 🪟 **Mini player** (P, or the button next to the volume): a small always-on-top window with cover, controls and seek bar.
 - 🔁 **One player on all your devices**: while a paired phone or computer on your Wi-Fi plays, its song shows in the player of the others, with play, skip, seek, volume, shuffle, repeat, the queue and lyrics all working from there. Songs you pick play on that device; **Play here** brings the music over. Pair devices in Settings → Your devices; both need version 0.7.0 or newer.

@@ -173,7 +173,7 @@
             <button
               class="play-fab"
               aria-label="Play {top.title}"
-              onclick={() => player.playTracks(songs, 0)}
+              onclick={() => player.playSong(songs, 0)}
             >
               <Icon name="play" size={22} />
             </button>
@@ -186,7 +186,7 @@
           <button
             class="song"
             class:now={deck.current?.id === t.id}
-            onclick={() => player.playTracks(songs, i)}
+            onclick={() => player.playSong(songs, i)}
             onmouseenter={() => prefetch([t])}
             oncontextmenu={(e) => menu.show(e, trackMenu([t]), t)}
           >
@@ -214,7 +214,7 @@
 
   {#if songs.length > 5}
     <h2>More songs</h2>
-    <TrackList tracks={songs.slice(5)} />
+    <TrackList tracks={songs.slice(5)} alone />
   {/if}
 
   {#if local.length || localAlbums.length}
@@ -233,7 +233,7 @@
         {/each}
       </div>
     {/if}
-    {#if local.length}<TrackList tracks={local} />{/if}
+    {#if local.length}<TrackList tracks={local} alone />{/if}
   {/if}
 
   {#if query.trim() && !loading && !songs.length && !local.length}

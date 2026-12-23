@@ -118,6 +118,8 @@ export interface SyncNow {
   shuffle?: boolean;
   repeat?: 'off' | 'all' | 'one' | '';
   buffering?: boolean;
+  /** The song was picked on its own, so songs like it follow by themselves. */
+  alone?: boolean;
 }
 
 /** A button press for another device. */
@@ -563,7 +565,9 @@ export const api = {
 
   getRecap: (since: number, until: number, utcOffset: number) =>
     call<Recap>('get_recap', { since, until, utcOffset }),
-  autoDj: (seed: Track, exclude: string[]) => call<Track[]>('auto_dj', { seed, exclude }),
+  /** Songs with the mood of `seed`, and of `anchor`, the song that was picked. */
+  autoDj: (ask: { seed: Track; anchor: Track | null; queue: Track[]; skipped: string[] }) =>
+    call<Track[]>('auto_dj', { ask }),
   remoteStart: () => call<string>('remote_start'),
   remoteStop: () => call<void>('remote_stop'),
   remoteStatus: () => call<string | null>('remote_status'),

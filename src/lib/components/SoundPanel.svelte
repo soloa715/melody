@@ -102,10 +102,18 @@
       <label class="check">
         <input
           type="checkbox"
+          checked={fx.vibe}
+          onchange={(e) => player.setVibe(e.currentTarget.checked)}
+        />
+        <span>Same vibe (a song you pick on its own is followed by songs like it)</span>
+      </label>
+      <label class="check">
+        <input
+          type="checkbox"
           checked={fx.autoDj}
           onchange={(e) => player.setAutoDj(e.currentTarget.checked)}
         />
-        <span>Auto DJ (keep playing similar songs when the queue ends)</span>
+        <span>Auto DJ (keep playing similar songs when a playlist or album ends)</span>
       </label>
     </section>
 

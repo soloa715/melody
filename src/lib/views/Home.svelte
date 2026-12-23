@@ -64,7 +64,7 @@
         {#each quick as t, i (t.id)}
           <button
             class:now={deck.current?.id === t.id}
-            onclick={() => player.playTracks(quick, i)}
+            onclick={() => player.playSong(quick, i)}
             oncontextmenu={(e) => menu.show(e, trackMenu([t]), t)}
           >
             <Cover art={t.art} seed={t.album || t.title} size="56px" radius="0" />
@@ -99,7 +99,7 @@
         {#each s.tracks as t, i (t.id)}
           <button
             class="card"
-            onclick={() => player.playTracks(s.tracks, i)}
+            onclick={() => player.playSong(s.tracks, i)}
             oncontextmenu={(e) => menu.show(e, trackMenu([t]), t)}
           >
             <Cover art={t.art} seed={t.album || t.title} radius="12px" />

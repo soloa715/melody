@@ -73,14 +73,25 @@ pub fn song(w: Wanted, art: Option<String>) -> Track {
 
 // ---------- Deezer ----------
 
-async fn get(http: &reqwest::Client, path: String) -> Result<Value> {
-    let v: Value = http
-        .get(format!("{API}{path}"))
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+/// Deezer's code for "too many requests"; it allows 50 in 5 seconds.
+const TOO_MANY: i64 = 4;
+
+pub async fn get(http: &reqwest::Client, path: String) -> Result<Value> {
+    let mut tries = 0;
+    let v = loop {
+        let v: Value = http
+            .get(format!("{API}{path}"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+        if v["error"]["code"].as_i64() != Some(TOO_MANY) || tries == 3 {
+            break v;
+        }
+        tries += 1;
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    };
     if let Some(e) = v.get("error") {
         let msg = e.get("message").and_then(Value::as_str).unwrap_or("error");
         return Err(anyhow!("The song catalogue answered: {msg}"));
@@ -426,6 +437,7 @@ const OTHER_VERSIONS: &[&str] = &[
     "instrumental",
     "cover",
     "remix",
+    "remake",
     "live",
     "acoustic",
     "slowed",
@@ -584,6 +596,15 @@ pub fn fit(w: &Wanted, t: &Track) -> Option<u32> {
         s += 1;
     }
     Some(s)
+}
+
+/// Whether a title says it is a live, karaoke, sped-up… version of a song.
+pub fn is_other_version(title: &str) -> bool {
+    let title = words(title);
+    OTHER_VERSIONS
+        .iter()
+        .filter(|w| !w.starts_with("lyric"))
+        .any(|w| title.contains(&format!(" {w} ")))
 }
 
 /// Lowercase words with a space on each side, for whole-word checks.

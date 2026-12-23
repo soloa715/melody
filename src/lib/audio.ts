@@ -38,7 +38,9 @@ export interface AudioSettings {
   rgPreamp: number;
   speed: number;
   visualizer: VisualizerMode;
-  /** Keep playing similar songs from the library when the queue ends. */
+  /** After a song picked on its own, play songs with the same vibe. */
+  vibe: boolean;
+  /** Keep playing similar songs when a playlist or album ends. */
   autoDj: boolean;
 }
 
@@ -53,6 +55,7 @@ export const DEFAULT_AUDIO: AudioSettings = {
   rgPreamp: 0,
   speed: 1,
   visualizer: 'bars',
+  vibe: true,
   autoDj: false,
 };
 

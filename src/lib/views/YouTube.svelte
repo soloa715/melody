@@ -134,7 +134,7 @@
         retry={popular}
       />
       {#if list.data && !list.loading}
-        <TrackList tracks={list.data} showAlbum={false} />
+        <TrackList tracks={list.data} showAlbum={false} alone />
       {/if}
       {#if video.src}<div class="spacer"></div>{/if}
     {/if}

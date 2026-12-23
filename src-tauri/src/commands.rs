@@ -1046,13 +1046,16 @@ pub async fn get_recap(
     with_db(&state, move |db| db.recap(since, until, utc_offset)).await
 }
 
-/// More songs like `seed` for when the queue runs out.
+/// More songs with the mood of the playing one, for when the queue runs out. Offline
+/// they come from the library.
 #[tauri::command]
-pub async fn auto_dj(
-    state: State<'_, AppState>,
-    seed: Track,
-    exclude: Vec<String>,
-) -> Res<Vec<Track>> {
+pub async fn auto_dj(state: State<'_, AppState>, ask: crate::vibe::Ask) -> Res<Vec<Track>> {
+    let found = crate::vibe::next(&state.db, &state.http, &ask).await;
+    if !found.is_empty() {
+        return Ok(found);
+    }
+    let exclude: Vec<String> = ask.queue.into_iter().map(|t| t.id).collect();
+    let seed = ask.seed;
     with_db(&state, move |db| db.auto_dj(&seed, &exclude, 10)).await
 }
 

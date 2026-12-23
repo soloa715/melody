@@ -526,7 +526,7 @@ export function installDemo() {
         };
       }
       case 'auto_dj':
-        return tracks.filter((t) => !a.exclude.includes(t.id)).slice(0, 5);
+        return tracks.filter((t) => !a.ask.queue.some((q: Track) => q.id === t.id)).slice(0, 5);
       case 'remote_status':
         return remoteUrl;
       case 'remote_start':

@@ -16,6 +16,7 @@ mod spotify_sync;
 mod sync;
 mod transcribe;
 mod updater;
+mod vibe;
 mod watcher;
 
 use std::path::PathBuf;

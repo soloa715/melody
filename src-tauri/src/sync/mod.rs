@@ -136,6 +136,9 @@ pub struct NowPlaying {
     pub repeat: String,
     #[serde(default)]
     pub buffering: bool,
+    /// The song was picked on its own, so songs like it follow by themselves.
+    #[serde(default)]
+    pub alone: bool,
 }
 
 impl NowPlaying {
