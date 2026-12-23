@@ -16,6 +16,14 @@
   } = $props();
 
   let failed = $state(false);
+  let loaded = $state(false);
+  let boxed = $state(false);
+  function onLoad(e: Event) {
+    const img = e.currentTarget as HTMLImageElement;
+    // YouTube's 4:3 thumbnails put a square cover inside black bars: zoom past them.
+    boxed = Math.abs(img.naturalWidth / img.naturalHeight - 4 / 3) < 0.01;
+    loaded = true;
+  }
   let src = $derived(failed ? null : artUrl(art));
   $effect(() => {
     void art;
@@ -33,7 +41,16 @@
   style:background={src ? 'var(--card)' : `hsl(${hue} 22% 26%)`}
 >
   {#if src}
-    <img {src} alt="" loading="lazy" draggable="false" onerror={() => (failed = true)} />
+    <img
+      {src}
+      class:loaded
+      class:boxed
+      alt=""
+      loading="lazy"
+      draggable="false"
+      onload={onLoad}
+      onerror={() => (failed = true)}
+    />
   {:else}
     <span class="initial">{seed.trim().charAt(0).toUpperCase() || '♪'}</span>
   {/if}
@@ -54,6 +71,14 @@
     height: 100%;
     object-fit: cover;
     display: block;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  .loaded {
+    opacity: 1;
+  }
+  .boxed {
+    transform: scale(1.34);
   }
   .initial {
     color: rgb(255 255 255 / 0.85);

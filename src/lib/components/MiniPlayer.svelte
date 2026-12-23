@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { player } from '../player.svelte';
+  import { deck } from '../deck.svelte';
   import { isLive } from '../api';
   import { setMini } from '../extras.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
   import Seek from './Seek.svelte';
 
-  let t = $derived(player.current);
+  let t = $derived(deck.current);
 </script>
 
 <div class="mini" data-tauri-drag-region>
@@ -17,27 +17,27 @@
       <small>{t?.artist ?? ''}</small>
     </div>
     <div class="controls">
-      <button class="icon" aria-label="Previous" onclick={() => player.prev()}>
+      <button class="icon" aria-label="Previous" onclick={() => deck.prev()}>
         <Icon name="prev" size={16} />
       </button>
       <button
         class="play"
-        aria-label={player.playing ? 'Pause' : 'Play'}
+        aria-label={deck.playing ? 'Pause' : 'Play'}
         disabled={!t}
-        onclick={() => player.toggle()}
+        onclick={() => deck.toggle()}
       >
-        <Icon name={player.playing ? 'pause' : 'play'} size={16} />
+        <Icon name={deck.playing ? 'pause' : 'play'} size={16} />
       </button>
-      <button class="icon" aria-label="Next" onclick={() => player.next()}>
+      <button class="icon" aria-label="Next" onclick={() => deck.next()}>
         <Icon name="next" size={16} />
       </button>
       <div class="seek">
         {#if !isLive(t)}
           <Seek
             label="Seek"
-            value={player.position}
-            max={player.duration || t?.duration || 0}
-            onchange={(v) => player.seek(v)}
+            value={deck.position}
+            max={deck.duration || t?.duration || 0}
+            onchange={(v) => deck.seek(v)}
           />
         {/if}
       </div>

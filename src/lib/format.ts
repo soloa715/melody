@@ -20,3 +20,12 @@ export function formatTotal(seconds: number): string {
 export function plural(n: number, word: string): string {
   return `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 }
+
+/** How long ago a moment (unix seconds) was. */
+export function ago(at: number) {
+  const s = Date.now() / 1000 - at;
+  if (s < 90) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}

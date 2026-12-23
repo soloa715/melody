@@ -665,23 +665,19 @@ async fn match_entry(
     None
 }
 
-async fn import_entries(
+/// Finds playable songs for playlist entries, telling the screen how far it is.
+async fn match_entries(
     app: &AppHandle,
     state: &State<'_, AppState>,
-    name: String,
     entries: Vec<links::Entry>,
-) -> Res<ImportResult> {
+) -> Res<Vec<(links::Entry, Option<Track>)>> {
     use futures::StreamExt;
-    if entries.is_empty() {
-        return Err("No songs found in that playlist".into());
-    }
-    let entries: Vec<_> = entries.into_iter().take(5000).collect();
     let total = entries.len();
     let servers = with_db(state, |db| db.servers()).await?;
     let db = state.db.clone();
     let http = state.http.clone();
     let done = std::sync::atomic::AtomicUsize::new(0);
-    let results: Vec<(links::Entry, Option<Track>)> = futures::stream::iter(entries)
+    Ok(futures::stream::iter(entries)
         .map(|e| {
             let (db, http, servers, done) = (&db, &http, &servers, &done);
             async move {
@@ -695,7 +691,36 @@ async fn import_entries(
         })
         .buffered(8)
         .collect()
-        .await;
+        .await)
+}
+
+/// Looks for covers of new catalogue songs in the background.
+fn fill_covers_soon(app: &AppHandle, state: &State<'_, AppState>, tracks: &[Track]) {
+    if !tracks
+        .iter()
+        .any(|t| t.source == sources::catalog::SOURCE && t.art.is_none())
+    {
+        return;
+    }
+    let (db, http, app) = (state.db.clone(), state.http.clone(), app.clone());
+    tauri::async_runtime::spawn(async move {
+        if sources::catalog::fill_covers(&db, &http).await > 0 {
+            let _ = app.emit("covers-updated", ());
+        }
+    });
+}
+
+async fn import_entries(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    name: String,
+    entries: Vec<links::Entry>,
+) -> Res<ImportResult> {
+    if entries.is_empty() {
+        return Err("No songs found in that playlist".into());
+    }
+    let entries: Vec<_> = entries.into_iter().take(5000).collect();
+    let results = match_entries(app, state, entries).await?;
     let mut tracks = Vec::new();
     let mut missing = Vec::new();
     for (e, t) in results {
@@ -705,9 +730,7 @@ async fn import_entries(
         }
     }
     let matched = tracks.len();
-    let needs_covers = tracks
-        .iter()
-        .any(|t| t.source == sources::catalog::SOURCE && t.art.is_none());
+    let songs = tracks.clone();
     let playlist = with_db(state, move |db| {
         db.import_tracks(&tracks)?;
         let p = db.create_playlist(&name)?;
@@ -720,15 +743,7 @@ async fn import_entries(
         })
     })
     .await?;
-    if needs_covers {
-        let (db, http, app) = (state.db.clone(), state.http.clone(), app.clone());
-        tauri::async_runtime::spawn(async move {
-            use tauri::Emitter;
-            if sources::catalog::fill_covers(&db, &http).await > 0 {
-                let _ = app.emit("covers-updated", ());
-            }
-        });
-    }
+    fill_covers_soon(app, state, &songs);
     Ok(ImportResult {
         playlist,
         matched,
@@ -1432,29 +1447,260 @@ pub async fn catalog_search(state: State<'_, AppState>, query: String) -> Res<Se
     mark_results(&state, r).await
 }
 
-/// Imports a public Spotify playlist or album from its link.
+/// Reads a Spotify list: (name, songs, whether it may be only its first songs).
+async fn read_spotify(
+    state: &State<'_, AppState>,
+    link: &str,
+) -> Res<(String, Vec<links::Entry>, bool)> {
+    // Signed in to Spotify: the official Web API gives the whole list.
+    // Otherwise the public embed page, which stops at 100 songs.
+    let token = spotify_token(state).await;
+    if link == "spotify:liked" {
+        let (name, entries) = spotify_full_list(state, &token?, "liked", "")
+            .await
+            .map_err(err)?;
+        return Ok((name, entries, false));
+    }
+    if let (Some((kind, id)), Ok(token)) = (sources::spotify_link::parse(link), token) {
+        if let Ok((name, entries)) = spotify_full_list(state, &token, kind, &id).await {
+            return Ok((name, entries, false));
+        }
+    }
+    let (name, entries) = sources::spotify_link::fetch(&state.http, link)
+        .await
+        .map_err(err)?;
+    let partial = entries.len() >= 100;
+    Ok((name, entries, partial))
+}
+
+/// Imports a Spotify playlist, album or the liked songs. Playlists stay linked, so later
+/// changes on Spotify come over. `into` links an existing Melody playlist instead of
+/// making a new one.
 #[tauri::command]
 pub async fn import_spotify_link(
     app: AppHandle,
     state: State<'_, AppState>,
     link: String,
+    into: Option<String>,
 ) -> Res<ImportResult> {
-    // Signed in to Spotify: the official Web API gives the whole list.
-    // Otherwise the public embed page, which stops at 100 songs.
-    let full = match (
-        sources::spotify_link::parse(&link),
-        spotify_token(&state).await,
-    ) {
-        (Some((kind, id)), Ok(token)) => spotify_full_list(&state, &token, kind, &id).await.ok(),
+    let link = link.trim().to_string();
+    let original = match sources::spotify_link::parse(&link) {
+        _ if link == "spotify:liked" => Some("liked".to_string()),
+        Some(("playlist", id)) => Some(id),
         _ => None,
     };
-    let (name, entries) = match full {
-        Some(v) => v,
-        None => sources::spotify_link::fetch(&state.http, &link)
-            .await
-            .map_err(err)?,
+    let Some(spotify) = original else {
+        // Albums don't change.
+        if into.is_some() {
+            return Err("Paste the link of a Spotify playlist".into());
+        }
+        let (name, entries, _) = read_spotify(&state, &link).await?;
+        return import_entries(&app, &state, name, entries).await;
     };
-    import_entries(&app, &state, name, entries).await
+    let id = spotify.clone();
+    let linked = with_db(&state, move |db| {
+        Ok(crate::spotify_sync::links(db)
+            .into_iter()
+            .find(|l| l.spotify == id && into.as_ref().is_none_or(|p| *p == l.playlist))
+            .unwrap_or(crate::spotify_sync::Link {
+                playlist: into.unwrap_or_default(),
+                spotify: id,
+                ..Default::default()
+            }))
+    })
+    .await?;
+    follow_spotify(&app, &state, linked).await.map(|r| r.0)
+}
+
+/// Brings a linked playlist up to date (making it when it's new). Also answers whether
+/// anything changed.
+async fn follow_spotify(
+    app: &AppHandle,
+    state: &State<'_, AppState>,
+    link: crate::spotify_sync::Link,
+) -> Res<(ImportResult, bool)> {
+    use crate::spotify_sync::{key, known, merge, put, Link, Song};
+    // One at a time, so a manual sync and the regular one don't cross.
+    static ONE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = ONE.lock().await;
+    let (name, entries, partial) = read_spotify(state, &link.address()).await?;
+    if entries.is_empty() && link.songs.is_empty() {
+        return Err("No songs found in that playlist".into());
+    }
+    let entries: Vec<_> = entries.into_iter().take(5000).collect();
+    let before: std::collections::HashMap<&str, &String> = link
+        .songs
+        .iter()
+        .filter_map(|s| Some((s.key.as_str(), s.id.as_ref()?)))
+        .collect();
+    // Only songs that are new need looking up.
+    let fresh: Vec<_> = entries
+        .iter()
+        .filter(|e| !before.contains_key(key(e).as_str()))
+        .cloned()
+        .collect();
+    let mut found = std::collections::HashMap::new();
+    let mut tracks = Vec::new();
+    if !fresh.is_empty() {
+        for (e, t) in match_entries(app, state, fresh).await? {
+            if let Some(t) = t {
+                found.insert(key(&e), t.id.clone());
+                tracks.push(t);
+            }
+        }
+    }
+    let mut missing = Vec::new();
+    let read: Vec<Song> = entries
+        .iter()
+        .map(|e| {
+            let key = key(e);
+            let id = before
+                .get(key.as_str())
+                .map(|id| id.to_string())
+                .or_else(|| found.get(&key).cloned());
+            if id.is_none() {
+                missing.push(crate::import::label(e));
+            }
+            Song { key, id }
+        })
+        .collect();
+    let songs = known(&link.songs, read, partial);
+    let matched = songs.iter().filter(|s| s.id.is_some()).count();
+    let covers = tracks.clone();
+    let (playlist, changed) = with_db(state, move |db| {
+        db.import_tracks(&tracks)?;
+        let mut list = db.playlists()?.into_iter();
+        let (mut p, new) = match list.find(|p| p.id == link.playlist) {
+            Some(p) => (p, false),
+            None if link.playlist.is_empty() || link.songs.is_empty() => {
+                (db.create_playlist(&name)?, true)
+            }
+            // Deleted here since the last look.
+            None => {
+                crate::spotify_sync::remove(db, &link.playlist)?;
+                (db.create_playlist(&name)?, true)
+            }
+        };
+        let here: Vec<String> = db
+            .playlist_tracks(&p.id)?
+            .into_iter()
+            .map(|t| t.id)
+            .collect();
+        let prev: &[Song] = if new { &[] } else { &link.songs };
+        let next = merge(prev, &songs, &here);
+        let mut changed = new;
+        // Renamed on Spotify, and not renamed here.
+        if !new && link.name != name && p.name == link.name {
+            db.rename_playlist(&p.id, &name)?;
+            p.name = name.clone();
+            changed = true;
+        }
+        if next != here {
+            db.set_playlist_tracks(&p.id, &next)?;
+            changed = true;
+        }
+        p.track_count = next.len() as i64;
+        put(
+            db,
+            Link {
+                playlist: p.id.clone(),
+                spotify: link.spotify.clone(),
+                name,
+                songs,
+                checked: crate::db::now(),
+                error: None,
+                partial,
+            },
+        )?;
+        Ok((p, changed))
+    })
+    .await?;
+    if changed {
+        crate::sync::changed();
+    }
+    fill_covers_soon(app, state, &covers);
+    Ok((
+        ImportResult {
+            playlist,
+            matched,
+            missing,
+        },
+        changed,
+    ))
+}
+
+/// Playlists linked to Spotify, without their songs.
+#[tauri::command]
+pub async fn spotify_links(state: State<'_, AppState>) -> Res<Vec<crate::spotify_sync::Link>> {
+    with_db(&state, |db| {
+        let mut list = crate::spotify_sync::links(db);
+        for l in &mut list {
+            l.songs.clear();
+        }
+        Ok(list)
+    })
+    .await
+}
+
+/// Stops following Spotify; the playlist stays as it is.
+#[tauri::command]
+pub async fn spotify_unlink(state: State<'_, AppState>, playlist: String) -> Res<()> {
+    with_db(&state, move |db| crate::spotify_sync::remove(db, &playlist)).await
+}
+
+/// Brings linked playlists (or just one) up to date now. Answers how many changed.
+#[tauri::command]
+pub async fn spotify_sync(app: AppHandle, playlist: Option<String>) -> Res<usize> {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    let only = playlist.clone();
+    let list = with_db(&state, move |db| {
+        let there: HashSet<String> = db.playlists()?.into_iter().map(|p| p.id).collect();
+        let mut out = Vec::new();
+        for l in crate::spotify_sync::links(db) {
+            if !there.contains(&l.playlist) {
+                // The playlist was deleted: so is the link.
+                crate::spotify_sync::remove(db, &l.playlist)?;
+            } else if only.as_ref().is_none_or(|p| *p == l.playlist) {
+                out.push(l);
+            }
+        }
+        Ok(out)
+    })
+    .await?;
+    let mut changed = 0;
+    let mut failed = None;
+    for l in list {
+        match follow_spotify(&app, &state, l.clone()).await {
+            Ok((_, c)) => changed += c as usize,
+            Err(e) => {
+                log::info!("spotify sync of {}: {e}", l.name);
+                failed = Some(e.clone());
+                let l = crate::spotify_sync::Link {
+                    error: Some(e),
+                    ..l
+                };
+                with_db(&state, move |db| crate::spotify_sync::put(db, l)).await?;
+            }
+        }
+    }
+    if changed > 0 {
+        let _ = app.emit("library-synced", ());
+    }
+    let _ = app.emit("spotify-synced", ());
+    match (playlist, failed) {
+        (Some(_), Some(e)) => Err(e),
+        _ => Ok(changed),
+    }
+}
+
+/// Keeps linked playlists in step while Melody runs.
+pub async fn follow_spotify_always(app: AppHandle) {
+    tokio::time::sleep(std::time::Duration::from_secs(20)).await;
+    loop {
+        let _ = spotify_sync(app.clone(), None).await;
+        tokio::time::sleep(std::time::Duration::from_secs(20 * 60)).await;
+    }
 }
 
 async fn spotify_full_list(
@@ -1478,6 +1724,12 @@ async fn spotify_full_list(
             name.clone(),
             Some(name),
             format!("{}/albums/{id}/tracks?limit=50", spotify::API),
+        )
+    } else if kind == "liked" {
+        (
+            "Spotify liked songs".to_string(),
+            None,
+            format!("{}/me/tracks?limit=50", spotify::API),
         )
     } else {
         let info = spotify::call(
@@ -1830,25 +2082,47 @@ pub async fn sync_take(peer_id: String) -> Res<Option<crate::sync::NowPlaying>> 
     let lan = &hub()?.lan;
     let now = lan.now_on(&peer_id).await.map_err(err)?;
     if now.as_ref().is_some_and(|n| n.playing) {
-        let _ = lan.control(&peer_id, "pause").await;
+        let pause = crate::sync::lan::Control {
+            c: "pause".into(),
+            ..Default::default()
+        };
+        let _ = lan.control(&peer_id, pause).await;
     }
     Ok(now)
 }
 
 #[tauri::command]
-pub async fn sync_control(peer_id: String, c: String) -> Res<()> {
-    hub()?.lan.control(&peer_id, &c).await.map_err(err)
+pub async fn sync_control(peer_id: String, control: crate::sync::lan::Control) -> Res<()> {
+    hub()?.lan.control(&peer_id, control).await.map_err(err)
+}
+
+/// Android: the phone's own media volume, 0 to 1, after setting it when `set` is given.
+/// Elsewhere `None`: the player's volume is what counts there.
+#[tauri::command]
+pub async fn phone_volume(set: Option<f64>) -> Res<Option<f64>> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(serde::Deserialize)]
+        struct Level {
+            level: f64,
+        }
+        let l: Level =
+            tauri_plugin_newpipe::call("volume", serde_json::json!({ "set": set })).await?;
+        Ok(Some(l.level))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = set;
+        Ok(None)
+    }
 }
 
 /// Starts the Google sign-in in the browser and waits for it to finish.
 #[tauri::command]
-pub async fn drive_sign_in(app: AppHandle, client_id: String, client_secret: String) -> Res<()> {
+pub async fn drive_sign_in(app: AppHandle) -> Res<()> {
     use tauri_plugin_opener::OpenerExt;
     let drive = hub()?.drive.clone();
-    let login = drive
-        .start_login(&client_id, &client_secret)
-        .await
-        .map_err(err)?;
+    let login = drive.start_login().await.map_err(err)?;
     app.opener()
         .open_url(&login.url, None::<&str>)
         .map_err(err)?;
@@ -1865,4 +2139,15 @@ pub fn drive_sign_out() -> Res<()> {
 pub async fn drive_sync() -> Res<()> {
     let drive = hub()?.drive.clone();
     drive.sync_now().await.map_err(err)
+}
+
+/// Phones: keeps the screen on while the lyrics are open.
+#[tauri::command]
+pub async fn keep_awake(on: bool) -> Res<()> {
+    #[cfg(target_os = "android")]
+    tauri_plugin_newpipe::call::<serde_json::Value>("keepAwake", serde_json::json!({ "on": on }))
+        .await?;
+    #[cfg(not(target_os = "android"))]
+    let _ = on;
+    Ok(())
 }

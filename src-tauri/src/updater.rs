@@ -2,8 +2,9 @@
 //!
 //! It asks GitHub for the latest release, compares versions, downloads this system's
 //! installer, checks it against the release's `SHA256SUMS`, then hands over:
-//! * Windows: a small PowerShell script waits for Melody to quit, runs the installer
-//!   silently (same per-user folder, settings kept) and starts the new version.
+//! * Windows: the installer runs in its "passive" mode: it shows only a progress bar,
+//!   closes this Melody if it still runs, installs over it (same per-user folder,
+//!   settings kept) and starts the new version.
 //! * Linux AppImage: the new AppImage replaces the old file and is started.
 //! * Everything else (macOS, .deb, .rpm): the release page opens instead.
 
@@ -203,48 +204,28 @@ pub async fn install(http: &reqwest::Client, current: &str) -> Result<Option<Str
     Ok(None)
 }
 
+/// The installer's own switches: only a progress bar, update in place, start Melody
+/// afterwards.
+const SETUP_ARGS: [&str; 3] = ["/P", "/UPDATE", "/R"];
+
 fn hand_over_windows(name: &str, data: &[u8]) -> Result<()> {
     let dir = std::env::temp_dir().join("melody-update");
+    // Earlier downloads are done with; one still in use can stay.
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir)?;
     let setup = dir.join(name);
     std::fs::write(&setup, data)?;
-    let exe = std::env::current_exe()?;
-    let pid = std::process::id();
-    // Wait for this Melody to close, install silently over it, start the new one.
-    let script = format!(
-        "$ErrorActionPreference='SilentlyContinue'\n\
-         Wait-Process -Id {pid} -Timeout 60\n\
-         Start-Process -FilePath '{setup}' -ArgumentList '/S' -Wait\n\
-         Start-Process -FilePath '{exe}'\n",
-        setup = ps_quote(&setup),
-        exe = ps_quote(&exe),
-    );
-    let script_path = dir.join("update.ps1");
-    std::fs::write(&script_path, script)?;
-    let mut c = std::process::Command::new("powershell");
-    c.args([
-        "-NoProfile",
-        "-ExecutionPolicy",
-        "Bypass",
-        "-WindowStyle",
-        "Hidden",
-        "-File",
-    ])
-    .arg(&script_path);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        c.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
-    }
-    c.spawn()?;
+    std::process::Command::new(&setup)
+        .args(SETUP_ARGS)
+        .current_dir(&dir)
+        .spawn()
+        .map_err(|e| {
+            anyhow!(
+                "The installer didn't start ({e}). It's saved at {}",
+                setup.display()
+            )
+        })?;
     Ok(())
-}
-
-/// Quotes a path for a single-quoted PowerShell string.
-fn ps_quote(p: &std::path::Path) -> String {
-    p.display().to_string().replace('\'', "''")
 }
 
 fn hand_over_appimage(data: &[u8]) -> Result<()> {
@@ -313,14 +294,6 @@ mod tests {
         assert_eq!(
             pick(&rel).map(|a| a.name.ends_with(want.unwrap())),
             want.map(|_| true)
-        );
-    }
-
-    #[test]
-    fn powershell_quoting() {
-        assert_eq!(
-            ps_quote(std::path::Path::new("C:/it's/x.exe")),
-            "C:/it''s/x.exe"
         );
     }
 }

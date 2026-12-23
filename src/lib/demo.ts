@@ -1,7 +1,7 @@
 // Demo data for running the UI in a normal browser (`npm run dev`), without Tauri.
 // Songs are short synthesized tunes so playback, seeking and lyrics can be tried.
 
-import { setMock, type Track } from './api';
+import { setMock, type SyncNow, type Track } from './api';
 
 function tune(seconds: number, notes: number[], bpm: number): string {
   const rate = 22050;
@@ -52,6 +52,17 @@ const LYRICS: Record<string, string> = {
 [00:13.00]Click any line to jump right to it
 [00:17.00]Or press L to close this view
 [00:21.00]And keep listening`,
+  // Nobody styled these: Melody picks the words that stand out.
+  d4: `[00:00.50]Walking home beneath the stars
+[00:03.50]You set my heart on fire
+[00:07.00]And we go dancing in the rain
+[00:10.50]
+[00:14.50]So hold on to the night
+[00:18.00]Till the ocean meets the sky
+[00:21.50]No more tears, just one more song`,
+  d5: `[00:00.50]يا حبيبي الليل طويل
+[00:04.50]وقلبي معك في كل مكان
+[00:08.50]والقمر فوق البحر`,
   // Right-to-left scripts work too.
   d3: `[00:01.00]أهلاً بك في ميلودي
 [00:05.00]الكلمات تظهر من اليمين إلى اليسار
@@ -105,6 +116,26 @@ export function installDemo() {
       extra: null,
     })),
   );
+
+  // The paired phone; with ?remote it is playing.
+  let remote: SyncNow = {
+    queue: tracks.slice(0, 5),
+    index: 1,
+    position: 12,
+    playing: location.search.includes('remote'),
+    start: 0,
+    duration: 0,
+    volume: 0.6,
+    muted: false,
+    shuffle: false,
+    repeat: 'off',
+  };
+  let remoteAt = Date.now();
+  const peerNow = (): SyncNow => ({
+    ...remote,
+    queue: remote.queue.slice(),
+    position: remote.position + (remote.playing ? (Date.now() - remoteAt) / 1000 : 0),
+  });
   const playlists: { id: string; name: string; ids: string[] }[] = [
     { id: 'p1', name: 'Demo mix', ids: ['d1', 'd4', 'd2'] },
   ];
@@ -239,14 +270,14 @@ export function installDemo() {
                 online: true,
                 last_sync: Math.floor(Date.now() / 1000) - 20,
                 error: null,
-                now: { queue: tracks.slice(0, 3), index: 1, position: 40, playing: true },
+                now: peerNow(),
               },
             ],
             nearby: [{ id: 'laptop', name: 'Work laptop' }],
           },
           drive: {
+            available: true,
             signed_in: false,
-            client_id: '',
             last_sync: null,
             error: null,
             busy: false,
@@ -575,6 +606,51 @@ export function installDemo() {
       }
       case 'import_spotify_link':
         throw 'Spotify import needs the desktop app';
+      case 'spotify_links':
+        return [
+          {
+            playlist: playlists[0]?.id,
+            spotify: 'demo',
+            name: playlists[0]?.name,
+            checked: Math.floor(Date.now() / 1000) - 300,
+            error: null,
+            partial: true,
+          },
+        ];
+      case 'spotify_sync':
+        return 0;
+      case 'spotify_unlink':
+        return null;
+      case 'phone_volume':
+        return null;
+      case 'sync_play_on':
+        remote = { ...remote, ...a.now, start: 0, duration: 0 };
+        remoteAt = Date.now();
+        return null;
+      case 'sync_take': {
+        const now = peerNow();
+        remote.playing = false;
+        return now;
+      }
+      case 'sync_control': {
+        const { c, v } = a.control;
+        remote = peerNow();
+        remoteAt = Date.now();
+        const go = (i: number) => {
+          remote.index = Math.max(0, Math.min(remote.queue.length - 1, i));
+          remote.position = 0;
+        };
+        if (c === 'toggle') remote.playing = !remote.playing;
+        else if (c === 'play' || c === 'pause') remote.playing = c === 'play';
+        else if (c === 'next') go(remote.index + 1);
+        else if (c === 'prev') go(remote.index - 1);
+        else if (c === 'jump') go(v);
+        else if (c === 'seek') remote.position = v;
+        else if (c === 'volume') ((remote.volume = v), (remote.muted = false));
+        else if (c === 'mute') remote.muted = !remote.muted;
+        else if (c === 'shuffle') remote.shuffle = !remote.shuffle;
+        return null;
+      }
       case 'cache_info':
         return { enabled: true, limit_mb: 2048, used_bytes: 412_000_000, songs: 97 };
       case 'set_cache':

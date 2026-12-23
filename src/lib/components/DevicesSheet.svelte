@@ -4,7 +4,11 @@
   import { player } from '../player.svelte';
   import { nav } from '../state.svelte';
   import type { SyncNow } from '../api';
+  import { ago } from '../format';
+  import { ui } from '../ui.svelte';
   import Icon from './Icon.svelte';
+  import Seek from './Seek.svelte';
+  import Sheet from './Sheet.svelte';
 
   $effect(() => devices.watch());
 
@@ -22,22 +26,12 @@
 
   const song = (n: SyncNow | null) => (n?.queue.length ? n.queue[n.index] : null);
 
-  function ago(at: number) {
-    const s = Date.now() / 1000 - at;
-    if (s < 90) return 'just now';
-    if (s < 3600) return `${Math.round(s / 60)} min ago`;
-    if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-    return `${Math.round(s / 86400)} d ago`;
-  }
-
   function close() {
     nav.devicesOpen = false;
   }
 </script>
 
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="scrim" onclick={close}></div>
-<div class="sheet" role="dialog" aria-label="Your devices">
+{#snippet body()}
   <header>
     <h2>Your devices</h2>
     <button class="icon" aria-label="Close" onclick={close}><Icon name="close" size={18} /></button>
@@ -68,32 +62,58 @@
             <button
               class="icon"
               aria-label="Previous"
-              onclick={() => devices.control(p.id, 'prev')}
+              onclick={() => devices.send(p, { c: 'prev' })}
             >
               <Icon name="prev" size={16} />
             </button>
             <button
               class="icon"
               aria-label="Play or pause"
-              onclick={() => devices.control(p.id, 'toggle')}
+              onclick={() => devices.send(p, { c: 'toggle' }, { playing: !p.now?.playing })}
             >
               <Icon name={p.now?.playing ? 'pause' : 'play'} size={16} />
             </button>
-            <button class="icon" aria-label="Next" onclick={() => devices.control(p.id, 'next')}>
+            <button class="icon" aria-label="Next" onclick={() => devices.send(p, { c: 'next' })}>
               <Icon name="next" size={16} />
             </button>
           </div>
         {/if}
       </div>
+      {#if p.online && t && p.now?.volume != null}
+        <div class="vol">
+          <Icon name={p.now.muted ? 'mute' : 'volume'} size={16} />
+          <Seek
+            label="Volume on {p.name}"
+            live
+            step={0.01}
+            value={p.now.muted ? 0 : p.now.volume}
+            max={1}
+            onchange={(v) => devices.send(p, { c: 'volume', v }, { volume: v, muted: false })}
+          />
+        </div>
+      {/if}
+      {#if p.online && p.error && !t}
+        <p class="muted err">
+          Melody sees {p.name} but can't connect to it. Update Melody on both devices, and allow it in
+          the computer's firewall if it asks.
+        </p>
+      {/if}
       {#if p.online}
         <div class="row">
-          <button
-            class="btn"
-            disabled={!player.current}
-            onclick={() => devices.sendTo(p.id, p.name)}
-          >
-            Play there
-          </button>
+          {#if devices.target?.id === p.id}
+            <button class="btn" onclick={() => devices.use(null)}>Stop controlling</button>
+          {:else}
+            {#if t && !player.playing}
+              <button class="btn" onclick={() => devices.use(p.id)}>Control</button>
+            {/if}
+            <button
+              class="btn"
+              disabled={!player.current}
+              onclick={() => devices.sendTo(p.id, p.name)}
+            >
+              Play there
+            </button>
+          {/if}
           <button class="btn" disabled={!t} onclick={() => devices.takeFrom(p.id, p.name)}>
             Play here
           </button>
@@ -133,7 +153,17 @@
   >
     Device settings
   </button>
-</div>
+{/snippet}
+
+{#if ui.compact}
+  <Sheet label="Your devices" onclose={close}><div class="inner">{@render body()}</div></Sheet>
+{:else}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="scrim" onclick={close}></div>
+  <div class="sheet" role="dialog" aria-label="Your devices">
+    {@render body()}
+  </div>
+{/if}
 
 <style>
   .scrim {
@@ -158,16 +188,11 @@
     flex-direction: column;
     gap: 10px;
   }
-  @media (max-width: 700px) {
-    .sheet {
-      left: 0;
-      right: 0;
-      bottom: 0;
-      width: auto;
-      max-height: 80dvh;
-      border-radius: 14px 14px 0 0;
-      padding-bottom: calc(16px + env(safe-area-inset-bottom));
-    }
+  .inner {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 20px 8px;
   }
   header {
     display: flex;
@@ -210,6 +235,15 @@
   .ctl {
     display: flex;
     gap: 2px;
+  }
+  .vol {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .err {
+    margin: 0;
+    font-size: 0.85em;
   }
   .row {
     display: flex;

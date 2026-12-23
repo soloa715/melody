@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
   import { library } from '../state.svelte';
   import { formatTotal, plural } from '../format';
@@ -57,7 +58,7 @@
         class="btn"
         disabled={!tracks.length}
         onclick={() => {
-          if (!player.shuffle) player.toggleShuffle();
+          if (!deck.shuffle) deck.toggleShuffle();
           player.playTracks(tracks, Math.floor(Math.random() * tracks.length));
         }}
       >

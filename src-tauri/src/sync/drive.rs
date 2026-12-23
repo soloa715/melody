@@ -5,9 +5,11 @@
 //! (scope `drive.appdata`: Melody can't see any other file) and reads the other devices'
 //! files. Nothing is ever written to someone else's file, so there are no conflicts.
 //!
-//! Sign-in uses the user's own OAuth client ("Desktop app" type) with PKCE and a
-//! one-off listener on 127.0.0.1. Once one device is signed in, paired devices on the
-//! same Wi-Fi receive the sign-in too.
+//! Sign-in uses Melody's own OAuth client ("Desktop app" type), built in from the
+//! MELODY_GOOGLE_CLIENT_ID and MELODY_GOOGLE_CLIENT_SECRET environment variables, with
+//! PKCE and a one-off listener on 127.0.0.1. (Google doesn't treat the secret of a
+//! desktop client as confidential; it can always be read out of the app.) Once one
+//! device is signed in, paired devices on the same Wi-Fi receive the sign-in too.
 
 use super::{build, merge, Doc, NowPlaying};
 use crate::db::{now, Db};
@@ -25,6 +27,21 @@ const FILES: &str = "https://www.googleapis.com/drive/v3/files";
 const UPLOAD: &str = "https://www.googleapis.com/upload/drive/v3/files";
 const SCOPE: &str = "https://www.googleapis.com/auth/drive.appdata";
 const EVERY: Duration = Duration::from_secs(45);
+
+/// Melody's Google client, or None in a build made without one.
+fn client() -> Option<(&'static str, &'static str)> {
+    built_in(
+        option_env!("MELODY_GOOGLE_CLIENT_ID"),
+        option_env!("MELODY_GOOGLE_CLIENT_SECRET"),
+    )
+}
+
+/// CI passes empty values when the repository secrets aren't set.
+fn built_in<'a>(id: Option<&'a str>, secret: Option<&'a str>) -> Option<(&'a str, &'a str)> {
+    let id = id?.trim();
+    let secret = secret?.trim();
+    (id.ends_with(".apps.googleusercontent.com") && !secret.is_empty()).then_some((id, secret))
+}
 
 /// A Google sign-in that can be passed to paired devices.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -80,8 +97,9 @@ pub struct OtherDevice {
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Status {
+    /// This build has Melody's Google client, so signing in is possible.
+    pub available: bool,
     pub signed_in: bool,
-    pub client_id: String,
     pub last_sync: Option<i64>,
     pub error: Option<String>,
     pub busy: bool,
@@ -141,7 +159,7 @@ async fn check(r: reqwest::Response, what: &str) -> anyhow::Result<reqwest::Resp
     let status = r.status();
     let text = r.text().await.unwrap_or_default();
     if text.contains("accessNotConfigured") || text.contains("has not been used in project") {
-        bail!("Turn on the Google Drive API in your Google Cloud project, then try again.");
+        bail!("The Google Drive API is turned off in Melody's Google Cloud project.");
     }
     if text.contains("invalid_grant") {
         bail!("Google signed Melody out. Sign in to Google Drive again.");
@@ -198,22 +216,11 @@ impl Drive {
 
     pub fn status(&self) -> Status {
         let st = self.state.lock().unwrap();
-        let acc = account(&self.db);
         let mut devices: Vec<OtherDevice> = st.devices.values().cloned().collect();
         devices.sort_by_key(|d| std::cmp::Reverse(d.at));
         Status {
-            signed_in: acc.is_some(),
-            client_id: acc
-                .map(|a| a.client_id)
-                .or_else(|| {
-                    self.db
-                        .lock()
-                        .ok()?
-                        .kv_get("drive_client_id")
-                        .ok()
-                        .flatten()
-                })
-                .unwrap_or_default(),
+            available: client().is_some(),
+            signed_in: account(&self.db).is_some(),
             last_sync: st.last_sync,
             error: st.error.clone(),
             busy: st.busy,
@@ -225,17 +232,10 @@ impl Drive {
         self.poke.notify_one();
     }
 
-    pub async fn start_login(&self, client_id: &str, client_secret: &str) -> anyhow::Result<Login> {
-        let (client_id, client_secret) = (client_id.trim(), client_secret.trim());
-        if client_id.is_empty() || client_secret.is_empty() {
-            bail!("Paste the client ID and client secret from Google Cloud first");
-        }
-        if !client_id.ends_with(".apps.googleusercontent.com") {
-            bail!("That doesn't look like a Google client ID (it ends in .apps.googleusercontent.com)");
-        }
-        if let Ok(db) = self.db.lock() {
-            let _ = db.kv_set("drive_client_id", client_id);
-        }
+    pub async fn start_login(&self) -> anyhow::Result<Login> {
+        let Some((client_id, client_secret)) = client() else {
+            bail!("Google Drive sync isn't set up in this version of Melody");
+        };
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await?;
         let redirect = format!(
             "http://127.0.0.1:{}/callback",
@@ -590,6 +590,18 @@ mod tests {
         assert!(callback_code("GET /favicon.ico HTTP/1.1\r\n", "s1")
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn uses_the_built_in_client_only_when_complete() {
+        let id = "1-a.apps.googleusercontent.com";
+        assert_eq!(
+            built_in(Some(" 1-a.apps.googleusercontent.com\n"), Some("s")),
+            Some((id, "s"))
+        );
+        assert_eq!(built_in(Some(""), Some("")), None);
+        assert_eq!(built_in(Some(id), Some("")), None);
+        assert_eq!(built_in(None, None), None);
     }
 
     #[test]

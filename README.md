@@ -20,11 +20,30 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 
 - 🎵 **Plays your music library**: MP3, FLAC, OGG/Opus, AAC/M4A, WAV and more. Add folders and Melody scans them, reads the tags and cover art, and picks up changes each time it starts.
 - 📝 **Letter-by-letter lyrics**: synced lyrics light up letter by letter, with per-word colours and animations (glow, bounce, shake, scale, rotate, gradient, slide, wave, pulse, flip). Click a line to jump to it.
+- 🌟 **Key words stand out**: words from the title, words with a feeling (love, fire, قلب, corazón…) and long-held notes are bigger, coloured and move as they're sung. Settings → Lyrics turns this down or off.
 - 🔎 **Lyrics found automatically**: from `.lrc` files next to your songs, lyrics embedded in tags, or online from [LRCLIB](https://lrclib.net) (free, no account). Edit or paste lyrics right in the app.
 - 🎚️ **Proper player**: queue you can reorder, play next, shuffle, repeat one/all, seeking, volume, and it resumes where you left off.
 - 🗂️ **Library**: home page with stats and recently added/played, songs, albums, artists, favourites, playlists, search, right-click menus everywhere.
 - ⌨️ **Controls everywhere**: keyboard shortcuts, hardware media keys, and the OS media controls (lock screen, notification area).
 - 🌙 Dark, light or system theme with a custom accent colour, and a phone-friendly layout.
+
+### On Android
+
+- 📱 Bottom tabs, a small player you swipe to change songs, and a full-screen player: drag down to close, swipe the cover to skip, double-tap its sides to jump 10 seconds.
+- 👉 Swipe a song right to queue it, left to like it; hold it for everything else. Drag songs by their handle in the queue.
+- ✨ Animations throughout (Settings → Appearance turns them off; the system's "remove animations" is respected). The screen stays on while lyrics are open.
+- To work on these screens in a browser: `npm run dev`, then open `/?phone`.
+
+### Google Drive sync
+
+Users just press **Sign in with Google**. The app's own Google client is built in from two environment variables, which CI reads from repository secrets of the same names:
+
+| Secret | Value |
+| --- | --- |
+| `MELODY_GOOGLE_CLIENT_ID` | Client ID of an OAuth client of type **Desktop app** (also right for Android, because the sign-in returns to 127.0.0.1) |
+| `MELODY_GOOGLE_CLIENT_SECRET` | Its client secret |
+
+The Google Cloud project needs the Google Drive API turned on, and the app published ("In production"); in testing mode, sign-ins expire after seven days. The only scope is `drive.appdata`, which Google lists as non-sensitive. Builds without the secrets work, with Drive sync hidden. A desktop client's secret can be read out of the app, so don't use the client for anything else.
 
 ### Sound
 
@@ -50,6 +69,7 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 - 🎧 **Auto DJ** (Sound panel): when the queue runs out, Melody keeps going with similar songs from your library, by artist, genre and era, skipping what you just heard.
 - 📊 **Recap**: hours listened, top songs, artists, albums and genres, and when in the day you listen, for the last 7 or 30 days, this year or all time.
 - 🪟 **Mini player** (P, or the button next to the volume): a small always-on-top window with cover, controls and seek bar.
+- 🔁 **One player on all your devices**: while a paired phone or computer on your Wi-Fi plays, its song shows in the player of the others, with play, skip, seek, volume, shuffle, repeat, the queue and lyrics all working from there. Songs you pick play on that device; **Play here** brings the music over. Pair devices in Settings → Your devices; both need version 0.7.0 or newer.
 - 📱 **Phone remote** (Settings → Phone remote): open a link on any phone on the same Wi-Fi to play, pause, skip, seek and change volume. The link carries a random key; nothing to install.
 - 🎨 **Album-art colours** (Settings → Appearance): the accent colour follows the cover of the song that's playing.
 
@@ -57,7 +77,7 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 
 - 🔎 **One search, like a streaming app**: type a song, artist or album in the sidebar and get clean results (top result, songs, artists, albums) from Deezer's free public catalogue, plus matches in your own library. Press play and Melody finds the best recording of that exact song (YouTube Music first, then YouTube, checking title, artist, version and length), remembers the match and plays it.
 - 💾 **Song cache**: songs you play, and the next ones in your queue, are saved on disk so they start instantly and replay offline. Settings → Song cache sets the size (2 GB by default) or turns it off; the songs played longest ago make room for new ones.
-- 🟢 **Spotify playlist import**: paste a public Spotify playlist or album link (Import & links, or the Spotify page). No Spotify account needed; each song becomes a catalogue song that plays from its best match.
+- 🟢 **Spotify playlist sync**: paste a public Spotify playlist or album link (Import & links, or the Spotify page). No Spotify account needed; each song becomes a catalogue song that plays from its best match. The playlist then follows Spotify: songs added, removed or moved there change in Melody too, checked at start and every 20 minutes, or right away with **Sync with Spotify**. Songs you add to or remove from the Melody copy stay that way, and nothing is changed on Spotify. Without a Spotify sign-in only the first 100 songs of a playlist can be read.
 
 - 📻 **Internet radio**: tens of thousands of stations from [Radio Browser](https://www.radio-browser.info), by genre, country or name, plus all [SomaFM](https://somafm.com) channels. Save favourite stations.
 - 🎙️ **Podcasts**: search the iTunes directory, subscribe, and pick up episodes where you stopped.
@@ -65,7 +85,7 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 - 📁 **Shared folders (WebDAV)**: Nextcloud, ownCloud, Synology/QNAP/TrueNAS or any WebDAV share. Browse folders and play files with their cover art. (WebDAV has no tokens, so use an app password; it is kept on your computer.)
 
 - ▶️ **YouTube, YouTube Music, SoundCloud and more (yt-dlp)**: search YouTube, YouTube Music or SoundCloud, or paste a link from any site [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports (Bandcamp, Mixcloud, Vimeo, playlists, albums, channels). Songs play as audio in Melody's own player, so the equalizer, crossfade, ReplayGain, visualizer and queue all apply. Right-click a YouTube song for **Start song radio** (YouTube's mix of similar songs) or **Save to library** (downloads the audio into your music folder, tagged, with cover art). Settings → yt-dlp installs yt-dlp and Deno (which YouTube needs) from their GitHub releases, verified against their SHA-256 sums, or uses a yt-dlp you installed. Playlist import also falls back to YouTube Music for songs it can't find elsewhere. Note: this goes against YouTube's and SoundCloud's terms of service; it's meant for personal listening. Without yt-dlp, YouTube falls back to the official embedded player (Data API key optional).
-- 🟢 **Spotify**: browse your playlists and liked songs, search, and play them on any Spotify app (this computer, phone or speaker) with Melody as the remote. **Copy to Melody** turns a Spotify playlist into a Melody playlist matched to music Melody can play. Needs Spotify Premium and your own free client id from the Spotify developer dashboard, with redirect URI `http://127.0.0.1:8766/callback`.
+- 🟢 **Spotify**: browse your playlists and liked songs, search, and play them on any Spotify app (this computer, phone or speaker) with Melody as the remote. **Sync to Melody** turns one or all of your Spotify playlists (and liked songs) into Melody playlists that follow them. Needs Spotify Premium and your own free client id from the Spotify developer dashboard, with redirect URI `http://127.0.0.1:8766/callback`.
 - ☁️ **SoundCloud**: with yt-dlp, search and links play in Melody's queue. Without it, links play in SoundCloud's official widget.
 
 - 🔗 **Links**: paste any stream, audio file or M3U/PLS playlist address and play it.
@@ -89,7 +109,7 @@ The installer already contains yt-dlp and Deno, so YouTube and the other yt-dlp 
 
 Build it yourself with the Android SDK and NDK: `bash scripts/android-build.sh`.
 
-Melody updates itself: it checks the latest GitHub release when it starts and every 12 hours, shows a banner when there's a new version, and **Install and restart** downloads it, checks it against the release's `SHA256SUMS`, installs it silently and starts the new version (Windows and AppImage; on macOS and .deb it opens the release page). Settings → Updates has **Check now**.
+Melody updates itself: it checks the latest GitHub release when it starts and every 12 hours, shows a banner when there's a new version, and **Install and restart** downloads it, checks it against the release's `SHA256SUMS`, installs it and starts the new version (Windows and AppImage; on macOS and .deb it opens the release page). Settings → Updates has **Check now**.
 
 **Making a release**: bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, and merge to `main`. [`.github/workflows/release.yml`](.github/workflows/release.yml) builds every platform and publishes release `v<version>` with checksums and notes from the merged pull requests.
 

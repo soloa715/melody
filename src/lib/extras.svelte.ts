@@ -1,17 +1,9 @@
 // Web remote, mini player and album-art theme: small features that tie the player,
 // the window and the backend together.
 
-import {
-  api,
-  artUrl,
-  isLive,
-  isPhone,
-  isTauri,
-  onEvent,
-  type DiscordPresence,
-  type Track,
-} from './api';
+import { api, artUrl, isLive, isPhone, isTauri, type DiscordPresence, type Track } from './api';
 import { accentFromImage } from './artColor';
+import { deck } from './deck.svelte';
 import { isVideo, player } from './player.svelte';
 import { nav, settings, toast } from './state.svelte';
 
@@ -60,15 +52,6 @@ class RemoteControl {
 }
 
 export const remote = new RemoteControl();
-
-onEvent<{ c: string; v?: number }>('remote-command', ({ c, v }) => {
-  if (c === 'toggle') player.toggle();
-  else if (c === 'pause') player.pause();
-  else if (c === 'next') player.next();
-  else if (c === 'prev') player.prev();
-  else if (c === 'volume' && typeof v === 'number') player.setVolume(v);
-  else if (c === 'seek' && typeof v === 'number') player.seek(v);
-});
 
 // ---------- Discord status ----------
 
@@ -184,13 +167,17 @@ export async function setMini(on: boolean) {
 
 // ---------- album-art theme ----------
 
-/** The accent colour to use now: from the cover when that setting is on. */
-export const theme = $state({ artAccent: null as string | null });
+export const theme = $state({
+  /** Colour of the playing song's cover. */
+  tint: null as string | null,
+});
 let lastArt: string | null = null;
 
 export async function updateArtAccent() {
-  const art = settings.artTheme ? artUrl(player.current?.art) : null;
+  const art = artUrl(deck.current?.art);
   if (art === lastArt) return;
   lastArt = art;
-  theme.artAccent = art ? await accentFromImage(art) : null;
+  const tint = art ? await accentFromImage(art) : null;
+  // A faster skip may have asked for the next cover in the meantime.
+  if (art === lastArt) theme.tint = tint;
 }

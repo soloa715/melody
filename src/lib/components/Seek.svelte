@@ -6,12 +6,15 @@
     onchange,
     label,
     step = 0.1,
+    live = false,
   }: {
     value: number;
     max: number;
     onchange: (v: number) => void;
     label: string;
     step?: number;
+    /** Follow the finger, for volume. */
+    live?: boolean;
   } = $props();
 
   let dragging = $state(false);
@@ -31,6 +34,7 @@
   oninput={(e) => {
     dragging = true;
     local = +e.currentTarget.value;
+    if (live) onchange(local);
   }}
   onchange={(e) => {
     dragging = false;

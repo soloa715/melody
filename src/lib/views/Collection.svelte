@@ -3,6 +3,7 @@
   import type { Snippet } from 'svelte';
   import type { Track } from '../api';
   import type { MenuItem } from '../state.svelte';
+  import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
   import { formatTotal, plural } from '../format';
   import Cover from '../components/Cover.svelte';
@@ -63,7 +64,7 @@
           class="btn"
           disabled={!tracks.length}
           onclick={() => {
-            if (!player.shuffle) player.toggleShuffle();
+            if (!deck.shuffle) deck.toggleShuffle();
             player.playTracks(tracks, Math.floor(Math.random() * tracks.length));
           }}
         >
@@ -121,11 +122,19 @@
   @media (max-width: 700px) {
     .hero {
       flex-direction: column;
-      align-items: flex-start;
-      gap: 14px;
+      align-items: center;
+      text-align: center;
+      gap: 16px;
+      padding-top: 6px;
     }
     .hero-art {
-      width: 140px;
+      width: min(56vw, 230px);
+    }
+    .hero-info {
+      width: 100%;
+    }
+    .actions {
+      justify-content: center;
     }
   }
 </style>

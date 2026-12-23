@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { ui } from '../ui.svelte';
   import { player } from '../player.svelte';
   import { nav } from '../state.svelte';
   import { EQ_FREQUENCIES, EQ_PRESETS, sleepLabel } from '../audio';
@@ -18,7 +19,7 @@
   });
 </script>
 
-<aside class="sound" aria-label="Sound settings">
+<aside class="sound" class:compact={ui.compact} aria-label="Sound settings">
   <header>
     <h2>Sound</h2>
     <button class="icon" aria-label="Close sound settings" onclick={() => (nav.soundOpen = false)}>
@@ -229,6 +230,24 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
+  }
+  .compact {
+    width: 100%;
+    flex: 1;
+    border: 0;
+    background: none;
+  }
+  .compact h2 {
+    font-size: 21px;
+  }
+  .compact header {
+    padding: 0 12px 4px 20px;
+  }
+  .compact .body {
+    padding: 0 20px 24px;
+  }
+  .compact h3 {
+    font-size: 1em;
   }
   header {
     display: flex;

@@ -152,6 +152,7 @@ class Player {
     setInterval(() => this.tick(), 100);
     this.setupMediaSession();
     onEvent<string>('media-key', (k) => {
+      if (this.elsewhere?.key(k)) return;
       if (k === 'toggle') this.toggle();
       else if (k === 'next') this.next();
       else if (k === 'previous') this.prev();
@@ -602,11 +603,14 @@ class Player {
     this.load(true);
   }
 
+  private volumeSave: ReturnType<typeof setTimeout> | undefined;
+
   setVolume(v: number) {
     this.volume = Math.max(0, Math.min(1, v));
     this.muted = false;
     this.applyVolume();
-    this.save();
+    clearTimeout(this.volumeSave);
+    this.volumeSave = setTimeout(() => this.save(), 300);
   }
 
   toggleMute() {
@@ -694,9 +698,23 @@ class Player {
    *  extras.  Returns true when it took the songs. */
   external: ((tracks: Track[], start: number) => boolean) | null = null;
 
+  /** Takes songs for another device while the controls act on that one; set by sync. */
+  elsewhere: {
+    play: (tracks: Track[], start: number) => boolean;
+    add: (tracks: Track[], next: boolean) => boolean;
+    key: (k: string) => boolean;
+  } | null = null;
+
   playTracks(tracks: Track[], start = 0) {
     if (!tracks.length) return;
     if (isExternal(tracks[start]) && this.external?.(tracks, start)) return;
+    if (this.elsewhere?.play(tracks, start)) return;
+    this.playHere(tracks, start);
+  }
+
+  /** Plays on this device, whatever the controls act on. */
+  playHere(tracks: Track[], start = 0) {
+    if (!tracks.length) return;
     if (tracks.some(isExternal)) {
       const keep = tracks[start];
       tracks = tracks.filter((t) => !isExternal(t));
@@ -717,18 +735,19 @@ class Player {
   }
 
   playNext(tracks: Track[]) {
-    tracks = tracks.filter((t) => !isExternal(t));
-    if (!tracks.length) return;
-    if (!this.queue.length) return this.playTracks(tracks);
-    this.queue.splice(this.index + 1, 0, ...tracks);
-    this.save();
+    if (!this.elsewhere?.add(tracks, true)) this.addHere(tracks, true);
   }
 
   addToQueue(tracks: Track[]) {
+    if (!this.elsewhere?.add(tracks, false)) this.addHere(tracks, false);
+  }
+
+  /** Queues songs on this device: right after the playing one, or at the end. */
+  addHere(tracks: Track[], next: boolean) {
     tracks = tracks.filter((t) => !isExternal(t));
     if (!tracks.length) return;
-    if (!this.queue.length) return this.playTracks(tracks);
-    this.queue.push(...tracks);
+    if (!this.queue.length) return this.playHere(tracks);
+    this.queue.splice(next ? this.index + 1 : this.queue.length, 0, ...tracks);
     this.save();
   }
 
