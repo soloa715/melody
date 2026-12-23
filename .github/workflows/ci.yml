@@ -161,11 +161,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.targets }}
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
       - uses: ./.github/actions/vulkan
         if: runner.os == 'Windows'
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ runner.os == 'Windows' && 'src-tauri -> ../../../../t' || 'src-tauri' }}
       - run: npm ci
       - run: npx tauri build ${{ matrix.args }}
       # Melody has to start on computers without Vulkan (see gpu.rs).

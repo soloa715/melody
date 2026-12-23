@@ -21,6 +21,11 @@ runs:
         & "$sdk\Bin\glslc.exe" --version
         Add-Content $env:GITHUB_ENV "VULKAN_SDK=$sdk"
         Add-Content $env:GITHUB_PATH "$sdk\Bin"
+        # whisper.cpp's folders are nested so deep that their paths get too long for
+        # Windows below the usual place. This is the same folder with a short name.
+        New-Item -ItemType Directory -Force D:\t | Out-Null
+        New-Item -ItemType Junction -Path "$env:GITHUB_WORKSPACE\src-tauri\target" -Target D:\t | Out-Null
+        Add-Content $env:GITHUB_ENV "CARGO_TARGET_DIR=D:\t"
     - name: Install the Vulkan SDK (Linux)
       if: runner.os == 'Linux'
       shell: bash

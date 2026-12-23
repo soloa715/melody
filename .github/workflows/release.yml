@@ -72,10 +72,10 @@ jobs:
           node-version: 22
           cache: npm
       - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/vulkan
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: src-tauri
-      - uses: ./.github/actions/vulkan
+          workspaces: ${{ runner.os == 'Windows' && 'src-tauri -> ../../../../t' || 'src-tauri' }}
       - run: npm ci
       # beforeBuildCommand also downloads yt-dlp and Deno into the installer.
       - run: npx tauri build ${{ matrix.args }}
