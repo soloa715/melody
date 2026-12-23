@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { isPhone } from '../api';
   import { newPlaylist, playlistMenu } from '../playlistActions';
   import { library, nav, type Route } from '../state.svelte';
   import Icon from './Icon.svelte';
@@ -16,32 +15,21 @@
     }, 200);
   }
 
+  // The same places as the phone's tabs; everything else is on the Library page.
   const items: { route: Route; label: string; icon: string }[] = [
     { route: { name: 'home' }, label: 'Home', icon: 'home' },
-    { route: { name: 'songs' }, label: 'Songs', icon: 'music' },
-    { route: { name: 'albums' }, label: 'Albums', icon: 'album' },
-    { route: { name: 'artists' }, label: 'Artists', icon: 'artist' },
+    { route: { name: 'library' }, label: 'Library', icon: 'album' },
     { route: { name: 'favorites' }, label: 'Favorites', icon: 'heart' },
-    { route: { name: 'recap' }, label: 'Recap', icon: 'sparkle' },
+    { route: { name: 'downloads' }, label: 'Downloads', icon: 'download' },
   ];
-
-  // The Android app finds these songs through Search, so it has no pages for them.
-  const DESKTOP_ONLY = ['radio', 'podcasts', 'youtube', 'soundcloud'];
-  const online = (
-    [
-      { route: { name: 'radio' }, label: 'Radio', icon: 'radio' },
-      { route: { name: 'podcasts' }, label: 'Podcasts', icon: 'podcast' },
-      { route: { name: 'youtube' }, label: 'YouTube & more', icon: 'youtube' },
-      { route: { name: 'spotify' }, label: 'Spotify', icon: 'spotify' },
-      { route: { name: 'soundcloud' }, label: 'SoundCloud', icon: 'cloud' },
-      { route: { name: 'import' }, label: 'Import & links', icon: 'link' },
-    ] as { route: Route; label: string; icon: string }[]
-  ).filter((o) => !isPhone || !DESKTOP_ONLY.includes(o.route.name));
+  const IN_LIBRARY = [
+    ...['library', 'songs', 'albums', 'album', 'artists', 'artist', 'recap', 'spotify', 'import'],
+    ...['connect', 'duplicates'],
+  ];
 
   function isActive(r: Route) {
     const cur = nav.route;
-    if (r.name === 'albums') return cur.name === 'albums' || cur.name === 'album';
-    if (r.name === 'artists') return cur.name === 'artists' || cur.name === 'artist';
+    if (r.name === 'library') return IN_LIBRARY.includes(cur.name);
     return cur.name === r.name;
   }
 </script>
@@ -61,7 +49,7 @@
     <Icon name="search" size={16} />
     <input
       type="search"
-      placeholder="Search songs, artists, albums"
+      placeholder="Search or paste a link"
       bind:value={query}
       oninput={onSearch}
       onfocus={onSearch}
@@ -80,38 +68,6 @@
   </ul>
 
   <div class="scroll">
-    <div class="section"><span>Online</span></div>
-    <ul class="online">
-      {#each online as it}
-        <li>
-          <button class:active={isActive(it.route)} onclick={() => nav.go(it.route)}>
-            <Icon name={it.icon} size={18} />
-            <span>{it.label}</span>
-          </button>
-        </li>
-      {/each}
-      {#each library.servers as s (s.id)}
-        <li>
-          <button
-            class:active={nav.route.name === 'server' && nav.route.id === s.id}
-            onclick={() => nav.go({ name: 'server', id: s.id })}
-          >
-            <Icon name="server" size={18} />
-            <span>{s.name}</span>
-          </button>
-        </li>
-      {/each}
-      <li>
-        <button
-          class:active={nav.route.name === 'connect'}
-          onclick={() => nav.go({ name: 'connect' })}
-        >
-          <Icon name="plus" size={18} />
-          <span>Connect your music</span>
-        </button>
-      </li>
-    </ul>
-
     <div class="section">
       <span>Playlists</span>
       <span class="tools">
@@ -165,6 +121,23 @@
         <li class="none">No playlists yet</li>
       {/if}
     </ul>
+
+    {#if library.servers.length}
+      <div class="section"><span>Your servers</span></div>
+      <ul>
+        {#each library.servers as s (s.id)}
+          <li>
+            <button
+              class:active={nav.route.name === 'server' && nav.route.id === s.id}
+              onclick={() => nav.go({ name: 'server', id: s.id })}
+            >
+              <Icon name="server" size={16} />
+              <span>{s.name}</span>
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   </div>
 
   <div class="bottom">
@@ -185,7 +158,7 @@
 
 <style>
   .side {
-    width: 240px;
+    width: 220px;
     background: var(--side);
     border-right: 1px solid var(--border);
     display: flex;

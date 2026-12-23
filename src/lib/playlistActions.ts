@@ -1,8 +1,9 @@
 // Making and changing playlists, shared by the sidebar and the phone's Library page.
 
-import { api, isPhone, pickSavePath } from './api';
+import { api, isPhone, pickSavePath, type Track } from './api';
+import { downloads } from './downloads.svelte';
 import { imports } from './imports.svelte';
-import { ask, library, menu, nav, toast } from './state.svelte';
+import { ask, library, menu, nav, saveOnline, toast } from './state.svelte';
 
 export async function newPlaylist() {
   const name = await ask('New playlist', 'Playlist name');
@@ -54,12 +55,43 @@ export function playlistMenu(e: MouseEvent, id: string, name: string) {
     {
       label: 'Delete',
       danger: true,
-      action: async () => {
-        await api.deletePlaylist(id);
-        await library.refreshPlaylists();
-        if (nav.route.name === 'playlist' && nav.route.id === id) nav.go({ name: 'home' });
-        toast(`Deleted ${name}`);
-      },
+      action: () => deletePlaylist(id, name),
     },
   ]);
+}
+
+export async function deletePlaylist(id: string, name: string) {
+  const songs = (await api.getPlaylistTracks(id)).map((t) => t.id);
+  const linked = !!imports.linkOf(id);
+  await api.deletePlaylist(id);
+  downloads.keep(id, false);
+  await library.refreshPlaylists();
+  if (nav.route.name === 'playlist' && nav.route.id === id) nav.go({ name: 'home' });
+  // One that follows Spotify would come back without its link, so it can't be undone.
+  toast(
+    `Deleted ${name}`,
+    'info',
+    linked
+      ? undefined
+      : async () => {
+          const p = await api.createPlaylist(name);
+          await api.setPlaylistTracks(p.id, songs);
+          await library.refreshPlaylists();
+          nav.go({ name: 'playlist', id: p.id });
+        },
+  );
+}
+
+/** Makes a playlist of songs, such as the queue. */
+export async function saveAsPlaylist(tracks: Track[]) {
+  const name = await ask('Save as a playlist', 'Playlist name');
+  if (!name) return;
+  const p = await api.createPlaylist(name);
+  await saveOnline(tracks);
+  await api.addToPlaylist(
+    p.id,
+    tracks.map((t) => t.id),
+  );
+  await library.refreshPlaylists();
+  toast(`Saved ${name}`);
 }

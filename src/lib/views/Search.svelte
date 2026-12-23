@@ -7,7 +7,10 @@
   import { library, menu, nav, trackMenu } from '../state.svelte';
   import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
-  import { prefetch } from '../ytdlp.svelte';
+  import { downloads } from '../downloads.svelte';
+  import { imports, playLink } from '../imports.svelte';
+  import { saveAsPlaylist } from '../playlistActions';
+  import { prefetch, ytdlp } from '../ytdlp.svelte';
   import { formatTime } from '../format';
   import { searches } from '../searches.svelte';
   import { ui } from '../ui.svelte';
@@ -35,6 +38,11 @@
   let loading = $state(false);
   let failed = $state(false);
 
+  // A pasted link shows what's behind it: a song, an album or a whole playlist.
+  let isLink = $derived(/^https?:\/\/\S+$/i.test(query.trim()));
+  let linked = $state<Track[] | null>(null);
+  let linkError = $state('');
+
   // Phones have no sidebar, so the page has its own search box.
   let typed = $state(untrack(() => query));
   let timer: ReturnType<typeof setTimeout>;
@@ -47,12 +55,26 @@
     const q = query;
     found = null;
     failed = false;
+    linkError = '';
     local = [];
+    linked = null;
     if (!q.trim()) {
       loading = false;
       return;
     }
     loading = true;
+    if (isLink) {
+      if (/open\.spotify\.com\//i.test(q) || !ytdlp.ready) {
+        loading = false;
+        return;
+      }
+      api
+        .ytdlpOpen(q.trim())
+        .then((r) => q === query && (linked = r))
+        .catch((e) => q === query && (linkError = String(e)))
+        .finally(() => q === query && (loading = false));
+      return;
+    }
     api.search(q).then((r) => {
       if (q === query) local = r;
     });
@@ -153,6 +175,41 @@
     </div>
   {/if}
 
+  {#if isLink && !loading}
+    {#if linked?.length}
+      <h2>From this link</h2>
+      <div class="link-actions">
+        <button class="btn primary" onclick={() => player.playTracks(linked!)}>
+          <Icon name="play" size={16} /> Play
+        </button>
+        <button class="btn" onclick={() => downloads.add(linked!)}>
+          <Icon name="download" size={16} /> Download
+        </button>
+        {#if linked.length > 1}
+          <button class="btn" onclick={() => saveAsPlaylist(linked!)}>
+            <Icon name="playlist" size={16} /> Save as a playlist
+          </button>
+        {/if}
+      </div>
+      <TrackList tracks={linked} />
+    {:else if /open\.spotify\.com\//i.test(query)}
+      <p class="muted">This is a Spotify link. Import it to get its songs in Melody.</p>
+      <button
+        class="btn primary"
+        disabled={imports.busy}
+        onclick={() => imports.spotify(query.trim())}
+      >
+        <Icon name="import" size={16} />
+        {imports.busy ? 'Importing…' : 'Import from Spotify'}
+      </button>
+    {:else}
+      {#if linkError}<p class="muted">{linkError}</p>{/if}
+      <button class="btn primary" onclick={() => playLink(query.trim())}>
+        <Icon name="play" size={16} /> Try to play this link
+      </button>
+    {/if}
+  {/if}
+
   {#if songs.length}
     <div class="top-row">
       <section class="top">
@@ -236,7 +293,7 @@
     {#if local.length}<TrackList tracks={local} alone />{/if}
   {/if}
 
-  {#if query.trim() && !loading && !songs.length && !local.length}
+  {#if query.trim() && !isLink && !loading && !songs.length && !local.length}
     <p class="muted">
       {failed
         ? "Couldn't reach the music catalogue. Check your internet connection."
@@ -246,6 +303,12 @@
 </div>
 
 <style>
+  .link-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
   .phone-search {
     display: none;
   }

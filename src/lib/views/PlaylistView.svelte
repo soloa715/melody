@@ -3,6 +3,7 @@
   import { ask, library, nav, toast } from '../state.svelte';
   import Collection from './Collection.svelte';
   import { imports } from '../imports.svelte';
+  import { deletePlaylist } from '../playlistActions';
   import { ago, plural } from '../format';
   import Icon from '../components/Icon.svelte';
 
@@ -52,7 +53,11 @@
       {
         label: 'Remove from playlist',
         danger: true,
-        action: () => save(tracks.filter((_, i) => i !== index)),
+        action: async () => {
+          const before = tracks;
+          await save(tracks.filter((_, i) => i !== index));
+          toast(`Removed "${before[index].title}"`, 'info', () => save(before));
+        },
       },
     ];
   }
@@ -65,14 +70,6 @@
       await library.refreshPlaylists();
     }
   }
-
-  async function remove() {
-    if (!playlist) return;
-    await api.deletePlaylist(id);
-    await library.refreshPlaylists();
-    toast(`Deleted ${playlist.name}`);
-    nav.go({ name: 'home' });
-  }
 </script>
 
 {#if playlist}
@@ -83,6 +80,7 @@
     seed={playlist.name}
     {tracks}
     {extraMenu}
+    keepId={id}
     empty={isPhone
       ? 'Hold any song and choose Add to playlist.'
       : 'Right-click any song and choose Add to playlist.'}
@@ -103,7 +101,7 @@
         <button class="btn" onclick={() => imports.unlink(id)}>Stop syncing</button>
       {/if}
       <button class="btn" onclick={rename}>Rename</button>
-      <button class="btn danger" onclick={remove}>Delete</button>
+      <button class="btn danger" onclick={() => deletePlaylist(id, playlist.name)}>Delete</button>
     {/snippet}
   </Collection>
   {#if link && (link.error || link.partial)}

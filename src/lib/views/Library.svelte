@@ -1,7 +1,7 @@
 <script lang="ts">
-  // The phone's Library tab: everything the sidebar holds on a computer.
-  import { isPhone } from '../api';
+  // Everything of the user's own in one place, on phones and computers.
   import { plural } from '../format';
+  import { downloads } from '../downloads.svelte';
   import { imports } from '../imports.svelte';
   import { newPlaylist, playlistMenu } from '../playlistActions';
   import { library, menu, nav, type Route } from '../state.svelte';
@@ -13,6 +13,12 @@
     { route: { name: 'songs' }, label: 'Songs', icon: 'music', n: library.tracks.length },
     { route: { name: 'albums' }, label: 'Albums', icon: 'album', n: library.albums.length },
     { route: { name: 'artists' }, label: 'Artists', icon: 'artist', n: library.artists.length },
+    {
+      route: { name: 'downloads' },
+      label: 'Downloads',
+      icon: 'download',
+      n: downloads.tracks.length,
+    },
   ]);
 
   const more: { route: Route; label: string; note: string; icon: string }[] = [
@@ -35,35 +41,6 @@
       note: 'Navidrome, Jellyfin, Plex or a shared folder',
       icon: 'plus',
     },
-    // The Android app finds these songs through Search, so it has no pages for them.
-    ...(isPhone
-      ? []
-      : [
-          {
-            route: { name: 'radio' } as Route,
-            label: 'Radio',
-            note: 'Live stations',
-            icon: 'radio',
-          },
-          {
-            route: { name: 'podcasts' } as Route,
-            label: 'Podcasts',
-            note: 'Shows and episodes',
-            icon: 'podcast',
-          },
-          {
-            route: { name: 'youtube' } as Route,
-            label: 'YouTube & more',
-            note: 'Search one site',
-            icon: 'youtube',
-          },
-          {
-            route: { name: 'soundcloud' } as Route,
-            label: 'SoundCloud',
-            note: 'Search SoundCloud',
-            icon: 'cloud',
-          },
-        ]),
   ];
 
   function add(e: MouseEvent) {
@@ -158,6 +135,22 @@
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 10px;
+  }
+  @media (min-width: 701px) {
+    .tiles {
+      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    }
+    .rows {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      gap: 2px 16px;
+    }
+    .rows button:hover {
+      background: var(--hover);
+    }
+    .rows button {
+      padding: 8px;
+    }
   }
   .tiles button {
     display: grid;

@@ -435,7 +435,7 @@ async fn ytdlp() -> Result<Command> {
     }
     let t = tools().await;
     let Some(path) = &t.ytdlp else {
-        bail!("yt-dlp isn't installed yet. Install it in Settings → yt-dlp.");
+        bail!("yt-dlp isn't installed yet. Install it in Settings → Updates & playback.");
     };
     let mut c = command(path);
     c.args(["--no-warnings", "--no-progress", "--encoding", "utf-8"]);
@@ -478,7 +478,7 @@ pub fn friendly_error(stderr: &str) -> String {
     } else if lower.contains("not a bot") || lower.contains("sign in to confirm") {
         "YouTube wants a sign-in check for this computer right now. Try again later, or update yt-dlp in Settings.".into()
     } else if lower.contains("javascript runtime") || lower.contains("js runtime") {
-        "yt-dlp needs Deno for YouTube. Click Install in Settings → yt-dlp.".into()
+        "yt-dlp needs Deno for YouTube. Click Install in Settings → Updates & playback.".into()
     } else if lower.contains("unsupported url") {
         "yt-dlp doesn't know how to play that link".into()
     } else if lower.contains("private video") {

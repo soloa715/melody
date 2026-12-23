@@ -7,7 +7,9 @@
   import Heart from './Heart.svelte';
   import { formatTime } from '../format';
   import Cover from './Cover.svelte';
+  import DownloadButton from './DownloadButton.svelte';
   import Icon from './Icon.svelte';
+  import { canDownload, downloads } from '../downloads.svelte';
   import { prefetch } from '../ytdlp.svelte';
 
   let {
@@ -26,6 +28,8 @@
     alone?: boolean;
     extraMenu?: (t: Track[], index: number) => MenuItem[];
   } = $props();
+
+  let online = $derived(tracks.some(canDownload));
 
   let selected = $state(new Set<number>());
   let anchor = -1;
@@ -165,6 +169,11 @@
         </div>
         {#if showAlbum}
           <div class="album">{t.album}</div>
+        {/if}
+        {#if online}
+          <div class="dl" class:on={downloads.has(t) || downloads.busy.has(t.uri)}>
+            {#if canDownload(t)}<DownloadButton track={t} size={ui.compact ? 18 : 16} />{/if}
+          </div>
         {/if}
         <div class="fav" class:on={t.favorite}><Heart track={t} size={ui.compact ? 19 : 16} /></div>
         <div class="dur">
@@ -309,6 +318,13 @@
     color: var(--danger);
     letter-spacing: 0.1em;
   }
+  .dl {
+    width: 28px;
+    flex: none;
+    display: grid;
+    place-items: center;
+  }
+  .dl,
   .fav,
   .more {
     color: var(--muted);
@@ -317,9 +333,12 @@
   .more {
     padding: 6px;
   }
+  .dl.on,
   .fav.on {
     opacity: 1;
   }
+  .row:hover .dl,
+  .row:focus-within .dl,
   .row:hover .fav,
   .row:hover .more {
     opacity: 1;
@@ -352,6 +371,7 @@
   }
   @media (max-width: 700px) {
     .album,
+    .dl:not(.on),
     .fav:not(.on),
     .num {
       display: none;

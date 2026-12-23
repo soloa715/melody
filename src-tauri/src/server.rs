@@ -87,6 +87,9 @@ async fn proxy(
     if q.t != ctx.token {
         return StatusCode::FORBIDDEN.into_response();
     }
+    if let Some(path) = crate::downloads::lookup(&q.url) {
+        return serve_cached(path, &headers).await;
+    }
     forward(&ctx.http, &q.url, &headers, &[]).await
 }
 
@@ -172,7 +175,7 @@ async fn play_ytdlp(ctx: &Ctx, uri: &str, headers: &HeaderMap) -> Response {
     StatusCode::BAD_GATEWAY.into_response()
 }
 
-/// Plays a song from the cache, with Range support for seeking.
+/// Plays a downloaded or cached song, with Range support for seeking.
 async fn serve_cached(path: PathBuf, headers: &HeaderMap) -> Response {
     let mut req = Request::builder().uri("/");
     if let Some(r) = headers.get(header::RANGE) {
@@ -213,6 +216,9 @@ async fn pipe(s: &crate::sources::ytdlp::Stream) -> Response {
 async fn stream(State(ctx): State<Ctx>, Query(q): Query<UriQuery>, headers: HeaderMap) -> Response {
     if q.t != ctx.token {
         return StatusCode::FORBIDDEN.into_response();
+    }
+    if let Some(path) = crate::downloads::lookup(&q.uri) {
+        return serve_cached(path, &headers).await;
     }
     if crate::sources::ytdlp::handles(&q.uri) || crate::sources::catalog::is_find(&q.uri) {
         return play_ytdlp(&ctx, &q.uri, &headers).await;

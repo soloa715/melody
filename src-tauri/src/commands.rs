@@ -1531,6 +1531,7 @@ pub fn ytdlp_prefetch(state: State<'_, AppState>, uris: Vec<String>) {
     let uris = uris
         .into_iter()
         .filter(|u| ytdlp::handles(u) || catalog::is_find(u))
+        .filter(|u| crate::downloads::lookup(u).is_none())
         .take(4);
     for uri in uris {
         let (db, http) = (state.db.clone(), state.http.clone());
@@ -2127,6 +2128,48 @@ pub async fn set_cache(state: State<'_, AppState>, settings: CacheSettings) -> R
 #[tauri::command]
 pub fn clear_cache() {
     crate::audiocache::clear();
+}
+
+#[derive(serde::Serialize)]
+pub struct Downloads {
+    pub tracks: Vec<Track>,
+    pub bytes: u64,
+}
+
+/// The songs downloaded for playing without internet, the newest first.
+#[tauri::command]
+pub async fn downloads(state: State<'_, AppState>) -> Res<Downloads> {
+    let all = crate::downloads::list();
+    let bytes = all.iter().map(|s| s.bytes).sum();
+    let tracks = mark(&state, all.into_iter().map(|s| s.track).collect()).await?;
+    Ok(Downloads { tracks, bytes })
+}
+
+/// Downloads a song for playing without internet; answers when it's done.
+#[tauri::command]
+pub async fn download_song(app: AppHandle, state: State<'_, AppState>, track: Track) -> Res<()> {
+    let uri = track.uri.clone();
+    let told = std::sync::atomic::AtomicU64::new(0);
+    crate::downloads::download(&state.http, &state.db, track, |percent| {
+        if told.swap(percent, Ordering::Relaxed) != percent {
+            let _ = app.emit("song-download", (&uri, percent));
+        }
+    })
+    .await
+    .map_err(err)
+}
+
+#[tauri::command]
+pub fn stop_download(uri: String) {
+    crate::downloads::stop(&uri);
+}
+
+#[tauri::command]
+pub async fn remove_downloads(uris: Vec<String>) -> Res<()> {
+    tauri::async_runtime::spawn_blocking(move || crate::downloads::remove(&uris))
+        .await
+        .map_err(err)?
+        .map_err(err)
 }
 
 /// Checks that a song can be played, and says why not if it can't.

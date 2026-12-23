@@ -2,7 +2,7 @@
   // Context menu, text prompt and toasts.
   import { fade, fly, scale } from 'svelte/transition';
   import { flip } from 'svelte/animate';
-  import { asker, menu, nav, toasts, type MenuItem } from '../state.svelte';
+  import { asker, dismiss, menu, nav, toasts, type MenuItem } from '../state.svelte';
   import { ms, ui } from '../ui.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
@@ -158,11 +158,26 @@
       animate:flip={{ duration: ms(200) }}
     >
       {t.text}
+      {#if t.undo}
+        <button
+          class="undo"
+          onclick={() => {
+            dismiss(t.id);
+            t.undo?.();
+          }}>Undo</button
+        >
+      {/if}
     </div>
   {/each}
 </div>
 
 <style>
+  .undo {
+    margin-left: 12px;
+    font-weight: 700;
+    color: var(--accent-text);
+    pointer-events: auto;
+  }
   .menu {
     position: fixed;
     z-index: 100;

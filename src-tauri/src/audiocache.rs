@@ -55,7 +55,7 @@ fn dir() -> Option<PathBuf> {
         .map(|c| c.dir.clone())
 }
 
-fn key(uri: &str) -> String {
+pub fn key(uri: &str) -> String {
     let h = Sha256::digest(uri.as_bytes());
     h.iter().take(16).map(|b| format!("{b:02x}")).collect()
 }
@@ -101,72 +101,74 @@ pub fn fill(
             key(&uri),
             if ext.is_empty() { "bin" } else { &ext }
         ));
-        if let Err(e) = download(&http, &url, &headers, &target).await {
+        let part = target.with_extension("part");
+        let got = match download(&http, &url, &headers, &part, |_, _| {}).await {
+            Ok(_) => tokio::fs::rename(&part, &target).await.map_err(Into::into),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = got {
             log::info!("couldn't cache {uri}: {e}");
+            let _ = tokio::fs::remove_file(&part).await;
         }
         filling().lock().unwrap().remove(&uri);
         trim();
     });
 }
 
-async fn download(
+/// Writes what an address serves to `target` and returns its type. `progress` gets the
+/// bytes so far and, if known, in all.
+pub async fn download(
     http: &reqwest::Client,
     url: &str,
     headers: &[(String, String)],
     target: &Path,
-) -> Result<()> {
+    progress: impl Fn(u64, Option<u64>),
+) -> Result<String> {
+    use futures_util::StreamExt;
     use tokio::io::AsyncWriteExt;
-    let part = target.with_extension("part");
-    let mut out = tokio::fs::File::create(&part).await?;
+    let mut out = tokio::fs::File::create(target).await?;
     let mut at = 0u64;
-    let result = async {
-        loop {
-            let mut req = http
-                .get(url)
-                .header("Range", format!("bytes={at}-{}", at + CHUNK - 1));
-            for (k, v) in headers {
-                req = req.header(k.as_str(), v.as_str());
-            }
-            let r = req.send().await?.error_for_status()?;
-            let total = r
-                .headers()
-                .get("content-range")
-                .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.rsplit('/').next())
-                .and_then(|v| v.parse::<u64>().ok());
-            let partial = r.status().as_u16() == 206;
-            let bytes = r.bytes().await?;
-            if bytes.is_empty() {
-                break;
-            }
+    loop {
+        let mut req = http
+            .get(url)
+            .header("Range", format!("bytes={at}-{}", at + CHUNK - 1));
+        for (k, v) in headers {
+            req = req.header(k.as_str(), v.as_str());
+        }
+        let r = req.send().await?.error_for_status()?;
+        let total = r
+            .headers()
+            .get("content-range")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.rsplit('/').next())
+            .and_then(|v| v.parse::<u64>().ok());
+        let partial = r.status().as_u16() == 206;
+        let mime = r
+            .headers()
+            .get("content-type")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        let total = total.or(r.content_length().map(|l| at + l));
+        let from = at;
+        let mut body = r.bytes_stream();
+        while let Some(bytes) = body.next().await {
+            let bytes = bytes?;
             out.write_all(&bytes).await?;
             at += bytes.len() as u64;
             if at > 500 * 1024 * 1024 {
-                return Err(anyhow!("too large to cache"));
+                return Err(anyhow!("too large"));
             }
-            match total {
-                Some(t) if at < t && partial => continue,
-                _ => break,
-            }
+            progress(at, total);
+        }
+        if partial && at > from && total.is_some_and(|t| at < t) {
+            continue;
         }
         out.flush().await?;
-        Ok::<_, anyhow::Error>(())
-    }
-    .await;
-    drop(out);
-    match result {
-        Ok(()) if at > 0 => {
-            tokio::fs::rename(&part, target).await?;
-            Ok(())
-        }
-        Ok(()) => {
-            let _ = tokio::fs::remove_file(&part).await;
-            Err(anyhow!("empty download"))
-        }
-        Err(e) => {
-            let _ = tokio::fs::remove_file(&part).await;
-            Err(e)
-        }
+        return match at {
+            0 => Err(anyhow!("empty download")),
+            _ => Ok(mime),
+        };
     }
 }
 
