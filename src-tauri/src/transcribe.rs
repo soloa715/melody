@@ -824,8 +824,10 @@ mod tests {
         let var = |k| std::env::var(k).unwrap();
         let pcm: Vec<f32> = std::fs::read(var("MELODY_TEST_PCM"))
             .unwrap()
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes(b.try_into().unwrap()))
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
             .collect();
         let t = whisper_file(Path::new(&var("MELODY_TEST_WHISPER")), "", &pcm, |_| {});
         println!("{}", t.unwrap());
