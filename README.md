@@ -102,7 +102,7 @@ More sources (cloud drives, MusicBrainz artwork, previews), Last.fm, Discord sta
 ## Download and updates
 
 Every release is on the [releases page](https://github.com/soloa715/melody/releases/latest):
-`Melody_<version>_x64-setup.exe` for Windows, `.AppImage` or `.deb` for Linux, and `.dmg` for macOS.
+`Melody_<version>_x64-setup.exe` for Windows, `.AppImage` or `.deb` for Linux, and `.dmg` for macOS 10.15 or newer.
 The installer already contains yt-dlp and Deno, so YouTube and the other yt-dlp sites work right away, and yt-dlp keeps itself up to date.
 
 ### 📱 Android
