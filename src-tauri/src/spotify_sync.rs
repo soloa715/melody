@@ -415,7 +415,7 @@ mod tests {
         let due = |l: &Link| {
             let none = HashSet::new();
             let at = 1000 + RETRY_READ;
-            !plan(&[l.clone()], Some(&acc), &none, true, false, at)
+            !plan(std::slice::from_ref(l), Some(&acc), &none, true, false, at)
                 .read
                 .is_empty()
         };
@@ -447,14 +447,28 @@ mod tests {
         let none = HashSet::new();
         let mut acc = account(vec![]);
         acc.complete = false;
-        assert!(plan(&[l.clone()], Some(&acc), &none, true, false, 1100)
-            .deleted
-            .is_empty());
+        assert!(plan(
+            std::slice::from_ref(&l),
+            Some(&acc),
+            &none,
+            true,
+            false,
+            1100
+        )
+        .deleted
+        .is_empty());
         acc.complete = true;
         acc.id = "someone else".into();
-        assert!(plan(&[l.clone()], Some(&acc), &none, true, false, 1100)
-            .deleted
-            .is_empty());
+        assert!(plan(
+            std::slice::from_ref(&l),
+            Some(&acc),
+            &none,
+            true,
+            false,
+            1100
+        )
+        .deleted
+        .is_empty());
         assert!(plan(&[l], None, &none, true, false, 1100)
             .deleted
             .is_empty());
@@ -465,7 +479,11 @@ mod tests {
         let mut l = link("a", "");
         l.account = None;
         let none = HashSet::new();
-        let at = |force, now| plan(&[l.clone()], None, &none, true, force, now).read.len();
+        let at = |force, now| {
+            plan(std::slice::from_ref(&l), None, &none, true, force, now)
+                .read
+                .len()
+        };
         assert_eq!(at(false, 1100), 0);
         assert_eq!(at(true, 1100), 1);
         assert_eq!(at(false, 1000 + PUBLIC_READ), 1);
