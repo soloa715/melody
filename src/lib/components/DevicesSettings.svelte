@@ -88,7 +88,7 @@
 <SettingsGroup
   id="devices"
   page="devices"
-  words="wifi pairing code google drive sync phone computer name"
+  words="main second client server wifi pairing code google drive sync phone computer name"
   title="Your devices"
   icon="devices"
   hint="Sync and play between phone and computer"
@@ -186,6 +186,55 @@
         {/if}
       </span>
     </div>
+  {/if}
+
+  {#if lan?.enabled}
+    <h3>Main phone</h3>
+    <p class="muted small">
+      One phone can get its songs from another: the main phone sends the music, the second one plays
+      it. The second one needs no internet of its own. Connect it to the main phone's hotspot, or
+      over Bluetooth: turn on Bluetooth tethering on the main phone, and Internet access for it in
+      the second phone's Bluetooth settings.
+    </p>
+    <label class="field check">
+      <input
+        type="checkbox"
+        checked={lan.sharing}
+        onchange={(e) => devices.share(e.currentTarget.checked)}
+      />
+      <span>This is the main phone. My other devices can play its songs</span>
+    </label>
+    {#if !lan.sharing}
+      {#each lan.peers as p (p.id)}
+        {@const mine = lan.main === p.id}
+        <div class="item">
+          <Icon name="music" size={18} />
+          <div class="grow">
+            <b>{mine ? `Playing from ${p.name}` : p.name}</b>
+            <span class="muted small">
+              {#if mine && !p.online}
+                Not connected, so this device finds songs by itself
+              {:else if p.online && !p.shares}
+                Turn on “This is the main phone” there first
+              {:else if mine}
+                Songs come from there and play here
+              {:else}
+                Get songs from there and play them here
+              {/if}
+            </span>
+          </div>
+          {#if mine}
+            <button class="btn" onclick={() => devices.playFrom(null)}>Stop</button>
+          {:else}
+            <button class="btn primary" disabled={!p.shares} onclick={() => devices.playFrom(p)}>
+              Play from it
+            </button>
+          {/if}
+        </div>
+      {:else}
+        <p class="muted small">Pair your phones above first.</p>
+      {/each}
+    {/if}
   {/if}
 
   <h3>Anywhere, through Google Drive</h3>

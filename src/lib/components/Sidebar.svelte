@@ -1,8 +1,25 @@
 <script lang="ts">
-  import { newPlaylist, playlistMenu } from '../playlistActions';
-  import { library, nav, type Route } from '../state.svelte';
+  import { folderMenu, lookMenu, newPlaylist, playlistMenu } from '../playlistActions';
+  import { arrange, looks } from '../looks.svelte';
+  import { library, menu, nav, type Route } from '../state.svelte';
   import Icon from './Icon.svelte';
   import { imports } from '../imports.svelte';
+  import Cover from './Cover.svelte';
+
+  interface Entry {
+    id: string;
+    name: string;
+    smart: boolean;
+  }
+  let lists = $derived(
+    arrange<Entry>(
+      [
+        ...library.playlists.map((p) => ({ id: p.id, name: p.name, smart: false })),
+        ...library.smart.map((p) => ({ id: p.id, name: p.name, smart: true })),
+      ],
+      looks.of,
+    ),
+  );
 
   let query = $state('');
   let timer: ReturnType<typeof setTimeout>;
@@ -33,6 +50,27 @@
     return cur.name === r.name;
   }
 </script>
+
+{#snippet entry(p: Entry, pinned = false)}
+  {@const cover = looks.of(p.id).cover}
+  {@const to = p.smart ? 'smart' : 'playlist'}
+  <li>
+    <button
+      class:active={nav.route.name === to && nav.route.id === p.id}
+      onclick={() => nav.go({ name: to, id: p.id } as Route)}
+      oncontextmenu={(e) =>
+        p.smart ? menu.show(e, lookMenu(p.id)) : playlistMenu(e, p.id, p.name)}
+    >
+      {#if cover}
+        <Cover art={cover} seed={p.name} size="22px" radius="5px" />
+      {:else}
+        <Icon name={p.smart ? 'sparkle' : 'playlist'} size={16} />
+      {/if}
+      <span class="name">{p.name}</span>
+      {#if pinned}<span class="pin" title="Pinned"><Icon name="pin" size={12} /></span>{/if}
+    </button>
+  </li>
+{/snippet}
 
 <nav class="side">
   <div class="brand">
@@ -94,29 +132,27 @@
       </span>
     </div>
     <ul class="playlists">
-      {#each library.playlists as p (p.id)}
+      {#each lists.pinned as p (p.id)}{@render entry(p, true)}{/each}
+      {#each lists.folders as f (f.name)}
+        {@const open = looks.open.includes(f.name)}
         <li>
           <button
-            class:active={nav.route.name === 'playlist' && nav.route.id === p.id}
-            onclick={() => nav.go({ name: 'playlist', id: p.id })}
-            oncontextmenu={(e) => playlistMenu(e, p.id, p.name)}
+            aria-expanded={open}
+            onclick={() => looks.toggle(f.name)}
+            oncontextmenu={(e) => folderMenu(e, f.name)}
           >
-            <Icon name="playlist" size={16} />
-            <span>{p.name}</span>
+            <Icon name="folder" size={16} />
+            <span class="name">{f.name}</span>
+            <span class="chev" class:open><Icon name="down" size={14} /></span>
           </button>
+          {#if open}
+            <ul class="inside">
+              {#each f.items as p (p.id)}{@render entry(p)}{/each}
+            </ul>
+          {/if}
         </li>
       {/each}
-      {#each library.smart as p (p.id)}
-        <li>
-          <button
-            class:active={nav.route.name === 'smart' && nav.route.id === p.id}
-            onclick={() => nav.go({ name: 'smart', id: p.id })}
-          >
-            <Icon name="sparkle" size={16} />
-            <span>{p.name}</span>
-          </button>
-        </li>
-      {/each}
+      {#each lists.rest as p (p.id)}{@render entry(p)}{/each}
       {#if !library.playlists.length && !library.smart.length}
         <li class="none">No playlists yet</li>
       {/if}
@@ -237,6 +273,26 @@
     color: var(--accent-text);
     background: var(--hover);
     font-weight: 600;
+  }
+  .name {
+    flex: 1;
+  }
+  .pin,
+  .chev {
+    display: grid;
+    opacity: 0.6;
+  }
+  .chev {
+    transform: rotate(-90deg);
+    transition: transform 0.15s;
+  }
+  .chev.open {
+    transform: none;
+  }
+  .inside {
+    margin-left: 17px;
+    padding-left: 4px;
+    border-left: 1px solid var(--border);
   }
   .section {
     display: flex;

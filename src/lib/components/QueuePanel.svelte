@@ -1,17 +1,24 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { deck } from '../deck.svelte';
-  import { menu, nav, trackMenu } from '../state.svelte';
-  import { formatTime } from '../format';
+  import { player } from '../player.svelte';
+  import { menu, nav, toast, trackMenu } from '../state.svelte';
+  import { formatTime, plural } from '../format';
   import { saveAsPlaylist } from '../playlistActions';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
+  import { RowWindow } from '../rows.svelte';
 
   import { drag, haptic, ui, type DragInfo } from '../ui.svelte';
 
   // Phones: hold the handle and move the song up or down.
   let lift = $state<{ i: number; dy: number } | null>(null);
-  let rowH = 56;
+  const rowH = 56;
+  const rows = new RowWindow(
+    () => deck.queue.length,
+    () => rowH,
+    untrack(() => deck.index),
+  );
   let liftTo = $derived(
     lift ? Math.max(0, Math.min(deck.queue.length - 1, lift.i + Math.round(lift.dy / rowH))) : -1,
   );
@@ -35,9 +42,18 @@
   // Open on the song that's playing.
   let list: HTMLOListElement | undefined = $state();
   $effect(() => {
-    const row = list?.children[untrack(() => deck.index)] as HTMLElement | undefined;
-    if (list && row) list.scrollTop = Math.max(0, row.offsetTop - list.offsetTop - rowH);
+    if (list) list.scrollTop = Math.max(0, untrack(() => deck.index) * rowH - rowH);
   });
+
+  function clear() {
+    const gone = deck.clearUpcoming();
+    if (!gone.length) return;
+    const now = player.current;
+    toast(`Cleared ${plural(gone.length, 'song')} from the queue`, 'info', () => {
+      // Nothing to go back to when other music was started since.
+      if (player.current && player.queue.includes(now!)) player.restoreUpcoming(gone);
+    });
+  }
 
   let dragFrom = $state<number | null>(null);
   let dragOver = $state<number | null>(null);
@@ -61,7 +77,7 @@
         <Icon name="playlist" size={18} />
       </button>
     {/if}
-    <button class="btn small" onclick={() => deck.clearUpcoming()}>Clear upcoming</button>
+    <button class="btn small" onclick={clear}>Clear upcoming</button>
     <button class="icon" aria-label="Close queue" onclick={() => (nav.queueOpen = false)}>
       <Icon name="close" size={18} />
     </button>
@@ -69,8 +85,10 @@
   {#if !deck.queue.length}
     <p class="empty">The queue is empty.</p>
   {/if}
-  <ol bind:this={list} class:lifting={lift !== null}>
-    {#each deck.queue as t, i (t.id + ':' + i)}
+  <ol bind:this={list} class:lifting={lift !== null} use:rows.attach>
+    <li class="space" aria-hidden="true" style:height="{rows.before}px"></li>
+    {#each deck.queue.slice(rows.start, rows.end) as t, n (t.id + ':' + (rows.start + n))}
+      {@const i = rows.start + n}
       <li
         class:current={i === deck.index}
         class:played={i < deck.index}
@@ -116,6 +134,7 @@
         {/if}
       </li>
     {/each}
+    <li class="space" aria-hidden="true" style:height="{rows.after}px"></li>
   </ol>
 </aside>
 
@@ -146,7 +165,14 @@
     overflow-y: auto;
     flex: 1;
   }
+  li.space {
+    display: block;
+    padding: 0;
+    border: 0;
+  }
   li {
+    box-sizing: border-box;
+    height: 56px;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -209,7 +235,6 @@
     padding: 0 12px 8px 20px;
   }
   .compact li {
-    height: 56px;
     padding: 0 4px 0 12px;
   }
   .compact .dur {

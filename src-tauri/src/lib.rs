@@ -10,6 +10,7 @@ mod gpu;
 mod import;
 mod lyrics;
 mod names;
+mod releases;
 mod remote;
 mod scanner;
 mod server;
@@ -18,6 +19,9 @@ mod sources;
 mod spotify_sync;
 mod sync;
 mod transcribe;
+mod translate;
+#[cfg(desktop)]
+mod tray;
 mod updater;
 mod vibe;
 mod watcher;
@@ -161,6 +165,8 @@ fn phone_buttons(app: tauri::AppHandle) {
         action: String,
     }
     tauri::async_runtime::spawn(async move {
+        // A press that opened Melody waits until the player can hear it.
+        commands::PLAYER_READY.notified().await;
         loop {
             match tauri_plugin_newpipe::call::<Press>("nextAction", serde_json::json!({})).await {
                 Ok(p) => {
@@ -191,8 +197,31 @@ pub fn run() {
 
     #[cfg(desktop)]
     {
+        use tauri_plugin_window_state::StateFlags;
         builder = builder
-            .plugin(tauri_plugin_window_state::Builder::default().build())
+            // A second start only brings the window back.
+            .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+                if !args.iter().any(|a| a == tray::HIDDEN) {
+                    tray::show(app);
+                }
+            }))
+            .plugin(tauri_plugin_autostart::init(
+                tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+                Some(vec![tray::HIDDEN]),
+            ))
+            .plugin(
+                tauri_plugin_window_state::Builder::default()
+                    // Quitting from the tray must not make the next start invisible.
+                    .with_state_flags(StateFlags::all() & !StateFlags::VISIBLE)
+                    .build(),
+            )
+            .on_window_event(|w, e| {
+                if let tauri::WindowEvent::CloseRequested { api, .. } = e {
+                    if tray::closing(w.app_handle()) {
+                        api.prevent_close();
+                    }
+                }
+            })
             .plugin(media_keys_plugin());
     }
 
@@ -229,6 +258,8 @@ pub fn run() {
             watcher::restart(app.handle());
             #[cfg(desktop)]
             register_media_keys(app);
+            #[cfg(desktop)]
+            tray::start(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -245,6 +276,17 @@ pub fn run() {
             commands::get_artists,
             commands::get_artist_tracks,
             commands::get_home,
+            commands::new_releases,
+            commands::get_looks,
+            commands::set_look,
+            commands::translate_lyrics,
+            commands::set_data_saver,
+            commands::player_ready,
+            commands::phone_car_library,
+            commands::phone_car_start,
+            commands::tray_song,
+            commands::background_options,
+            commands::set_background_options,
             commands::get_favorites,
             commands::set_favorite,
             commands::get_playlists,
@@ -274,6 +316,8 @@ pub fn run() {
             commands::sync_status,
             commands::sync_set_lan,
             commands::sync_set_name,
+            commands::sync_share,
+            commands::sync_main,
             commands::sync_set_now,
             commands::sync_pair_code,
             commands::sync_pair,
@@ -324,6 +368,7 @@ pub fn run() {
             commands::ytdlp_open,
             commands::ytdlp_radio,
             commands::ytdlp_check,
+            commands::song_failed,
             commands::ytdlp_prefetch,
             commands::catalog_search,
             commands::import_spotify_link,
@@ -382,6 +427,11 @@ pub fn run() {
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if let tauri::RunEvent::Exit = _event {
                 gpu::done();
+            }
+            // Clicking Melody in the Dock brings the hidden window back.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = _event {
+                tray::show(_app);
             }
         });
 }

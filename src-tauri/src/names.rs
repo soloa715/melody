@@ -11,17 +11,21 @@ use std::collections::HashMap;
 /// Lowercase letters and digits of every script, single-spaced; accents dropped from
 /// Latin letters so "Beyoncé" and "Beyonce" match.
 pub fn fold(s: &str) -> String {
+    use unicode_normalization::UnicodeNormalization;
     let mut out = String::with_capacity(s.len());
-    for c in s.to_lowercase().chars() {
+    // Take accents off letters, however they are written ("ş" can be one character or two).
+    let bare = s
+        .nfd()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .nfc()
+        .collect::<String>();
+    for c in bare.to_lowercase().chars() {
         let c = match c {
-            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
-            'ç' => 'c',
-            'è' | 'é' | 'ê' | 'ë' => 'e',
-            'ì' | 'í' | 'î' | 'ï' => 'i',
-            'ñ' => 'n',
-            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' => 'o',
-            'ù' | 'ú' | 'û' | 'ü' => 'u',
-            'ý' | 'ÿ' => 'y',
+            // Letters of their own to Unicode.
+            'ø' => 'o',
+            'ı' => 'i',
+            'ł' => 'l',
+            'đ' => 'd',
             '&' => {
                 out.push_str(" and ");
                 continue;

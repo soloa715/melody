@@ -9,19 +9,24 @@
   import { currentLineIndex, type Lyrics } from '../lyrics';
   import { deck } from '../deck.svelte';
   import { settings } from '../state.svelte';
+  import { translation } from '../translation.svelte';
   import { ui } from '../ui.svelte';
 
   let { lyrics, title = '' }: { lyrics: Lyrics; title?: string } = $props();
 
-  // Words that stand out: bigger, coloured by what they're about, with a small animation.
+  // Words that stand out: bigger, coloured by what they're about, with an effect that
+  // acts out their meaning (see lyricWords.ts).
   let marks = $derived(
     lyrics.synced && settings.lyricHighlights !== 'off' ? findEmphasis(lyrics, title) : [],
   );
   function look(li: number, wi: number, anim?: string) {
     const m = marks[li]?.[wi];
     if (anim) return `anim-${anim}`;
-    return m ? `key ${m.strong ? 'strong' : ''} mood-${m.mood ?? 'plain'}` : '';
+    return m ? `key ${m.strong ? 'strong' : ''} fx-${m.effect}` : '';
   }
+  const tint = (li: number, wi: number) => marks[li]?.[wi]?.color ?? null;
+
+  let under = $derived(translation.under(lyrics));
 
   let container: HTMLDivElement | undefined = $state();
   let lineIdx = $state(-1);
@@ -134,6 +139,7 @@
           <span
             class="word joined {look(i, wi, w.anim)}"
             style:--c={w.color ?? null}
+            style:--k1={tint(i, wi)}
             style:--p={i < lineIdx ? 1 : 0}>{w.text}</span
           >{' '}
         {/each}
@@ -143,12 +149,15 @@
             class="word {look(i, wi, w.anim)}"
             style:--n={[...w.text].length}
             style:--c={w.color ?? null}
+            style:--k1={tint(i, wi)}
             style:--p={i < lineIdx ? 1 : 0}
             >{#each [...w.text] as ch, ci}<span class="letter" style:--i={ci}>{ch}</span
               >{/each}</span
           >{' '}
         {/each}
       {/if}
+      {#if under[i]?.latin}<div class="under" dir="ltr">{under[i].latin}</div>{/if}
+      {#if under[i]?.meaning}<div class="under meaning" dir="auto">{under[i].meaning}</div>{/if}
     </div>
   {/each}
 </div>
@@ -212,6 +221,23 @@
   .line:hover {
     opacity: 0.9 !important;
     filter: none !important;
+  }
+  .under {
+    margin-top: 0.15em;
+    font-size: 0.56em;
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: 0;
+    color: var(--lyric-dim);
+  }
+  .line.current .under {
+    color: var(--fg);
+  }
+  .line .under.meaning {
+    opacity: 0.8;
+  }
+  .rtl .under {
+    text-align: right;
   }
   .word {
     display: inline-block;
@@ -289,33 +315,6 @@
     font-size: 1em;
     font-weight: inherit;
   }
-  .mood-love {
-    --k1: #ff6f9f;
-  }
-  .mood-fire {
-    --k1: #ff7a2f;
-  }
-  .mood-night {
-    --k1: #9a8cff;
-  }
-  .mood-light {
-    --k1: #ffd257;
-  }
-  .mood-sad {
-    --k1: #6fa8ff;
-  }
-  .mood-move {
-    --k1: #4fe08d;
-  }
-  .mood-water {
-    --k1: #3fd0e6;
-  }
-  .mood-loud {
-    --k1: #ff5a52;
-  }
-  .mood-sky {
-    --k1: #8fdcff;
-  }
   :global([data-theme='light']) .key {
     --c: color-mix(in srgb, var(--k1, var(--accent)) 62%, #000);
   }
@@ -326,40 +325,128 @@
   .past .key .letter {
     text-shadow: none;
   }
-  /* The whole word moves, so this works for joined scripts like Arabic too. */
-  .current .sung.key {
-    animation: land 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  /* The whole word moves, so this works for joined scripts like Arabic too. Every effect in
+     lyricWords.ts has its rule here. Only transforms, filters and opacity, so nothing around
+     the word reflows. */
+  .current .sung.fx-land {
+    animation: fx-land 0.55s cubic-bezier(0.34, 1.56, 0.64, 1) both;
   }
-  .current .sung.mood-love {
-    animation: heartbeat 1.1s ease-in-out infinite;
+  .current .sung.fx-heartbeat {
+    animation: fx-heartbeat 1.1s ease-in-out infinite;
   }
-  .current .sung.mood-fire {
-    animation: flicker 0.5s ease-in-out infinite alternate;
+  .current .sung.fx-pop {
+    animation: fx-pop 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) both;
   }
-  .current .sung.mood-night,
-  .current .sung.mood-light {
-    animation: shimmer 1.6s ease-in-out infinite alternate;
+  .current .sung.fx-flicker {
+    animation: fx-flicker 0.45s ease-in-out infinite alternate;
   }
-  .current .sung.mood-sad {
-    animation: sink 1.4s ease-out both;
+  .current .sung.fx-burst {
+    animation: fx-burst 0.7s cubic-bezier(0.1, 0.9, 0.3, 1) both;
   }
-  .current .sung.mood-move {
-    animation: hop 0.55s ease-in-out 3;
+  .current .sung.fx-shimmer {
+    animation: fx-shimmer 1.6s ease-in-out infinite alternate;
   }
-  .current .sung.mood-water {
-    animation: sway 1.8s ease-in-out infinite;
+  .current .sung.fx-twinkle {
+    animation: fx-twinkle 1.3s ease-in-out infinite;
   }
-  .current .sung.mood-loud {
-    animation: rattle 0.45s linear both;
+  .current .sung.fx-gleam {
+    animation: fx-gleam 1.8s ease-in-out infinite;
   }
-  .current .sung.mood-sky {
-    animation: lift 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  .current .sung.fx-glow {
+    animation: fx-glow 1.6s ease-in-out infinite;
+  }
+  .current .sung.fx-drift {
+    animation: fx-drift 3s ease-in-out infinite;
+  }
+  .current .sung.fx-fade {
+    animation: fx-fade 2.4s ease-in-out infinite;
+  }
+  .current .sung.fx-sink {
+    animation: fx-sink 1.4s ease-out both;
+  }
+  .current .sung.fx-drip {
+    animation: fx-drip 1.5s ease-in infinite;
+  }
+  .current .sung.fx-crack {
+    animation: fx-crack 0.6s ease-out both;
+  }
+  .current .sung.fx-hop {
+    animation: fx-hop 0.55s ease-in-out infinite;
+  }
+  .current .sung.fx-spin {
+    animation: fx-spin 0.9s cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
+  .current .sung.fx-dash {
+    animation: fx-dash 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .current .sung.fx-swing {
+    animation: fx-swing 1s ease-in-out infinite;
+  }
+  .current .sung.fx-wave {
+    animation: fx-wave 1.8s ease-in-out infinite;
+  }
+  .current .sung.fx-ripple {
+    animation: fx-ripple 1.4s ease-in-out infinite;
+  }
+  .current .sung.fx-rattle {
+    animation: fx-rattle 0.45s linear 2 both;
+  }
+  .current .sung.fx-quake {
+    animation: fx-quake 0.3s linear 4 both;
+  }
+  .current .sung.fx-lift {
+    animation: fx-lift 1.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+  .current .sung.fx-soar {
+    animation: fx-soar 2.2s ease-in-out infinite;
+  }
+  .current .sung.fx-drop {
+    animation: fx-drop 0.8s cubic-bezier(0.5, 0, 0.9, 0.6) both;
+  }
+  .current .sung.fx-shiver {
+    animation: fx-shiver 0.16s linear infinite;
+  }
+  .current .sung.fx-grow {
+    animation: fx-grow 0.9s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  }
+  .current .sung.fx-shrink {
+    animation: fx-shrink 1s ease-out both;
+  }
+  .current .sung.fx-tick {
+    animation: fx-tick 2s steps(1) infinite;
+  }
+  .current .sung.fx-giggle {
+    animation: fx-giggle 0.7s ease-in-out infinite;
+  }
+  .current .sung.fx-blink {
+    animation: fx-blink 2.2s ease-in-out infinite;
+  }
+  .current .sung.fx-sway {
+    animation: fx-sway 2.4s ease-in-out infinite;
+  }
+  .current .sung.fx-stretch {
+    animation: fx-stretch 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+  .current .sung.fx-zap {
+    animation: fx-zap 0.9s linear infinite;
+  }
+  .current .sung.fx-dizzy {
+    animation: fx-dizzy 1.6s ease-in-out infinite;
+  }
+  .current .sung.fx-leave {
+    animation: fx-leave 1.8s ease-in both;
+  }
+  .current .sung.fx-arrive {
+    animation: fx-arrive 0.8s cubic-bezier(0.2, 0.9, 0.3, 1.1) both;
+  }
+  .current .sung.fx-march {
+    animation: fx-march 0.8s ease-in-out infinite;
   }
   .subtle .key,
   .noanim .key {
     animation: none !important;
   }
-  @keyframes land {
+  @keyframes fx-land {
     0% {
       transform: scale(0.9);
     }
@@ -367,82 +454,413 @@
       transform: scale(1.12);
     }
   }
-  @keyframes heartbeat {
+  @keyframes fx-heartbeat {
     0%,
     45%,
     100% {
       transform: scale(1);
     }
     15% {
-      transform: scale(1.09);
+      transform: scale(1.1);
     }
     30% {
       transform: scale(1.02);
     }
     38% {
-      transform: scale(1.06);
+      transform: scale(1.07);
     }
   }
-  @keyframes flicker {
+  @keyframes fx-pop {
+    0% {
+      transform: scale(1);
+    }
+    35% {
+      transform: scale(0.8);
+    }
+    65% {
+      transform: scale(1.22);
+    }
+  }
+  @keyframes fx-flicker {
     from {
-      transform: skewX(-1.5deg);
+      transform: skewX(-2deg);
       filter: brightness(1);
     }
+    60% {
+      transform: skewX(1deg) scaleY(1.05);
+      filter: brightness(1.15);
+    }
     to {
-      transform: skewX(1.5deg) scale(1.03);
-      filter: brightness(1.3);
+      transform: skewX(2.5deg) scale(1.03);
+      filter: brightness(1.4);
     }
   }
-  @keyframes shimmer {
+  @keyframes fx-burst {
+    0% {
+      transform: scale(0.7);
+    }
+    18% {
+      transform: scale(1.38);
+      filter: brightness(1.9);
+    }
+    40% {
+      transform: scale(0.96);
+    }
+  }
+  @keyframes fx-shimmer {
     from {
       filter: brightness(0.95);
     }
     to {
-      filter: brightness(1.35);
+      filter: brightness(1.4);
     }
   }
-  @keyframes sink {
+  @keyframes fx-twinkle {
+    0%,
+    100% {
+      filter: brightness(1);
+      transform: none;
+    }
+    25% {
+      filter: brightness(1.7);
+      transform: scale(1.04) rotate(1deg);
+    }
+    45% {
+      filter: brightness(0.85);
+    }
+    70% {
+      filter: brightness(1.45);
+      transform: scale(1.02) rotate(-1deg);
+    }
+  }
+  @keyframes fx-gleam {
+    0%,
+    55%,
+    100% {
+      filter: brightness(1);
+      transform: skewX(0);
+    }
+    25% {
+      filter: brightness(1.75) saturate(0.8);
+      transform: skewX(-5deg);
+    }
+  }
+  @keyframes fx-glow {
+    0%,
+    100% {
+      filter: drop-shadow(0 0 0 transparent);
+    }
+    50% {
+      filter: drop-shadow(0 0 0.28em var(--k1, var(--accent)));
+    }
+  }
+  @keyframes fx-drift {
+    0%,
+    100% {
+      transform: translate(0, 0);
+    }
+    30% {
+      transform: translate(0.08em, -0.12em) rotate(1deg);
+    }
+    70% {
+      transform: translate(-0.06em, -0.06em) rotate(-1deg);
+    }
+  }
+  @keyframes fx-fade {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.45;
+    }
+  }
+  @keyframes fx-sink {
     from {
       transform: translateY(-0.12em);
     }
     to {
-      transform: translateY(0.05em);
+      transform: translateY(0.07em) rotate(-1deg);
     }
   }
-  @keyframes hop {
+  @keyframes fx-drip {
+    0%,
+    20% {
+      transform: none;
+    }
+    60% {
+      transform: translateY(0.14em) scaleY(1.12);
+    }
+    75%,
+    100% {
+      transform: none;
+    }
+  }
+  @keyframes fx-crack {
+    0% {
+      transform: none;
+    }
+    15% {
+      transform: translateX(-0.08em) rotate(-3deg);
+    }
+    30% {
+      transform: translateX(0.08em) rotate(3deg);
+    }
+    100% {
+      transform: rotate(-2.5deg) translateY(0.04em);
+    }
+  }
+  @keyframes fx-hop {
     50% {
       transform: translateY(-0.2em) rotate(-2deg);
     }
   }
-  @keyframes sway {
+  @keyframes fx-spin {
+    from {
+      transform: perspective(6em) rotateY(0);
+    }
+    to {
+      transform: perspective(6em) rotateY(360deg);
+    }
+  }
+  @keyframes fx-dash {
+    0% {
+      transform: translateX(-0.5em) skewX(-16deg);
+    }
+    55% {
+      transform: translateX(0.12em) skewX(-9deg);
+    }
+    100% {
+      transform: skewX(-5deg);
+    }
+  }
+  @keyframes fx-swing {
+    0%,
+    100% {
+      transform: rotate(-3deg);
+    }
+    50% {
+      transform: rotate(3deg) translateY(-0.08em);
+    }
+  }
+  @keyframes fx-wave {
     0%,
     100% {
       transform: rotate(-1.5deg);
     }
     50% {
-      transform: rotate(1.5deg) translateY(-0.06em);
+      transform: rotate(1.5deg) translateY(-0.08em);
     }
   }
-  @keyframes rattle {
+  @keyframes fx-ripple {
+    0%,
+    100% {
+      transform: scale(1, 1);
+    }
+    30% {
+      transform: scale(1.04, 0.93);
+    }
+    65% {
+      transform: scale(0.97, 1.06);
+    }
+  }
+  @keyframes fx-rattle {
     0%,
     100% {
       transform: none;
     }
     20%,
     60% {
-      transform: translateX(-0.06em) scale(1.06);
+      transform: translateX(-0.06em) scale(1.08);
     }
     40%,
     80% {
-      transform: translateX(0.06em) scale(1.06);
+      transform: translateX(0.06em) scale(1.08);
     }
   }
-  @keyframes lift {
+  @keyframes fx-quake {
+    0%,
+    100% {
+      transform: none;
+    }
+    20% {
+      transform: translate(-0.05em, 0.05em) rotate(-1.5deg);
+    }
+    45% {
+      transform: translate(0.06em, -0.04em) rotate(1.5deg);
+    }
+    70% {
+      transform: translate(-0.04em, -0.05em) rotate(-1deg);
+    }
+  }
+  @keyframes fx-lift {
     from {
-      transform: translateY(0.12em);
+      transform: translateY(0.14em);
     }
     to {
-      transform: translateY(-0.1em);
+      transform: translateY(-0.13em);
+    }
+  }
+  @keyframes fx-soar {
+    0%,
+    100% {
+      transform: translateY(0) rotate(0);
+    }
+    35% {
+      transform: translate(0.1em, -0.22em) rotate(-3deg);
+    }
+    65% {
+      transform: translate(0.05em, -0.14em) rotate(2deg);
+    }
+  }
+  @keyframes fx-drop {
+    0% {
+      transform: translateY(-0.4em);
+    }
+    60% {
+      transform: translateY(0.12em);
+    }
+    78% {
+      transform: translateY(0);
+    }
+    100% {
+      transform: translateY(0.1em);
+    }
+  }
+  @keyframes fx-shiver {
+    0%,
+    100% {
+      transform: translateX(-0.018em);
+    }
+    50% {
+      transform: translateX(0.018em) rotate(0.4deg);
+    }
+  }
+  @keyframes fx-grow {
+    from {
+      transform: scale(0.92);
+    }
+    to {
+      transform: scale(1.14);
+    }
+  }
+  @keyframes fx-shrink {
+    from {
+      transform: scale(1);
+    }
+    to {
+      transform: scale(0.84);
+      opacity: 0.8;
+    }
+  }
+  @keyframes fx-tick {
+    0%,
+    100% {
+      transform: rotate(-2deg);
+    }
+    50% {
+      transform: rotate(2deg);
+    }
+  }
+  @keyframes fx-giggle {
+    0%,
+    100% {
+      transform: none;
+    }
+    25% {
+      transform: translateY(-0.1em) rotate(-2.5deg);
+    }
+    50% {
+      transform: translateY(0) rotate(0) scale(1.04, 0.97);
+    }
+    75% {
+      transform: translateY(-0.1em) rotate(2.5deg);
+    }
+  }
+  @keyframes fx-blink {
+    0%,
+    40%,
+    52%,
+    100% {
+      transform: scaleY(1);
+    }
+    46% {
+      transform: scaleY(0.12);
+    }
+  }
+  @keyframes fx-sway {
+    0%,
+    100% {
+      transform: rotate(-2deg);
+    }
+    50% {
+      transform: rotate(2deg);
+    }
+  }
+  @keyframes fx-stretch {
+    from {
+      transform: scaleX(0.94);
+    }
+    to {
+      transform: scaleX(1.08);
+    }
+  }
+  @keyframes fx-zap {
+    0%,
+    12%,
+    24%,
+    100% {
+      filter: brightness(1);
+      transform: none;
+    }
+    6% {
+      filter: brightness(2.2);
+      transform: skewX(-7deg);
+    }
+    18% {
+      filter: brightness(1.8);
+      transform: skewX(6deg);
+    }
+  }
+  @keyframes fx-dizzy {
+    0%,
+    100% {
+      transform: rotate(-3deg) skewX(4deg);
+    }
+    50% {
+      transform: rotate(3deg) skewX(-4deg) scale(1.04);
+    }
+  }
+  @keyframes fx-leave {
+    from {
+      transform: none;
+    }
+    to {
+      transform: translateX(0.28em) scale(0.92);
+      opacity: 0.5;
+    }
+  }
+  @keyframes fx-arrive {
+    from {
+      transform: translateX(-0.4em) scale(0.9);
+      opacity: 0.6;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+  @keyframes fx-march {
+    0%,
+    100% {
+      transform: translateY(0) rotate(-1.2deg);
+    }
+    25%,
+    75% {
+      transform: translateY(-0.08em);
+    }
+    50% {
+      transform: translateY(0) rotate(1.2deg);
     }
   }
 

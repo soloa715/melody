@@ -5,7 +5,8 @@
   import { video } from '../outside.svelte';
   import { songLyrics } from '../songLyrics.svelte';
   import { speech } from '../speech.svelte';
-  import { nav, settings } from '../state.svelte';
+  import { goToAlbum, goToArtist, hasAlbum, menu, nav, settings } from '../state.svelte';
+  import { translation } from '../translation.svelte';
   import { formatTime } from '../format';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
@@ -48,7 +49,26 @@
         >
           <Icon name="search" size={18} />
         </button>
+        <button
+          class="icon"
+          class:on={player.fx.karaoke > 0}
+          title="Karaoke: turn the singer down"
+          aria-label="Karaoke"
+          aria-pressed={player.fx.karaoke > 0}
+          onclick={() => player.setKaraoke(player.fx.karaoke > 0 ? 0 : 1)}
+        >
+          <Icon name="mic" size={18} />
+        </button>
         {#if songLyrics.lyrics}
+          <button
+            class="icon"
+            class:on={translation.on}
+            title="Translation and Latin letters"
+            aria-label="Translation and Latin letters"
+            onclick={(e) => menu.show(e, translation.menu())}
+          >
+            <Icon name="translate" size={18} />
+          </button>
           <button
             class="icon"
             title="Timing wrong? Fix it by listening"
@@ -89,17 +109,13 @@
         {/if}
         <div class="info">
           <h1>{t.title}</h1>
-          <button class="link" onclick={() => nav.go({ name: 'artist', artist: t.artist })}>
+          <button class="link" onclick={() => goToArtist(t)}>
             {t.artist}
           </button>
-          <span class="sep">·</span>
-          <button
-            class="link"
-            onclick={() =>
-              nav.go({ name: 'album', album: t.album, artist: t.album_artist ?? t.artist })}
-          >
-            {t.album}
-          </button>
+          {#if hasAlbum(t)}
+            <span class="sep">·</span>
+            <button class="link" onclick={() => goToAlbum(t)}>{t.album}</button>
+          {/if}
         </div>
         <div class="mini">
           {#if isLive(t)}

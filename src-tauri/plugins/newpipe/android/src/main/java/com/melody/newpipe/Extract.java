@@ -135,8 +135,11 @@ public final class Extract {
 
     // ---------- playing ----------
 
-    /** Where a song's audio is: yt-dlp's "-J -f bestaudio" answer, trimmed to what Melody reads. */
-    public static String resolve(final String url) throws Exception {
+    /**
+     * Where a song's audio is: yt-dlp's "-J -f bestaudio" answer, trimmed to what
+     * Melody reads. {@code low} asks for a small file, for mobile data.
+     */
+    public static String resolve(final String url, final boolean low) throws Exception {
         init();
         final StreamInfo info = StreamInfo.getInfo(NewPipe.getServiceByUrl(url), url);
         AudioStream best = null;
@@ -144,7 +147,7 @@ public final class Extract {
             if (!a.isUrl() || a.getDeliveryMethod() != DeliveryMethod.PROGRESSIVE_HTTP) {
                 continue;
             }
-            if (best == null || score(a) > score(best)) {
+            if (best == null || score(a, low) > score(best, low)) {
                 best = a;
             }
         }
@@ -174,12 +177,16 @@ public final class Extract {
     }
 
     /** Higher is better: plain AAC first (plays everywhere), then bitrate. */
-    private static int score(final AudioStream a) {
+    private static int score(final AudioStream a, final boolean low) {
         final String ext = a.getFormat() == null ? "" : a.getFormat().getSuffix();
         final int kind = "m4a".equals(ext) ? 2 : ("webm".equals(ext) || "mp3".equals(ext)) ? 1 : 0;
         // Original-language audio first, not a dubbed track.
         final boolean dubbed = a.getAudioTrackType() != null
                 && a.getAudioTrackType().name().contains("DUBBED");
+        if (low && a.getAverageBitrate() > 0) {
+            // About 64 kbit/s: half the data, and still fine to listen to.
+            return (dubbed ? 0 : 100_000_000) - Math.abs(a.getAverageBitrate() - 64) * 10 + kind;
+        }
         return (dubbed ? 0 : 100_000_000) + kind * 10_000_000 + Math.max(0, a.getAverageBitrate());
     }
 

@@ -152,6 +152,135 @@ pub async fn get_home(state: State<'_, AppState>) -> Res<Home> {
     .await
 }
 
+/// New albums and singles by the artists played most.
+#[tauri::command]
+pub async fn new_releases(state: State<'_, AppState>) -> Res<Vec<Item>> {
+    crate::releases::new_releases(&state.db, &state.http)
+        .await
+        .map_err(err)
+}
+
+/// How playlists look and where they are in the list: (playlist id, JSON).
+#[tauri::command]
+pub async fn get_looks(state: State<'_, AppState>) -> Res<Vec<(String, String)>> {
+    with_db(&state, |db| {
+        let all = db.marks("look")?;
+        Ok(all.into_iter().map(|(id, look, _)| (id, look)).collect())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_look(state: State<'_, AppState>, id: String, look: String) -> Res<()> {
+    with_db(&state, move |db| {
+        db.set_mark("look", &id, &look, crate::db::now())
+    })
+    .await?;
+    crate::sync::changed();
+    Ok(())
+}
+
+/// Lyrics in the language `to` and in Latin letters, line by line.
+#[tauri::command]
+pub async fn translate_lyrics(
+    state: State<'_, AppState>,
+    lines: Vec<String>,
+    to: String,
+) -> Res<crate::translate::Translated> {
+    if to.len() > 10 || !to.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return Err("Unknown language".into());
+    }
+    let key = crate::translate::key(&lines, &to);
+    let k = key.clone();
+    if let Some(kept) = with_db(&state, move |db| db.kv_get(&k)).await? {
+        if let Ok(t) = serde_json::from_str(&kept) {
+            return Ok(t);
+        }
+    }
+    let t = crate::translate::translate(&state.http, &lines, &to)
+        .await
+        .map_err(err)?;
+    let text = serde_json::to_string(&t).map_err(err)?;
+    with_db(&state, move |db| db.kv_set(&key, &text)).await?;
+    Ok(t)
+}
+
+/// Turns the data saver on or off and answers whether the phone is on mobile data (or
+/// another connection that is paid by use). Songs come smaller only while it is.
+#[tauri::command]
+pub async fn set_data_saver(on: bool) -> Res<bool> {
+    #[cfg(target_os = "android")]
+    let metered = {
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            metered: bool,
+        }
+        let a: Answer = tauri_plugin_newpipe::call("network", serde_json::json!({})).await?;
+        a.metered
+    };
+    #[cfg(not(target_os = "android"))]
+    let metered = false;
+    ytdlp::set_saving_data(on && metered);
+    Ok(metered)
+}
+
+/// What the tray icon shows.
+#[tauri::command]
+pub fn tray_song(app: AppHandle, song: String, playing: bool) {
+    #[cfg(desktop)]
+    crate::tray::set(&app, &song, playing);
+    #[cfg(not(desktop))]
+    let _ = (app, song, playing);
+}
+
+#[derive(Serialize, serde::Deserialize)]
+pub struct BackgroundOptions {
+    /// When closing the window leaves Melody playing: "playing", "always" or "never".
+    close: String,
+    /// Melody starts with the computer, in the tray.
+    autostart: bool,
+}
+
+#[tauri::command]
+pub fn background_options(app: AppHandle) -> Res<BackgroundOptions> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        Ok(BackgroundOptions {
+            close: crate::tray::mode(&app),
+            autostart: app.autolaunch().is_enabled().unwrap_or(false),
+        })
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = app;
+        Err("Only on computers".into())
+    }
+}
+
+#[tauri::command]
+pub async fn set_background_options(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    options: BackgroundOptions,
+) -> Res<()> {
+    #[cfg(desktop)]
+    {
+        use tauri_plugin_autostart::ManagerExt;
+        let auto = app.autolaunch();
+        if auto.is_enabled().unwrap_or(false) != options.autostart {
+            match options.autostart {
+                true => auto.enable(),
+                false => auto.disable(),
+            }
+            .map_err(err)?;
+        }
+    }
+    #[cfg(not(desktop))]
+    let _ = app;
+    with_db(&state, move |db| db.kv_set("close_to_tray", &options.close)).await
+}
+
 #[tauri::command]
 pub async fn get_favorites(state: State<'_, AppState>) -> Res<Vec<Track>> {
     with_db(&state, |db| db.favorites()).await
@@ -1536,6 +1665,9 @@ pub fn ytdlp_prefetch(state: State<'_, AppState>, uris: Vec<String>) {
     for uri in uris {
         let (db, http) = (state.db.clone(), state.http.clone());
         tauri::async_runtime::spawn(async move {
+            if crate::server::warm_main(&http, &uri).await {
+                return;
+            }
             let uri = if catalog::is_find(&uri) {
                 match catalog::source_for(&db, &uri).await {
                     Ok(u) => u,
@@ -1549,7 +1681,7 @@ pub fn ytdlp_prefetch(state: State<'_, AppState>, uris: Vec<String>) {
             }
             if let Ok(s) = ytdlp::resolve(&uri).await {
                 // Save the whole song too, so it starts at once and plays offline.
-                if s.direct && s.duration > 0.0 {
+                if s.direct && s.duration > 0.0 && !ytdlp::saving_data() {
                     crate::audiocache::fill(http, uri, s.url, s.headers, s.ext);
                 }
             }
@@ -2184,6 +2316,69 @@ pub async fn ytdlp_check(state: State<'_, AppState>, uri: String) -> Res<()> {
     ytdlp::resolve(&uri).await.map(|_| ()).map_err(err)
 }
 
+#[derive(Serialize)]
+pub struct SongTrouble {
+    /// Whether it's worth loading the song again.
+    playable: bool,
+    /// What went wrong, or "" when nobody knows.
+    why: String,
+    /// YouTube or the internet as a whole, so other songs won't play either.
+    everything: bool,
+}
+
+/// The player couldn't play a song from the internet: gets another address for it and,
+/// if that was tried before (`again`), another recording.
+#[tauri::command]
+pub async fn song_failed(state: State<'_, AppState>, uri: String, again: bool) -> Res<SongTrouble> {
+    use crate::sources::catalog;
+    let noted = crate::server::take_trouble(&uri).unwrap_or_default();
+    let again_from_main = crate::server::main_failed(&uri);
+    if uri.starts_with("main://") {
+        return Ok(SongTrouble {
+            playable: again_from_main,
+            why: noted,
+            everything: false,
+        });
+    }
+    if crate::downloads::lookup(&uri).is_some() {
+        return Ok(SongTrouble {
+            playable: true,
+            why: noted,
+            everything: false,
+        });
+    }
+    let find = || async {
+        if catalog::is_find(&uri) {
+            catalog::source_for(&state.db, &uri).await
+        } else {
+            Ok(uri.clone())
+        }
+    };
+    let got = async {
+        let mut source = find().await?;
+        crate::audiocache::remove(&source);
+        ytdlp::didnt_play(&source);
+        if again && catalog::is_find(&uri) {
+            catalog::forget(&state.db, &uri, "its audio didn't play");
+            source = find().await?;
+        }
+        ytdlp::resolve(&source).await
+    }
+    .await;
+    Ok(match got {
+        Ok(_) => SongTrouble {
+            playable: true,
+            why: noted,
+            everything: false,
+        },
+        Err(e) => SongTrouble {
+            playable: false,
+            everything: ytdlp::is_general_trouble(&e.to_string()),
+            why: e.to_string(),
+        },
+    })
+}
+
 #[tauri::command]
 pub async fn get_download_dir(app: AppHandle, state: State<'_, AppState>) -> Res<String> {
     let dir = kv(&state, DOWNLOAD_DIR).await?;
@@ -2332,6 +2527,50 @@ pub async fn phone_now_playing(now: serde_json::Value) -> Res<()> {
     Ok(())
 }
 
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub static PLAYER_READY: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// The player listens to `media-key` events from now on.
+#[tauri::command]
+pub fn player_ready() {
+    PLAYER_READY.notify_one();
+}
+
+/// Android: the lists Android Auto shows, as JSON.
+#[tauri::command]
+pub async fn phone_car_library(json: String) -> Res<()> {
+    #[cfg(target_os = "android")]
+    tauri_plugin_newpipe::call::<serde_json::Value>(
+        "carLibrary",
+        serde_json::json!({ "json": json }),
+    )
+    .await
+    .map(|_| ())?;
+    #[cfg(not(target_os = "android"))]
+    let _ = json;
+    Ok(())
+}
+
+/// Android: whether the car may open Melody. `ask` shows the phone's setting for it.
+#[tauri::command]
+pub async fn phone_car_start(ask: bool) -> Res<bool> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            allowed: bool,
+        }
+        let a: Answer =
+            tauri_plugin_newpipe::call("carStart", serde_json::json!({ "ask": ask })).await?;
+        Ok(a.allowed)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = ask;
+        Ok(false)
+    }
+}
+
 /// Android: asks for access to the phone's music and adds its Music folder.
 /// Answers whether access was given.
 #[tauri::command]
@@ -2414,6 +2653,35 @@ pub fn sync_status() -> Res<SyncStatus> {
 pub fn sync_set_lan(on: bool) -> Res<()> {
     hub()?.lan.set_enabled(on);
     Ok(())
+}
+
+/// Makes this the main device, whose songs the paired ones may play. On Android a
+/// notification keeps Melody awake for them.
+#[tauri::command]
+pub async fn sync_share(on: bool) -> Res<()> {
+    hub()?.lan.set_sharing(on);
+    #[cfg(target_os = "android")]
+    tauri_plugin_newpipe::call::<serde_json::Value>("share", serde_json::json!({ "on": on }))
+        .await
+        .map(|_| ())?;
+    Ok(())
+}
+
+/// Plays everything from this paired device, or by itself again (`None`).
+#[tauri::command]
+pub async fn sync_main(peer_id: Option<String>) -> Res<()> {
+    let lan = hub()?.lan.clone();
+    #[cfg(target_os = "android")]
+    if peer_id.is_some() && lan.sharing() {
+        let _ = tauri_plugin_newpipe::call::<serde_json::Value>(
+            "share",
+            serde_json::json!({ "on": false }),
+        )
+        .await;
+    }
+    tauri::async_runtime::spawn_blocking(move || lan.set_main(peer_id))
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]

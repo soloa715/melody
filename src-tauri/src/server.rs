@@ -24,7 +24,9 @@ use axum::{
 };
 use futures_util::TryStreamExt;
 use serde::Deserialize;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
 use tower::ServiceExt;
 use tower_http::{cors::CorsLayer, services::ServeDir, services::ServeFile};
 
@@ -39,6 +41,60 @@ struct Ctx {
 struct UriQuery {
     uri: String,
     t: String,
+    /// Different each time a song is loaded; see [`Pin`].
+    n: Option<String>,
+}
+
+/// What a loaded song plays from. The player asks for a song in pieces, and all of them
+/// have to come from the same file, also when a copy of it was saved or the phone went
+/// from Wi-Fi to mobile data in the meantime.
+#[derive(Clone)]
+enum Pin {
+    File(PathBuf),
+    /// The main device sends it.
+    Main,
+    Net {
+        uri: String,
+        small: bool,
+    },
+}
+
+/// The songs loaded last.
+fn pins() -> &'static Mutex<VecDeque<(String, Pin)>> {
+    static P: OnceLock<Mutex<VecDeque<(String, Pin)>>> = OnceLock::new();
+    P.get_or_init(Default::default)
+}
+
+fn pinned(n: Option<&str>) -> Option<Pin> {
+    let pins = pins().lock().unwrap();
+    pins.iter()
+        .find(|(k, _)| Some(k.as_str()) == n)
+        .map(|(_, p)| p.clone())
+}
+
+fn pin(n: Option<&str>, to: Pin) {
+    let Some(n) = n else { return };
+    let mut pins = pins().lock().unwrap();
+    pins.retain(|(k, _)| k != n);
+    pins.push_back((n.to_string(), to));
+    if pins.len() > 20 {
+        pins.pop_front();
+    }
+}
+
+/// Why songs didn't play last time, by the URI the player asked for.
+fn troubles() -> &'static Mutex<HashMap<String, String>> {
+    static T: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    T.get_or_init(Default::default)
+}
+
+pub fn take_trouble(uri: &str) -> Option<String> {
+    troubles().lock().unwrap().remove(uri)
+}
+
+fn trouble(uri: &str, why: String) {
+    log::warn!("can't play {uri}: {why}");
+    troubles().lock().unwrap().insert(uri.to_string(), why);
 }
 
 #[derive(Deserialize)]
@@ -96,31 +152,40 @@ async fn proxy(
 /// Plays a YouTube / yt-dlp song: yt-dlp finds the audio, and this server passes it on
 /// (with Range support, so seeking works). Streams that aren't plain files (HLS, live)
 /// are downloaded by yt-dlp itself and piped through.
-async fn play_ytdlp(ctx: &Ctx, uri: &str, headers: &HeaderMap) -> Response {
+async fn play_ytdlp(ctx: &Ctx, uri: &str, n: Option<&str>, headers: &HeaderMap) -> Response {
     use crate::sources::{catalog, ytdlp};
     // A catalogue song: find a recording of it first.
     let mut found;
     let asked = uri;
-    let mut uri = if catalog::is_find(uri) {
+    let mut small = None;
+    let mut uri = if let Some(Pin::Net { uri, small: s }) = pinned(n) {
+        small = Some(s);
+        found = uri;
+        found.as_str()
+    } else if catalog::is_find(uri) {
         match catalog::source_for(&ctx.db, uri).await {
             Ok(u) => {
                 found = u;
                 found.as_str()
             }
             Err(e) => {
-                log::warn!("no source for {uri}: {e}");
+                trouble(asked, e.to_string());
                 return (StatusCode::BAD_GATEWAY, e.to_string()).into_response();
             }
         }
     } else {
         uri
     };
-    if let Some(path) = crate::audiocache::lookup(uri) {
-        return serve_cached(path, headers).await;
+    if small.is_none() {
+        if let Some(path) = crate::audiocache::lookup(uri) {
+            pin(n, Pin::File(path.clone()));
+            return serve_cached(path, headers).await;
+        }
     }
+    let mut small = small.unwrap_or_else(|| ytdlp::wants_small(uri));
     let mut replaced = false;
     for attempt in 0..2 {
-        let mut got = ytdlp::resolve(uri).await;
+        let mut got = ytdlp::resolve_as(uri, small).await;
         if let (Err(e), true, false) = (&got, catalog::is_find(asked), replaced) {
             // The recording found earlier is gone: play another one.
             let why = e.to_string();
@@ -132,7 +197,8 @@ async fn play_ytdlp(ctx: &Ctx, uri: &str, headers: &HeaderMap) -> Response {
                     Ok(u) => {
                         found = u;
                         uri = found.as_str();
-                        ytdlp::resolve(uri).await
+                        small = ytdlp::wants_small(uri);
+                        ytdlp::resolve_as(uri, small).await
                     }
                     Err(e) => Err(e),
                 };
@@ -141,7 +207,7 @@ async fn play_ytdlp(ctx: &Ctx, uri: &str, headers: &HeaderMap) -> Response {
         let s = match got {
             Ok(s) => s,
             Err(e) => {
-                log::warn!("yt-dlp can't play {uri}: {e}");
+                trouble(asked, e.to_string());
                 return (StatusCode::BAD_GATEWAY, e.to_string()).into_response();
             }
         };
@@ -152,16 +218,41 @@ async fn play_ytdlp(ctx: &Ctx, uri: &str, headers: &HeaderMap) -> Response {
         let refused = matches!(r.status().as_u16(), 403 | 404 | 410);
         // An expired or refused address: ask yt-dlp again once.
         if attempt == 0 && refused {
+            #[cfg(not(target_os = "android"))]
+            if s.quick {
+                crate::sources::quick::refused(uri);
+            }
             ytdlp::forget_stream(uri);
             continue;
         }
         // Still refused (YouTube sometimes won't hand the address to anyone but
         // yt-dlp's own downloader): let yt-dlp fetch it and pass the audio through.
         if refused {
-            log::warn!("audio host refused {uri}; letting yt-dlp download it");
+            trouble(
+                asked,
+                format!(
+                    "YouTube refused to send the audio ({})",
+                    r.status().as_u16()
+                ),
+            );
             return pipe(&s).await;
         }
-        if r.status().is_success() && s.duration > 0.0 {
+        if r.status().is_success() {
+            pin(
+                n,
+                Pin::Net {
+                    uri: uri.to_string(),
+                    small,
+                },
+            );
+        } else if r.status() != StatusCode::RANGE_NOT_SATISFIABLE {
+            trouble(
+                asked,
+                format!("the audio didn't come ({})", r.status().as_u16()),
+            );
+        }
+        // The copy for the cache is a second download, so not on mobile data.
+        if r.status().is_success() && s.duration > 0.0 && !ytdlp::saving_data() {
             crate::audiocache::fill(
                 ctx.http.clone(),
                 uri.to_string(),
@@ -213,20 +304,144 @@ async fn pipe(s: &crate::sources::ytdlp::Stream) -> Response {
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
+fn art_dir() -> &'static OnceLock<PathBuf> {
+    static D: OnceLock<PathBuf> = OnceLock::new();
+    &D
+}
+
+/// A song or cover for a paired device that plays from this one. Only what's in the
+/// library or comes from a music site: never a path or web address it names.
+pub async fn for_peer(
+    db: &crate::sources::SharedDb,
+    http: &reqwest::Client,
+    uri: &str,
+    n: Option<&str>,
+    headers: &HeaderMap,
+) -> Response {
+    if let Some(id) = uri.strip_prefix("main://song/") {
+        let track = db.lock().unwrap().track(id).ok().flatten();
+        return match track.filter(|t| t.source == "local") {
+            Some(t) => serve_cached(t.uri.into(), headers).await,
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
+    if let Some(name) = uri.strip_prefix("main://art/") {
+        let plain = !name.is_empty() && !name.contains(['/', '\\', ':']) && !name.starts_with('.');
+        return match art_dir().get().filter(|_| plain) {
+            Some(dir) => {
+                let req = Request::builder().uri("/").body(Body::empty());
+                match ServeFile::new(dir.join(name)).oneshot(req.unwrap()).await {
+                    Ok(r) => r.into_response(),
+                    Err(_) => StatusCode::NOT_FOUND.into_response(),
+                }
+            }
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
+    if uri.starts_with("http:") || uri.starts_with("https:") || !uri.contains(':') {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let ctx = Ctx {
+        token: String::new(),
+        http: http.clone(),
+        db: db.clone(),
+    };
+    play_uri(&ctx, uri, n, headers).await
+}
+
+/// Songs that didn't play from the main device; this one finds them by itself.
+fn not_from_main() -> &'static Mutex<std::collections::HashSet<String>> {
+    static S: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// Notes that a song's audio from the main device didn't play. Answers whether another
+/// try can help.
+pub fn main_failed(uri: &str) -> bool {
+    if uri.starts_with("main://") {
+        return crate::sync::hub().is_some_and(|h| h.lan.main_song(uri, None).is_some());
+    }
+    not_from_main().lock().unwrap().insert(uri.to_string());
+    true
+}
+
+/// Asks the main device for a song, if this one plays from another.
+async fn from_main(ctx: &Ctx, uri: &str, n: Option<&str>, headers: &HeaderMap) -> Option<Response> {
+    if not_from_main().lock().unwrap().contains(uri) {
+        return None;
+    }
+    let (url, extra) = crate::sync::hub()?.lan.main_song(uri, n)?;
+    // It may have to find the song first, but this device can do that too.
+    let wait = std::time::Duration::from_secs(20);
+    let r = tokio::time::timeout(wait, forward(&ctx.http, &url, headers, &extra)).await;
+    r.ok()
+        .filter(|r| r.status().is_success() || r.status() == StatusCode::RANGE_NOT_SATISFIABLE)
+}
+
+/// Has the main device get a song ready. Answers false when this one plays by itself.
+pub async fn warm_main(http: &reqwest::Client, uri: &str) -> bool {
+    let Some((url, extra)) = crate::sync::hub().and_then(|h| h.lan.main_song(uri, None)) else {
+        return false;
+    };
+    let mut req = http.get(url).header(header::RANGE, "bytes=0-0");
+    for (k, v) in extra {
+        req = req.header(k, v);
+    }
+    req.send().await.is_ok_and(|r| r.status().is_success())
+}
+
 async fn stream(State(ctx): State<Ctx>, Query(q): Query<UriQuery>, headers: HeaderMap) -> Response {
     if q.t != ctx.token {
         return StatusCode::FORBIDDEN.into_response();
     }
-    if let Some(path) = crate::downloads::lookup(&q.uri) {
-        return serve_cached(path, &headers).await;
+    let n = q.n.as_deref();
+    match pinned(n) {
+        Some(Pin::File(path)) if path.is_file() => return serve_cached(path, &headers).await,
+        Some(Pin::Net { .. }) => {}
+        Some(Pin::Main) => {
+            let r = from_main(&ctx, &q.uri, n, &headers).await;
+            return r.unwrap_or_else(|| {
+                trouble(&q.uri, "the main device stopped sending it".into());
+                StatusCode::BAD_GATEWAY.into_response()
+            });
+        }
+        _ => {
+            if let Some(path) = crate::downloads::lookup(&q.uri) {
+                pin(n, Pin::File(path.clone()));
+                return serve_cached(path, &headers).await;
+            }
+            if let Some(r) = from_main(&ctx, &q.uri, n, &headers).await {
+                pin(n, Pin::Main);
+                return r;
+            }
+        }
     }
-    if crate::sources::ytdlp::handles(&q.uri) || crate::sources::catalog::is_find(&q.uri) {
-        return play_ytdlp(&ctx, &q.uri, &headers).await;
+    if q.uri.starts_with("main://") {
+        trouble(&q.uri, "the main device isn't connected".into());
+        return StatusCode::BAD_GATEWAY.into_response();
     }
-    match crate::sources::resolve(&ctx.db, &ctx.http, &q.uri).await {
-        Ok(url) => forward(&ctx.http, &url, &headers, &[]).await,
+    play_uri(&ctx, &q.uri, n, &headers).await
+}
+
+/// Plays a song that isn't a file here.
+async fn play_uri(ctx: &Ctx, uri: &str, n: Option<&str>, headers: &HeaderMap) -> Response {
+    match pinned(n) {
+        Some(Pin::File(path)) if path.is_file() => return serve_cached(path, headers).await,
+        Some(Pin::Net { .. }) => {}
+        _ => {
+            if let Some(path) = crate::downloads::lookup(uri) {
+                pin(n, Pin::File(path.clone()));
+                return serve_cached(path, headers).await;
+            }
+        }
+    }
+    if crate::sources::ytdlp::handles(uri) || crate::sources::catalog::is_find(uri) {
+        return play_ytdlp(ctx, uri, n, headers).await;
+    }
+    match crate::sources::resolve(&ctx.db, &ctx.http, uri).await {
+        Ok(url) => forward(&ctx.http, &url, headers, &[]).await,
         Err(e) => {
-            log::warn!("can't resolve {}: {e}", q.uri);
+            log::warn!("can't resolve {uri}: {e}");
             StatusCode::NOT_FOUND.into_response()
         }
     }
@@ -309,6 +524,7 @@ pub async fn start(
 ) -> anyhow::Result<u16> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
+    let _ = self::art_dir().set(art_dir.clone());
     let app = router(token, art_dir, http, db);
     tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {
@@ -355,6 +571,19 @@ fn router(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loaded_song_stays_with_its_file() {
+        assert!(pinned(None).is_none());
+        pin(Some("a"), Pin::File("one".into()));
+        pin(Some("a"), Pin::File("two".into()));
+        assert!(matches!(pinned(Some("a")), Some(Pin::File(p)) if p.to_str() == Some("two")));
+        pin(None, Pin::File("three".into()));
+        for i in 0..20 {
+            pin(Some(&i.to_string()), Pin::File("x".into()));
+        }
+        assert!(pinned(Some("a")).is_none() && pinned(Some("19")).is_some());
+    }
 
     #[tokio::test]
     async fn serves_files_with_range_and_rejects_bad_tokens() {

@@ -43,6 +43,27 @@ export interface Page {
   description: string | null;
 }
 
+/** Lyrics in another language and in Latin letters, line by line. */
+export interface Translated {
+  from: string;
+  lines: string[];
+  latin: string[];
+}
+
+/** Why a song didn't play, and whether to load it again. */
+export interface SongTrouble {
+  playable: boolean;
+  why: string;
+  /** Nothing from the internet plays right now. */
+  everything: boolean;
+}
+
+export interface BackgroundOptions {
+  /** When closing the window leaves Melody playing in the tray. */
+  close: 'playing' | 'always' | 'never';
+  autostart: boolean;
+}
+
 export interface SearchResults {
   tracks: Track[];
   items: Item[];
@@ -143,6 +164,8 @@ export interface SyncPeer {
   last_sync: number | null;
   error: string | null;
   now: SyncNow | null;
+  /** It's a main device: others may play its songs. */
+  shares: boolean;
 }
 
 export interface SyncStatus {
@@ -150,6 +173,10 @@ export interface SyncStatus {
     enabled: boolean;
     id: string;
     name: string;
+    /** This is the main device, whose songs the paired ones may play. */
+    sharing: boolean;
+    /** The paired device this one plays from. */
+    main: string | null;
     code: string | null;
     code_seconds: number;
     peers: SyncPeer[];
@@ -338,6 +365,9 @@ export interface PhoneNowPlaying {
   title: string;
   artist: string;
   playing: boolean;
+  favorite?: boolean;
+  shuffle?: boolean;
+  karaoke?: boolean;
   stop?: boolean;
   /** A cover address the phone can load (https or Melody's local server). */
   art?: string | null;
@@ -385,13 +415,16 @@ export async function initServer() {
 const base = () => `http://127.0.0.1:${server.port}`;
 
 /** The URL the audio element should play for a track. */
+let loads = 0;
+
+/** The address the player gets a song from; new each time, so one load stays one file. */
 export function streamUrl(t: Track): string {
   if (!isTauri) return t.uri;
   const tok = `&t=${server.token}`;
   if (t.source === 'local') return `${base()}/file?path=${encodeURIComponent(t.uri)}${tok}`;
   // Plain web URLs go through the proxy (for CORS); logical ones (subsonic://…) get resolved.
   const route = /^https?:/.test(t.uri) ? 'proxy?url' : 'stream?uri';
-  return `${base()}/${route}=${encodeURIComponent(t.uri)}${tok}`;
+  return `${base()}/${route}=${encodeURIComponent(t.uri)}${tok}&n=${Date.now()}-${++loads}`;
 }
 
 export function artUrl(art: string | null | undefined): string | null {
@@ -476,6 +509,23 @@ export const api = {
   getArtists: () => call<Artist[]>('get_artists'),
   getArtistTracks: (artist: string) => call<Track[]>('get_artist_tracks', { artist }),
   getHome: () => call<Home>('get_home'),
+  newReleases: () => call<Item[]>('new_releases'),
+  /** How playlists look, as [playlist id, JSON]. */
+  getLooks: () => call<[string, string][]>('get_looks'),
+  setLook: (id: string, look: string) => call<void>('set_look', { id, look }),
+  translateLyrics: (lines: string[], to: string) =>
+    call<Translated>('translate_lyrics', { lines, to }),
+  /** Answers whether the phone is on mobile data. */
+  setDataSaver: (on: boolean) => call<boolean>('set_data_saver', { on }),
+  traySong: (song: string, playing: boolean) => call<void>('tray_song', { song, playing }),
+  backgroundOptions: () => call<BackgroundOptions>('background_options'),
+  setBackgroundOptions: (options: BackgroundOptions) =>
+    call<void>('set_background_options', { options }),
+  /** The player hears button presses from now on. */
+  playerReady: () => call<void>('player_ready'),
+  phoneCarLibrary: (json: string) => call<void>('phone_car_library', { json }),
+  /** Whether the car may open Melody; `ask` shows the phone's setting for it. */
+  phoneCarStart: (ask: boolean) => call<boolean>('phone_car_start', { ask }),
   getFavorites: () => call<Track[]>('get_favorites'),
   setFavorite: (id: string, favorite: boolean) => call<void>('set_favorite', { id, favorite }),
   recordPlay: (track: Track) => call<void>('record_track_play', { track }),
@@ -530,6 +580,8 @@ export const api = {
   ytdlpSetPath: (path: string) => call<YtdlpStatus>('ytdlp_set_path', { path }),
   ytdlpOpen: (url: string) => call<Track[]>('ytdlp_open', { url }),
   ytdlpRadio: (uri: string) => call<Track[]>('ytdlp_radio', { uri }),
+  /** Gets another address for a song that didn't play; `again` also another recording. */
+  songFailed: (uri: string, again: boolean) => call<SongTrouble>('song_failed', { uri, again }),
   ytdlpCheck: (uri: string) => call<void>('ytdlp_check', { uri }),
   ytdlpPrefetch: (uris: string[]) => call<void>('ytdlp_prefetch', { uris }),
   catalogSearch: (query: string) => call<SearchResults>('catalog_search', { query }),
@@ -608,6 +660,8 @@ export const api = {
     call<FoundLyrics>('choose_lyrics', { trackId, id }),
   syncStatus: () => call<SyncStatus>('sync_status'),
   syncSetLan: (on: boolean) => call<void>('sync_set_lan', { on }),
+  syncShare: (on: boolean) => call<void>('sync_share', { on }),
+  syncMain: (peerId: string | null) => call<void>('sync_main', { peerId }),
   syncSetName: (name: string) => call<void>('sync_set_name', { name }),
   syncSetNow: (now: SyncNow | null) => call<void>('sync_set_now', { now }),
   syncPairCode: () => call<string>('sync_pair_code'),

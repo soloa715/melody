@@ -8,7 +8,9 @@ use crate::sources::links::Entry;
 /// Lowercases and strips the parts that differ between catalogues: bracketed notes,
 /// "feat." credits, " - 2011 Remaster" suffixes and punctuation.
 pub fn normalize(s: &str) -> String {
-    let mut s = s.to_lowercase();
+    use unicode_normalization::UnicodeNormalization;
+    // An accent can be a character of its own, which would split the word.
+    let mut s = s.nfc().collect::<String>().to_lowercase();
     // Drop bracketed parts: (feat. X), [Live], (Remastered 2009)…
     let mut out = String::with_capacity(s.len());
     let mut depth = 0i32;

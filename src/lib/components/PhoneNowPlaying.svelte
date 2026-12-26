@@ -12,7 +12,8 @@
   import { player } from '../player.svelte';
   import { songLyrics } from '../songLyrics.svelte';
   import { speech } from '../speech.svelte';
-  import { menu, nav, settings, trackMenu } from '../state.svelte';
+  import { goToArtist, menu, nav, settings, trackMenu } from '../state.svelte';
+  import { translation } from '../translation.svelte';
   import { drag, haptic, ms, type DragInfo } from '../ui.svelte';
   import Cover from './Cover.svelte';
   import Heart from './Heart.svelte';
@@ -94,6 +95,28 @@
   function more(e: MouseEvent) {
     if (!t) return;
     const lyricItems = [
+      ...(songLyrics.lyrics
+        ? [
+            {
+              label: 'Translate lyrics',
+              submenu: translation.menu().map((i) => ({
+                ...i,
+                action: () => ((view = 'lyrics'), i.action?.()),
+              })),
+            },
+          ]
+        : []),
+      ...(deck.peer
+        ? []
+        : [
+            {
+              label: player.fx.karaoke > 0 ? 'Turn karaoke off' : 'Karaoke: turn the singer down',
+              action: () => {
+                player.setKaraoke(player.fx.karaoke > 0 ? 0 : 1);
+                if (player.fx.karaoke > 0) view = 'lyrics';
+              },
+            },
+          ]),
       { label: 'Choose other lyrics', action: () => ((view = 'lyrics'), songLyrics.startPick()) },
       { label: 'Edit lyrics', action: () => ((view = 'lyrics'), songLyrics.startEdit()) },
       { label: 'Find lyrics again', action: () => songLyrics.refetch() },
@@ -249,7 +272,7 @@
               <span use:marquee dir="auto">{t.title}</span>
             </h1>
           {/key}
-          <button class="artist" onclick={() => nav.go({ name: 'artist', artist: t.artist })}>
+          <button class="artist" onclick={() => goToArtist(t)}>
             <span dir="auto">{t.artist}</span>
           </button>
         </div>

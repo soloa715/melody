@@ -78,6 +78,13 @@ pub fn lookup(uri: &str) -> Option<PathBuf> {
     None
 }
 
+/// Drops the copy of a song that didn't play.
+pub fn remove(uri: &str) {
+    if let Some(p) = lookup(uri) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
 /// Saves a song in the background, once, unless it's already cached.
 pub fn fill(
     http: reqwest::Client,

@@ -29,6 +29,44 @@ use tokio::process::Command;
 pub const AUDIO_FORMAT: &str = "bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/\
 bestaudio/best[protocol^=http]/best";
 
+/// The same with the smallest file, to save mobile data.
+pub const SMALL_FORMAT: &str = "worstaudio[protocol^=http][ext=m4a]/worstaudio[protocol^=http]/\
+worstaudio/bestaudio/best";
+
+static SAVE_DATA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether songs should come in lower quality now (mobile data with the data saver on).
+pub fn saving_data() -> bool {
+    SAVE_DATA.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_saving_data(on: bool) {
+    SAVE_DATA.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Songs whose small file didn't play, so they come in normal quality from now on.
+fn careful() -> &'static Mutex<std::collections::HashSet<String>> {
+    static C: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// After this many of them, small files are given up until Melody starts again.
+const SMALL_FAILURES: usize = 3;
+
+/// A song's audio didn't play: forgets its address and doesn't ask for a small file again.
+pub fn didnt_play(uri: &str) {
+    forget_stream(uri);
+    if saving_data() {
+        careful().lock().unwrap().insert(uri.to_string());
+    }
+}
+
+/// Whether to ask for the small file of a song.
+pub fn wants_small(uri: &str) -> bool {
+    let c = careful().lock().unwrap();
+    saving_data() && c.len() < SMALL_FAILURES && !c.contains(uri)
+}
+
 /// yt-dlp releases older than this don't know the JavaScript runtime options.
 const EJS_VERSION: &str = "2025.11.12";
 
@@ -98,7 +136,7 @@ fn which(name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-fn command(program: &Path) -> Command {
+pub(super) fn command(program: &Path) -> Command {
     let mut c = Command::new(program);
     c.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -813,6 +851,8 @@ pub struct Stream {
     pub ext: String,
     /// Seconds, 0 when unknown; used to check that a found song is the right one.
     pub duration: f64,
+    /// Found by the quick way (see quick.rs), which yt-dlp can still do over.
+    pub quick: bool,
 }
 
 pub fn mime_for(ext: &str) -> &'static str {
@@ -850,19 +890,29 @@ pub fn stream_of(v: &Value, page: &str) -> Result<Stream> {
         page: page.to_string(),
         ext: s(v, "ext").unwrap_or("bin").to_string(),
         duration: v.get("duration").and_then(Value::as_f64).unwrap_or(0.0),
+        quick: false,
     })
 }
 
 type Slot = Arc<tokio::sync::OnceCell<std::result::Result<(Stream, Instant), String>>>;
 
-fn streams() -> &'static Mutex<HashMap<String, Slot>> {
-    static S: OnceLock<Mutex<HashMap<String, Slot>>> = OnceLock::new();
+/// By track URI and whether it's the small file.
+type Streams = HashMap<(String, bool), Slot>;
+
+fn streams() -> &'static Mutex<Streams> {
+    static S: OnceLock<Mutex<Streams>> = OnceLock::new();
     S.get_or_init(Default::default)
 }
 
 /// Finds the audio for a track URI. Answers are cached for a while, and requests for
 /// the same song at the same moment (preloading, seeking) share one yt-dlp run.
 pub async fn resolve(uri: &str) -> Result<Stream> {
+    resolve_as(uri, wants_small(uri)).await
+}
+
+/// The same for the `small` file or the normal one. A song that is playing has to stay
+/// with the one it began with.
+pub async fn resolve_as(uri: &str, small: bool) -> Result<Stream> {
     let page = page_url(uri).ok_or_else(|| anyhow!("not a yt-dlp song"))?;
     loop {
         let slot = {
@@ -872,16 +922,20 @@ pub async fn resolve(uri: &str) -> Result<Stream> {
                 Some(Err(_)) => false,
                 None => true,
             });
-            map.entry(uri.to_string()).or_default().clone()
+            map.entry((uri.to_string(), small)).or_default().clone()
         };
         let got = slot
             .get_or_init(|| async {
                 #[cfg(target_os = "android")]
                 {
-                    let v = android("resolve", serde_json::json!({ "url": page }))
+                    let v = android("resolve", serde_json::json!({ "url": page, "low": small }))
                         .await
                         .map_err(|e| e.to_string())?;
                     let stream = stream_of(&v, &page).map_err(|e| e.to_string())?;
+                    return Ok((stream, Instant::now()));
+                }
+                #[cfg(not(target_os = "android"))]
+                if let Some(stream) = super::quick::resolve(uri, &page, small).await {
                     return Ok((stream, Instant::now()));
                 }
                 #[allow(unreachable_code)]
@@ -894,7 +948,7 @@ pub async fn resolve(uri: &str) -> Result<Stream> {
                         "--extractor-args".into(),
                         "youtube:skip=dash,translated_subs".into(),
                         "-f".into(),
-                        AUDIO_FORMAT.into(),
+                        if small { SMALL_FORMAT } else { AUDIO_FORMAT }.into(),
                         "--".into(),
                         page.clone(),
                     ],
@@ -947,7 +1001,7 @@ fn friendly_android_error(e: &str) -> String {
 
 /// Drops a cached address (it expired or the server refused it).
 pub fn forget_stream(uri: &str) {
-    streams().lock().unwrap().remove(uri);
+    streams().lock().unwrap().retain(|(u, _), _| u != uri);
 }
 
 /// Streams a song that isn't a plain file (HLS, live) through yt-dlp itself.
@@ -1115,6 +1169,21 @@ fn unzip_one(zip: &[u8], name: &str) -> Result<Vec<u8>> {
 
 fn no_assets() -> anyhow::Error {
     anyhow!("Automatic install isn't available on this system. Install yt-dlp yourself and pick it in Settings.")
+}
+
+/// The Deno that runs Melody's YouTube script, and the script itself, which came inside
+/// the installer.
+#[cfg(not(target_os = "android"))]
+pub async fn quick_tools() -> Option<(PathBuf, PathBuf)> {
+    let deno = tools().await.deno?;
+    let c = config().lock().unwrap();
+    let script = c
+        .bundled
+        .iter()
+        .chain([&c.dir])
+        .map(|d| d.join("youtube.js"))
+        .find(|p| p.is_file())?;
+    Some((deno, script))
 }
 
 fn own_dir() -> Result<PathBuf> {

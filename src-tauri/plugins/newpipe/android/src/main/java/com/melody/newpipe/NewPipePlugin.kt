@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.media.AudioManager
+import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.view.View
@@ -39,6 +40,22 @@ class OpenArgs {
 @InvokeArg
 class UrlArgs {
   lateinit var url: String
+  var low: Boolean = false
+}
+
+@InvokeArg
+class CarLibraryArgs {
+  lateinit var json: String
+}
+
+@InvokeArg
+class CarStartArgs {
+  var ask: Boolean = false
+}
+
+@InvokeArg
+class ShareArgs {
+  var on: Boolean = false
 }
 
 @InvokeArg
@@ -56,6 +73,9 @@ class NowPlayingArgs {
   var title: String = ""
   var artist: String = ""
   var playing: Boolean = false
+  var favorite: Boolean = false
+  var shuffle: Boolean = false
+  var karaoke: Boolean = false
   var stop: Boolean = false
   var art: String? = null
   var duration: Double = 0.0
@@ -85,6 +105,17 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     webView.settings.mediaPlaybackRequiresUserGesture = false
     keepClearOfSystemBars(webView)
     hearOtherDevices()
+    takeAction(activity.intent)
+  }
+
+  override fun onNewIntent(intent: Intent) = takeAction(intent)
+
+  /** Melody was opened by a button of its widget. */
+  private fun takeAction(intent: Intent?) {
+    intent?.getStringExtra(Actions.EXTRA)?.let {
+      intent.removeExtra(Actions.EXTRA)
+      Actions.push(it)
+    }
   }
 
   /** Without this lock many phones drop the broadcasts Melody devices find each other by. */
@@ -155,7 +186,7 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun resolve(invoke: Invoke) {
     val a = invoke.parseArgs(UrlArgs::class.java)
-    answer(invoke) { Extract.resolve(a.url) }
+    answer(invoke) { Extract.resolve(a.url, a.low) }
   }
 
   /** Asks for the music-library (and, on Android 13+, notification) permission. */
@@ -214,6 +245,64 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** Whether the internet connection is one that's paid by use, such as mobile data. */
+  @Command
+  fun network(invoke: Invoke) {
+    val m = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val out = JSObject()
+    out.put("metered", m.isActiveNetworkMetered)
+    invoke.resolve(out)
+  }
+
+  /** The lists Android Auto shows. */
+  @Command
+  fun carLibrary(invoke: Invoke) {
+    val a = invoke.parseArgs(CarLibraryArgs::class.java)
+    pool.execute {
+      try {
+        CarLibrary.save(activity.applicationContext, a.json)
+        activity.runOnUiThread { PlaybackService.libraryChanged() }
+        invoke.resolve()
+      } catch (e: Exception) {
+        invoke.reject(e.message ?: "car library")
+      }
+    }
+  }
+
+  /** Whether the car may open Melody; with `ask`, shows the phone's setting for it. */
+  @Command
+  fun carStart(invoke: Invoke) {
+    val a = invoke.parseArgs(CarStartArgs::class.java)
+    if (a.ask) {
+      try {
+        activity.startActivity(
+          Intent(
+            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            android.net.Uri.parse("package:${activity.packageName}"),
+          )
+        )
+      } catch (e: Exception) {
+        return invoke.reject("This phone has no such setting")
+      }
+    }
+    val out = JSObject()
+    out.put("allowed", android.provider.Settings.canDrawOverlays(activity))
+    invoke.resolve(out)
+  }
+
+  /** Keeps Melody awake for the devices that play from this phone. */
+  @Command
+  fun share(invoke: Invoke) {
+    val a = invoke.parseArgs(ShareArgs::class.java)
+    try {
+      val ctx = activity.applicationContext
+      if (a.on) ShareService.start(ctx) else ShareService.stop(ctx)
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject(e.message ?: "sharing")
+    }
+  }
+
   /** Waits for the next button press in the notification or on a headset. */
   @Command
   fun nextAction(invoke: Invoke) {
@@ -234,6 +323,9 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
       .putExtra("title", a.title)
       .putExtra("artist", a.artist)
       .putExtra("playing", a.playing)
+      .putExtra("favorite", a.favorite)
+      .putExtra("shuffle", a.shuffle)
+      .putExtra("karaoke", a.karaoke)
       .putExtra("art", a.art)
       .putExtra("duration", (a.duration * 1000).toLong())
       .putExtra("position", (a.position * 1000).toLong())

@@ -1,15 +1,22 @@
 <script lang="ts">
   // The lyrics of the playing song, or what to do when there are none.
+  import { untrack } from 'svelte';
   import { isLive } from '../api';
   import { formatTime } from '../format';
   import { deck } from '../deck.svelte';
   import { songLyrics as s } from '../songLyrics.svelte';
   import { nav, settings } from '../state.svelte';
   import { speech } from '../speech.svelte';
+  import { translation } from '../translation.svelte';
   import LyricView from './LyricView.svelte';
 
   let t = $derived(deck.current);
   $effect(() => s.follow(t?.id));
+  $effect(() => {
+    void [settings.lyricLanguage, settings.lyricLatin];
+    const lyrics = s.lyrics;
+    untrack(() => translation.follow(lyrics));
+  });
 
   function openSettings() {
     nav.go({ name: 'settings', page: 'lyrics' });
@@ -97,6 +104,15 @@
           >
           <button class="btn small" onclick={() => s.timed?.undo()}>Undo</button>
           <button class="btn small" onclick={() => (s.timed = null)}>OK</button>
+        </div>
+      {:else if translation.error || (translation.busy && translation.on)}
+        <div class="bar" role="status">
+          <span>{translation.error || 'Translating…'}</span>
+          {#if translation.error}
+            <button class="btn small" onclick={() => translation.follow(s.lyrics, true)}
+              >Try again</button
+            >
+          {/if}
         </div>
       {:else if !s.lyrics.synced}
         <div class="bar">

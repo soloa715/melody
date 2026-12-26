@@ -42,6 +42,12 @@ pub fn hub() -> Option<&'static Hub> {
     HUB.get()
 }
 
+#[cfg(test)]
+pub fn set_test_hub(lan: std::sync::Arc<lan::Lan>, db: std::sync::Arc<std::sync::Mutex<Db>>) {
+    let drive = drive::Drive::new(db, None, reqwest::Client::new(), lan.clone());
+    let _ = HUB.set(Hub { lan, drive });
+}
+
 /// Starts syncing over Wi-Fi and Google Drive.
 pub fn start(
     db: std::sync::Arc<std::sync::Mutex<Db>>,
@@ -73,11 +79,19 @@ pub fn changed() {
 /// Plays older than this aren't sent (they've had plenty of time to sync).
 const PLAY_WINDOW: i64 = 60 * 24 * 3600;
 
+/// Songs of the main device's own files, on a device that plays from it (see `lan`).
+/// They go by title and artist like files here, and never travel on to other devices.
+pub const MAIN: &str = "main";
+
+fn is_file(source: &str) -> bool {
+    source == "local" || source == MAIN
+}
+
 /// How a track is named between devices. Online songs share their id on every device
 /// (it comes from their address); files on disk are matched by title and artist, since
 /// each device keeps them in a different folder.
 pub fn track_ref(t: &Track) -> String {
-    if t.source == "local" {
+    if is_file(&t.source) {
         local_ref(&t.title, &t.artist)
     } else {
         format!("id:{}", t.id)
@@ -105,6 +119,14 @@ pub struct SyncPlaylist {
 pub struct Mark {
     pub key: String,
     pub on: bool,
+    pub at: i64,
+}
+
+/// How a playlist looks, by its id.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Look {
+    pub key: String,
+    pub value: String,
     pub at: i64,
 }
 
@@ -187,17 +209,17 @@ impl NowPlaying {
 /// Makes another device's queue playable here. Files on its disk aren't on this one, so
 /// they become this device's own copy of the song or, without one, a search for it.
 pub fn localize(db: &Db, queue: &mut [Track]) {
-    if !queue.iter().any(|t| t.source == "local") {
+    if !queue.iter().any(|t| is_file(&t.source)) {
         return;
     }
     let mine: HashMap<String, Track> = db
         .tracks()
         .unwrap_or_default()
         .into_iter()
-        .filter(|t| t.source == "local")
+        .filter(|t| is_file(&t.source))
         .map(|t| (track_ref(&t), t))
         .collect();
-    for t in queue.iter_mut().filter(|t| t.source == "local") {
+    for t in queue.iter_mut().filter(|t| is_file(&t.source)) {
         *t = match mine.get(&track_ref(t)) {
             Some(m) => m.clone(),
             None => {
@@ -229,6 +251,9 @@ pub struct Doc {
     pub playlists: Vec<SyncPlaylist>,
     /// Deleted playlists: id and when.
     pub deleted: Vec<Mark>,
+    /// How playlists look (pinned, folder, cover), as JSON. Older versions don't have it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<Look>,
     /// (track ref, unix seconds)
     pub plays: Vec<(String, i64)>,
     #[serde(default)]
@@ -287,7 +312,7 @@ pub fn build(db: &Db, now_playing: Option<NowPlaying>) -> Result<Doc> {
 
     let mut tracks: Vec<Track> = all
         .iter()
-        .filter(|t| t.source != "local")
+        .filter(|t| !is_file(&t.source))
         .map(|t| Track {
             art: web_art(t),
             // Counts are per device; plays travel separately.
@@ -345,6 +370,13 @@ pub fn build(db: &Db, now_playing: Option<NowPlaying>) -> Result<Doc> {
         .collect();
     deleted.sort_by(|a, b| a.key.cmp(&b.key));
 
+    let mut looks: Vec<Look> = db
+        .marks("look")?
+        .into_iter()
+        .map(|(key, value, at)| Look { key, value, at })
+        .collect();
+    looks.sort_by(|a, b| a.key.cmp(&b.key));
+
     let since = now() - PLAY_WINDOW;
     let mut st = db
         .conn
@@ -365,6 +397,7 @@ pub fn build(db: &Db, now_playing: Option<NowPlaying>) -> Result<Doc> {
         favorites,
         playlists,
         deleted,
+        looks,
         plays,
         now: now_playing,
     })
@@ -392,7 +425,7 @@ pub fn merge(db: &mut Db, doc: &Doc) -> Result<Changes> {
 
     // Online songs this device doesn't have yet. Known songs only gain a missing cover.
     for t in &doc.tracks {
-        if t.source == "local" {
+        if is_file(&t.source) {
             continue;
         }
         let added = tx.execute(
@@ -443,7 +476,7 @@ pub fn merge(db: &mut Db, doc: &Doc) -> Result<Changes> {
             ))
         })?;
         for (id, source, title, artist) in rows.flatten() {
-            let key = if source == "local" {
+            let key = if is_file(&source) {
                 local_ref(&title, &artist)
             } else {
                 format!("id:{id}")
@@ -530,8 +563,19 @@ pub fn merge(db: &mut Db, doc: &Doc) -> Result<Changes> {
                 |r| r.get(0),
             )
             .optional()?;
-        if mine.is_some_and(|m| m >= p.updated_at) {
+        if mine.is_some_and(|m| m > p.updated_at) {
             continue;
+        }
+        if mine == Some(p.updated_at) {
+            // The same version, but songs of it may only have turned up here since.
+            let mut st =
+                tx.prepare("SELECT track_id FROM playlist_tracks WHERE playlist_id = ?")?;
+            let have: HashSet<String> = st
+                .query_map([&p.id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            if (p.items.iter().filter_map(|r| resolve(r))).all(|id| have.contains(&id)) {
+                continue;
+            }
         }
         // Keep this device's songs that the other device can't name (files only here
         // keep their place at the end), so a sync never loses songs.
@@ -551,7 +595,7 @@ pub fn merge(db: &mut Db, doc: &Doc) -> Result<Changes> {
                 ))
             })?;
             for (id, source, title, artist) in rows.flatten() {
-                if source == "local" && !theirs.contains(local_ref(&title, &artist).as_str()) {
+                if is_file(&source) && !theirs.contains(local_ref(&title, &artist).as_str()) {
                     items.push(id);
                 }
             }
@@ -569,6 +613,16 @@ pub fn merge(db: &mut Db, doc: &Doc) -> Result<Changes> {
             )?;
         }
         ch.playlists += 1;
+    }
+
+    // Looks: the newest wins.
+    for l in &doc.looks {
+        ch.playlists += tx.execute(
+            "INSERT INTO sync_marks(kind, key, value, at) VALUES ('look', ?1, ?2, ?3)
+             ON CONFLICT(kind, key) DO UPDATE SET value = excluded.value, at = excluded.at
+             WHERE excluded.at > sync_marks.at",
+            params![l.key, l.value, l.at],
+        )?;
     }
 
     // Plays: add the ones this device hasn't recorded.
@@ -666,6 +720,18 @@ mod tests {
 
         // Merging again changes nothing.
         assert!(!merge(&mut phone, &doc).unwrap().any());
+    }
+
+    #[test]
+    fn playlist_looks_travel_and_the_newest_wins() {
+        let mut pc = device("pc");
+        let mut phone = device("phone");
+        pc.set_mark("look", "p1", "{\"pinned\":true}", 10).unwrap();
+        assert!(merge(&mut phone, &build(&pc, None).unwrap()).unwrap().any());
+        phone.set_mark("look", "p1", "{}", 20).unwrap();
+        assert!(!merge(&mut phone, &build(&pc, None).unwrap()).unwrap().any());
+        merge(&mut pc, &build(&phone, None).unwrap()).unwrap();
+        assert_eq!(pc.marks("look").unwrap()[0].1, "{}");
     }
 
     #[test]

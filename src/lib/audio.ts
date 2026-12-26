@@ -42,6 +42,8 @@ export interface AudioSettings {
   vibe: boolean;
   /** Keep playing similar songs when a playlist or album ends. */
   autoDj: boolean;
+  /** Karaoke: how much of the voice is taken out, 0 (off) to 1. */
+  karaoke: number;
 }
 
 export const DEFAULT_AUDIO: AudioSettings = {
@@ -51,12 +53,13 @@ export const DEFAULT_AUDIO: AudioSettings = {
   preamp: 0,
   crossfade: 0,
   gapless: true,
-  replayGain: 'off',
+  replayGain: 'track',
   rgPreamp: 0,
   speed: 1,
   visualizer: 'bars',
   vibe: true,
   autoDj: false,
+  karaoke: 0,
 };
 
 const KEY = 'melody.audio';
@@ -65,6 +68,8 @@ export function loadAudio(): AudioSettings {
   try {
     const s = JSON.parse(localStorage.getItem(KEY) ?? '{}');
     const out = { ...DEFAULT_AUDIO, ...s };
+    // Until 0.10 levelling only worked for tagged files and was off unless turned on.
+    if (!('karaoke' in s)) out.replayGain = s.replayGain === 'album' ? 'album' : 'track';
     if (!Array.isArray(out.eq) || out.eq.length !== EQ_FREQUENCIES.length)
       out.eq = DEFAULT_AUDIO.eq.slice();
     return out;
@@ -83,6 +88,10 @@ export function saveAudio(s: AudioSettings) {
 
 export const dbToGain = (db: number) => Math.pow(10, db / 20);
 
+/** ReplayGain aims for a quiet level that leaves room for classical music. This brings
+ *  songs to about where streaming services play them (-14 LUFS). */
+export const LEVEL_BOOST = 4;
+
 /** The volume factor ReplayGain asks for, capped so loud boosts can't clip badly. */
 export function replayGainFactor(
   gains: { track_gain?: number | null; album_gain?: number | null },
@@ -92,7 +101,8 @@ export function replayGainFactor(
   if (mode === 'off') return 1;
   const t = gains.track_gain ?? null;
   const a = gains.album_gain ?? null;
-  const db = (mode === 'album' ? (a ?? t) : (t ?? a)) ?? 0;
+  const gain = mode === 'album' ? (a ?? t) : (t ?? a);
+  const db = gain === null ? 0 : gain + LEVEL_BOOST;
   return Math.min(dbToGain(db + preamp), dbToGain(6));
 }
 

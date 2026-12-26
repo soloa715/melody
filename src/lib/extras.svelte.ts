@@ -111,7 +111,9 @@ let phoneAt = 0;
 /** Keeps the phone's media notification (and with it, background playback) in step. */
 function phoneTick() {
   const t = player.current;
-  const key = t ? `${t.id}|${player.playing}|${Math.round(player.duration)}` : 'off';
+  const key = t
+    ? `${t.id}|${player.playing}|${Math.round(player.duration)}|${t.favorite}|${player.shuffle}|${player.fx.karaoke > 0}`
+    : 'off';
   // Also resend after a seek, so the lock screen's progress bar stays right.
   const expected = player.playing ? phonePos + (Date.now() - phoneAt) / 1000 : phonePos;
   if (key === phoneKey && Math.abs(player.position - expected) < 3) return;
@@ -127,6 +129,9 @@ function phoneTick() {
       title: t.title || 'Unknown song',
       artist: t.artist || '',
       playing: player.playing,
+      favorite: t.favorite,
+      shuffle: player.shuffle,
+      karaoke: player.fx.karaoke > 0,
       art: artUrl(t.art),
       duration: isLive(t) ? 0 : player.duration || t.duration || 0,
       position: player.position,
@@ -134,8 +139,23 @@ function phoneTick() {
     .catch(() => (phoneKey = ''));
 }
 
+// ---------- tray icon ----------
+
+let trayKey = '';
+function trayTick() {
+  const t = player.current;
+  const song = t ? [t.title, t.artist].filter(Boolean).join(' · ') : '';
+  const key = `${song}|${player.playing}`;
+  if (key === trayKey) return;
+  trayKey = key;
+  api.traySong(song, player.playing).catch(() => {});
+}
+
 if (isPhone) setInterval(phoneTick, 1000);
-else if (isTauri) setInterval(discordTick, 1500);
+else if (isTauri) {
+  setInterval(discordTick, 1500);
+  setInterval(trayTick, 700);
+}
 
 // ---------- mini player ----------
 

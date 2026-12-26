@@ -12,15 +12,17 @@
 //!   `POST /state` to devices that aren't watching. One direction is enough for both the
 //!   news and the controls, so a computer whose firewall blocks incoming connections
 //!   still works: commands for it wait in a mailbox its next `/watch` answer carries.
+//! * One device can be the main one, which shares its songs: another device that chose it
+//!   asks for its files with `/files` and plays everything through its `/song`.
 
-use super::{build, localize, merge, Doc, NowPlaying};
+use super::{build, localize, merge, Doc, NowPlaying, MAIN};
 use crate::db::Track;
 use crate::db::{now, Db};
 use axum::{
-    extract::{ConnectInfo, DefaultBodyLimit, State},
+    extract::{ConnectInfo, DefaultBodyLimit, Query, State},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
@@ -76,6 +78,8 @@ pub struct PeerStatus {
     pub last_sync: Option<i64>,
     pub error: Option<String>,
     pub now: Option<NowPlaying>,
+    /// It lets other devices play its songs.
+    pub shares: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -89,6 +93,10 @@ pub struct Status {
     pub enabled: bool,
     pub id: String,
     pub name: String,
+    /// This is the main device: others may play its songs.
+    pub sharing: bool,
+    /// The main device this one plays from.
+    pub main: Option<String>,
     pub code: Option<String>,
     pub code_seconds: u64,
     pub peers: Vec<PeerStatus>,
@@ -117,6 +125,9 @@ struct PeerState {
     sent: Option<String>,
     /// Digest of the peer's doc last merged here.
     got: Option<String>,
+    shares: bool,
+    /// Digest of the peer's files last taken over here.
+    files: Option<String>,
 }
 
 /// What's playing here.
@@ -197,6 +208,8 @@ pub struct Lan {
     name: Mutex<String>,
     port: Mutex<u16>,
     enabled: Mutex<bool>,
+    sharing: Mutex<bool>,
+    main: Mutex<Option<String>>,
     seen: Mutex<HashMap<String, Seen>>,
     code: Mutex<Option<(String, Instant, u32)>>,
     mine: Mutex<Mine>,
@@ -232,6 +245,8 @@ struct ExchangeReq {
     now: Option<NowPlaying>,
     #[serde(default)]
     rev: u64,
+    #[serde(default)]
+    shares: bool,
     /// Google Drive sign-in to share, so it's set up on one device only.
     #[serde(default)]
     drive: Option<super::drive::Account>,
@@ -246,7 +261,29 @@ struct ExchangeRes {
     #[serde(default)]
     rev: u64,
     #[serde(default)]
+    shares: bool,
+    #[serde(default)]
     drive: Option<super::drive::Account>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FilesReq {
+    /// Digest of the list the asking device already has.
+    have: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FilesRes {
+    digest: String,
+    /// Left out when the asking device has this list.
+    tracks: Option<Vec<Track>>,
+}
+
+#[derive(Deserialize)]
+struct SongReq {
+    uri: String,
+    /// Names one loading of a song; see `server::Pin`.
+    n: Option<String>,
 }
 
 fn random_secret() -> String {
@@ -270,11 +307,13 @@ fn save_peers(db: &Db, list: &[Peer]) {
 
 impl Lan {
     pub fn new(db: Arc<Mutex<Db>>, app: Option<AppHandle>, http: reqwest::Client) -> Arc<Self> {
-        let (id, name, enabled) = {
+        let (id, name, enabled, sharing, main) = {
             let d = db.lock().unwrap();
             let (id, name) = super::identity(&d).unwrap_or_default();
             let enabled = d.kv_get("sync_lan").ok().flatten().as_deref() != Some("0");
-            (id, name, enabled)
+            let sharing = d.kv_get("share_songs").ok().flatten().as_deref() == Some("1");
+            let main = d.kv_get("main_device").ok().flatten();
+            (id, name, enabled, sharing, main)
         };
         Arc::new(Self {
             db,
@@ -284,6 +323,8 @@ impl Lan {
             name: Mutex::new(name),
             port: Mutex::new(0),
             enabled: Mutex::new(enabled),
+            sharing: Mutex::new(sharing),
+            main: Mutex::new(main),
             seen: Default::default(),
             code: Default::default(),
             mine: Mutex::new(Mine {
@@ -426,6 +467,8 @@ impl Lan {
             enabled: self.enabled(),
             id: self.id.clone(),
             name: self.name.lock().unwrap().clone(),
+            sharing: self.sharing(),
+            main: self.main_id(),
             code_seconds: code
                 .as_ref()
                 .map(|(_, at, _)| (CODE_LIFE - at.elapsed()).as_secs())
@@ -442,6 +485,7 @@ impl Lan {
                             || s.and_then(|s| s.alive).is_some_and(|t| t.elapsed() < AWAY),
                         last_sync: s.and_then(|s| s.last_sync),
                         error: s.and_then(|s| s.error.clone()),
+                        shares: s.is_some_and(|s| s.shares),
                         now: s
                             .filter(|s| s.alive.is_some_and(|t| t.elapsed() < AWAY))
                             .and_then(|s| {
@@ -550,6 +594,10 @@ impl Lan {
         list.retain(|p| p.id != peer_id);
         save_peers(&db, &list);
         self.state.lock().unwrap().remove(peer_id);
+        drop(db);
+        if self.main_id().as_deref() == Some(peer_id) {
+            self.set_main(None);
+        }
     }
 
     fn request(&self, p: &Peer, addr: &str, path: &str) -> reqwest::RequestBuilder {
@@ -579,6 +627,7 @@ impl Lan {
             name: self.name.lock().unwrap().clone(),
             port: *self.port.lock().unwrap(),
             rev: *self.rev.borrow(),
+            shares: self.sharing(),
             now: self.now(),
             doc: (sent.as_deref() != Some(&digest)).then_some(doc),
             have,
@@ -607,6 +656,7 @@ impl Lan {
             let s = st.entry(p.id.clone()).or_default();
             s.sent = Some(digest);
             s.got = Some(res.digest);
+            s.shares = res.shares;
             s.last_sync = Some(now());
             s.error = None;
         }
@@ -632,6 +682,10 @@ impl Lan {
                 s.error = Some(e.to_string());
                 // Send the whole doc next time.
                 s.sent = None;
+            } else if self.main_id().as_ref() == Some(&p.id) {
+                if let Err(e) = self.take_files(&p).await {
+                    log::info!("files of {}: {e}", p.name);
+                }
             }
         }
     }
@@ -758,6 +812,121 @@ impl Lan {
             localize(&self.db.lock().unwrap(), &mut n.queue);
         }
         Ok(now)
+    }
+
+    // ---------- the main device and those that play from it ----------
+
+    pub fn sharing(&self) -> bool {
+        *self.sharing.lock().unwrap()
+    }
+
+    fn main_id(&self) -> Option<String> {
+        self.main.lock().unwrap().clone()
+    }
+
+    /// Makes this the main device, whose songs the paired ones may play.
+    pub fn set_sharing(&self, on: bool) {
+        if on {
+            // One that plays from another can't be the main one.
+            self.set_main(None);
+        }
+        *self.sharing.lock().unwrap() = on;
+        let db = self.db.lock().unwrap();
+        let _ = db.kv_set("share_songs", if on { "1" } else { "" });
+        drop(db);
+        self.poke.notify_one();
+    }
+
+    /// Plays everything from this peer from now on, or by itself again.
+    pub fn set_main(&self, peer_id: Option<String>) {
+        let before = std::mem::replace(&mut *self.main.lock().unwrap(), peer_id.clone());
+        if before == peer_id {
+            return;
+        }
+        if peer_id.is_some() {
+            *self.sharing.lock().unwrap() = false;
+        }
+        {
+            let mut db = self.db.lock().unwrap();
+            let _ = db.kv_set("main_device", peer_id.as_deref().unwrap_or(""));
+            if peer_id.is_some() {
+                let _ = db.kv_set("share_songs", "");
+            }
+            if let Err(e) = set_files(&mut db, &[]) {
+                log::warn!("removing the main device's files: {e}");
+            }
+        }
+        for s in self.state.lock().unwrap().values_mut() {
+            s.files = None;
+        }
+        self.emit("library-synced", super::Changes::default());
+        self.poke.notify_one();
+    }
+
+    /// Takes over the list of the main device's own files, so they show here too.
+    async fn take_files(&self, p: &Peer) -> anyhow::Result<()> {
+        let addr = self
+            .addr_of(p)
+            .ok_or_else(|| anyhow::anyhow!("no address"))?;
+        let have = {
+            let st = self.state.lock().unwrap();
+            st.get(&p.id).and_then(|s| s.files.clone())
+        };
+        let r = self
+            .request(p, &addr, "/files")
+            .timeout(Duration::from_secs(60))
+            .json(&FilesReq { have })
+            .send()
+            .await?;
+        anyhow::ensure!(r.status().is_success(), "{}", r.status());
+        let res: FilesRes = r.json().await?;
+        let Some(mut tracks) = res.tracks else {
+            return Ok(());
+        };
+        // Only names of its files, whatever it sends.
+        tracks.retain(|t| t.source == MAIN && t.uri.starts_with("main://song/"));
+        {
+            let mut db = self.db.lock().unwrap();
+            // Playing from it may have been switched off in the meantime.
+            if self.main_id().as_ref() != Some(&p.id) {
+                return Ok(());
+            }
+            set_files(&mut db, &tracks)?;
+        }
+        {
+            let mut st = self.state.lock().unwrap();
+            let s = st.entry(p.id.clone()).or_default();
+            s.files = Some(res.digest);
+            // Its playlists and likes may name these files: look at them again.
+            s.got = None;
+        }
+        self.emit("library-synced", super::Changes::default());
+        self.poke.notify_one();
+        Ok(())
+    }
+
+    /// Where to get a song from the main device: its address and the headers it wants.
+    /// None when this device plays by itself or the main one is away.
+    pub fn main_song(&self, uri: &str, n: Option<&str>) -> Option<(String, Vec<(String, String)>)> {
+        if !self.enabled() {
+            return None;
+        }
+        let id = self.main_id()?;
+        let p = self.peer(&id)?;
+        if !self.status().peers.iter().any(|p| p.id == id && p.online) {
+            return None;
+        }
+        let addr = self.addr_of(&p)?;
+        let mut url = url::Url::parse(&format!("http://{addr}/song")).ok()?;
+        url.query_pairs_mut().append_pair("uri", uri);
+        if let Some(n) = n {
+            url.query_pairs_mut().append_pair("n", n);
+        }
+        let headers = vec![
+            ("x-melody-device".to_string(), self.id.clone()),
+            ("authorization".to_string(), format!("Bearer {}", p.secret)),
+        ];
+        Some((url.into(), headers))
     }
 
     // ---------- live state ----------
@@ -933,6 +1102,7 @@ async fn exchange(
         let s = st.entry(p.id.clone()).or_default();
         s.last_sync = Some(now());
         s.error = None;
+        s.shares = req.shares;
         if their_digest.is_some() {
             s.got = their_digest;
         }
@@ -950,6 +1120,7 @@ async fn exchange(
         doc: (req.have.as_deref() != Some(&digest)).then_some(doc),
         digest,
         rev: *lan.rev.borrow(),
+        shares: lan.sharing(),
         now: lan.now(),
         drive: super::drive::account(&lan.db),
     })
@@ -987,6 +1158,78 @@ async fn state(State(lan): State<Ctx>, headers: HeaderMap, Json(s): Json<StateRe
     };
     lan.heard(&p.id, s.rev, s.now, false);
     StatusCode::NO_CONTENT.into_response()
+}
+
+/// This device's own files, as another device lists them.
+fn shared_files(db: &Db) -> anyhow::Result<Vec<Track>> {
+    let art = |a: String| match a.contains("://") {
+        true => a,
+        false => format!("main://art/{a}"),
+    };
+    Ok(db
+        .tracks_by_source("local")?
+        .into_iter()
+        .map(|t| {
+            let uri = format!("main://song/{}", t.id);
+            Track {
+                id: crate::sources::track_id(&uri),
+                source: MAIN.into(),
+                uri,
+                art: t.art.map(art),
+                play_count: 0,
+                last_played: None,
+                favorite: false,
+                extra: None,
+                ..t
+            }
+        })
+        .collect())
+}
+
+/// Makes these the main device's files in this library.
+fn set_files(db: &mut Db, tracks: &[Track]) -> anyhow::Result<()> {
+    let keep: std::collections::HashSet<&str> = tracks.iter().map(|t| t.id.as_str()).collect();
+    let gone: Vec<String> = db
+        .tracks_by_source(MAIN)?
+        .into_iter()
+        .map(|t| t.id)
+        .filter(|id| !keep.contains(id.as_str()))
+        .collect();
+    db.remove_tracks(&gone)?;
+    db.import_tracks(tracks)
+}
+
+async fn files(State(lan): State<Ctx>, headers: HeaderMap, Json(req): Json<FilesReq>) -> Response {
+    if authed(&lan, &headers).is_none() {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    if !lan.sharing() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let db = lan.db.clone();
+    let list = tokio::task::spawn_blocking(move || shared_files(&db.lock().unwrap())).await;
+    let Ok(Ok(tracks)) = list else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let json = serde_json::to_vec(&tracks).unwrap_or_default();
+    let digest = blake3::hash(&json).to_hex()[..20].to_string();
+    Json(FilesRes {
+        tracks: (req.have.as_deref() != Some(&digest)).then_some(tracks),
+        digest,
+    })
+    .into_response()
+}
+
+/// The audio of a song (or a cover), for a device that plays from this one.
+async fn song(State(lan): State<Ctx>, headers: HeaderMap, Query(q): Query<SongReq>) -> Response {
+    let Some(p) = authed(&lan, &headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    if !lan.sharing() {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    let n = q.n.map(|n| format!("{}:{n}", p.id));
+    crate::server::for_peer(&lan.db, &lan.http, &q.uri, n.as_deref(), &headers).await
 }
 
 /// Counts an open `/watch`, also when the other side hangs up halfway.
@@ -1076,6 +1319,8 @@ fn router(lan: Ctx) -> Router {
         .route("/state", post(state))
         .route("/watch", post(watch))
         .route("/unpair", post(unpair))
+        .route("/files", post(files))
+        .route("/song", get(song))
         .layer(DefaultBodyLimit::max(64 * 1024 * 1024))
         .with_state(lan)
 }
@@ -1295,6 +1540,118 @@ mod tests {
                 at: Instant::now(),
             },
         );
+    }
+
+    #[tokio::test]
+    async fn a_second_phone_plays_from_the_main_one() {
+        let dir = std::env::temp_dir().join(format!("melody-main-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("song.mp3");
+        std::fs::write(&path, b"0123456789").unwrap();
+
+        let main = device("main");
+        let second = device("second");
+        see(&second, &main, &serve_local(&main).await);
+        see(&main, &second, &serve_local(&second).await);
+        let code = main.new_code();
+        second.pair("main", &code).await.unwrap();
+        let list = {
+            let mut db = main.db.lock().unwrap();
+            let file = Track {
+                id: "f1".into(),
+                source: "local".into(),
+                uri: path.to_string_lossy().into(),
+                title: "On the main phone".into(),
+                artist: "Band".into(),
+                art: Some("cover.jpg".into()),
+                ..Default::default()
+            };
+            db.upsert_track(&file, 0, 0).unwrap();
+            let p = db.create_playlist("Drive").unwrap();
+            db.set_playlist_tracks(&p.id, &["f1".into()]).unwrap();
+            p.id
+        };
+        let songs = |l: &Ctx| l.db.lock().unwrap().tracks_by_source(MAIN).unwrap();
+        let in_list = |l: &Ctx| l.db.lock().unwrap().playlist_tracks(&list).unwrap().len();
+
+        // The playlist arrives, but its song is a file on the other phone.
+        second.sync_all().await;
+        assert_eq!(in_list(&second), 0);
+
+        // Nothing is shared before the main phone says so.
+        second.set_main(Some("main".into()));
+        second.sync_all().await;
+        assert!(songs(&second).is_empty());
+        let (url, headers) = second.main_song("main://song/f1", None).unwrap();
+        let get = |url: String, headers: Vec<(String, String)>| {
+            let mut r = reqwest::Client::new().get(url).header("Range", "bytes=2-4");
+            for (k, v) in headers {
+                r = r.header(k, v);
+            }
+            r.send()
+        };
+        let r = get(url.clone(), headers.clone()).await.unwrap();
+        assert_eq!(r.status(), 403);
+
+        main.set_sharing(true);
+        second.sync_all().await;
+        assert!(second.status().peers[0].shares);
+        let got = songs(&second);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].uri, "main://song/f1");
+        assert_eq!(got[0].art.as_deref(), Some("main://art/cover.jpg"));
+        // Now the playlist finds it.
+        second.sync_all().await;
+        assert_eq!(in_list(&second), 1);
+        // The files stay out of what this phone tells others.
+        assert!(second.build_doc().await.unwrap().tracks.is_empty());
+
+        let r = get(url.clone(), headers.clone()).await.unwrap();
+        assert_eq!(r.status(), 206);
+        assert_eq!(r.bytes().await.unwrap().as_ref(), b"234");
+        // Only with the key, and only songs.
+        assert_eq!(get(url, vec![]).await.unwrap().status(), 401);
+        for bad in [
+            path.to_str().unwrap(),
+            "main://song/other",
+            "main://art/../library.db",
+            "http://127.0.0.1/",
+        ] {
+            let (url, headers) = second.main_song(bad, None).unwrap();
+            assert_eq!(get(url, headers).await.unwrap().status(), 404, "{bad}");
+        }
+
+        // The second phone's player gets it through its own server, and is told when the
+        // main phone doesn't answer.
+        crate::sync::set_test_hub(second.clone(), second.db.clone());
+        let port = crate::server::start(
+            "tok".into(),
+            dir.clone(),
+            reqwest::Client::new(),
+            second.db.clone(),
+        )
+        .await
+        .unwrap();
+        let player = |uri: &str| {
+            let q = [("uri", uri), ("t", "tok"), ("n", uri)];
+            reqwest::Client::new()
+                .get(format!("http://127.0.0.1:{port}/stream"))
+                .query(&q)
+                .header("Range", "bytes=2-4")
+                .send()
+        };
+        let r = player("main://song/f1").await.unwrap();
+        assert_eq!(r.status(), 206);
+        assert_eq!(r.bytes().await.unwrap().as_ref(), b"234");
+        assert_eq!(player("main://song/x").await.unwrap().status(), 502);
+        assert!(crate::server::take_trouble("main://song/x").is_some());
+
+        // Playing by itself again: the files go, the main phone keeps its playlist.
+        second.set_main(None);
+        assert!(songs(&second).is_empty() && second.main_song("find:x", None).is_none());
+        second.sync_all().await;
+        assert_eq!(in_list(&main), 1);
+        std::fs::remove_dir_all(dir).ok();
     }
 
     #[tokio::test]
