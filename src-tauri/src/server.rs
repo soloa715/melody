@@ -51,7 +51,12 @@ struct UriQuery {
 #[derive(Clone)]
 enum Pin {
     File(PathBuf),
-    Net { uri: String, small: bool },
+    /// The main device sends it.
+    Main,
+    Net {
+        uri: String,
+        small: bool,
+    },
 }
 
 /// The songs loaded last.
@@ -299,6 +304,92 @@ async fn pipe(s: &crate::sources::ytdlp::Stream) -> Response {
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
+fn art_dir() -> &'static OnceLock<PathBuf> {
+    static D: OnceLock<PathBuf> = OnceLock::new();
+    &D
+}
+
+/// A song or cover for a paired device that plays from this one. Only what's in the
+/// library or comes from a music site: never a path or web address it names.
+pub async fn for_peer(
+    db: &crate::sources::SharedDb,
+    http: &reqwest::Client,
+    uri: &str,
+    n: Option<&str>,
+    headers: &HeaderMap,
+) -> Response {
+    if let Some(id) = uri.strip_prefix("main://song/") {
+        let track = db.lock().unwrap().track(id).ok().flatten();
+        return match track.filter(|t| t.source == "local") {
+            Some(t) => serve_cached(t.uri.into(), headers).await,
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
+    if let Some(name) = uri.strip_prefix("main://art/") {
+        let plain = !name.is_empty() && !name.contains(['/', '\\', ':']) && !name.starts_with('.');
+        return match art_dir().get().filter(|_| plain) {
+            Some(dir) => {
+                let req = Request::builder().uri("/").body(Body::empty());
+                match ServeFile::new(dir.join(name)).oneshot(req.unwrap()).await {
+                    Ok(r) => r.into_response(),
+                    Err(_) => StatusCode::NOT_FOUND.into_response(),
+                }
+            }
+            None => StatusCode::NOT_FOUND.into_response(),
+        };
+    }
+    if uri.starts_with("http:") || uri.starts_with("https:") || !uri.contains(':') {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let ctx = Ctx {
+        token: String::new(),
+        http: http.clone(),
+        db: db.clone(),
+    };
+    play_uri(&ctx, uri, n, headers).await
+}
+
+/// Songs that didn't play from the main device; this one finds them by itself.
+fn not_from_main() -> &'static Mutex<std::collections::HashSet<String>> {
+    static S: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// Notes that a song's audio from the main device didn't play. Answers whether another
+/// try can help.
+pub fn main_failed(uri: &str) -> bool {
+    if uri.starts_with("main://") {
+        return crate::sync::hub().is_some_and(|h| h.lan.main_song(uri, None).is_some());
+    }
+    not_from_main().lock().unwrap().insert(uri.to_string());
+    true
+}
+
+/// Asks the main device for a song, if this one plays from another.
+async fn from_main(ctx: &Ctx, uri: &str, n: Option<&str>, headers: &HeaderMap) -> Option<Response> {
+    if not_from_main().lock().unwrap().contains(uri) {
+        return None;
+    }
+    let (url, extra) = crate::sync::hub()?.lan.main_song(uri, n)?;
+    // It may have to find the song first, but this device can do that too.
+    let wait = std::time::Duration::from_secs(20);
+    let r = tokio::time::timeout(wait, forward(&ctx.http, &url, headers, &extra)).await;
+    r.ok()
+        .filter(|r| r.status().is_success() || r.status() == StatusCode::RANGE_NOT_SATISFIABLE)
+}
+
+/// Has the main device get a song ready. Answers false when this one plays by itself.
+pub async fn warm_main(http: &reqwest::Client, uri: &str) -> bool {
+    let Some((url, extra)) = crate::sync::hub().and_then(|h| h.lan.main_song(uri, None)) else {
+        return false;
+    };
+    let mut req = http.get(url).header(header::RANGE, "bytes=0-0");
+    for (k, v) in extra {
+        req = req.header(k, v);
+    }
+    req.send().await.is_ok_and(|r| r.status().is_success())
+}
+
 async fn stream(State(ctx): State<Ctx>, Query(q): Query<UriQuery>, headers: HeaderMap) -> Response {
     if q.t != ctx.token {
         return StatusCode::FORBIDDEN.into_response();
@@ -307,20 +398,50 @@ async fn stream(State(ctx): State<Ctx>, Query(q): Query<UriQuery>, headers: Head
     match pinned(n) {
         Some(Pin::File(path)) if path.is_file() => return serve_cached(path, &headers).await,
         Some(Pin::Net { .. }) => {}
+        Some(Pin::Main) => {
+            let r = from_main(&ctx, &q.uri, n, &headers).await;
+            return r.unwrap_or_else(|| {
+                trouble(&q.uri, "the main device stopped sending it".into());
+                StatusCode::BAD_GATEWAY.into_response()
+            });
+        }
         _ => {
             if let Some(path) = crate::downloads::lookup(&q.uri) {
                 pin(n, Pin::File(path.clone()));
                 return serve_cached(path, &headers).await;
             }
+            if let Some(r) = from_main(&ctx, &q.uri, n, &headers).await {
+                pin(n, Pin::Main);
+                return r;
+            }
         }
     }
-    if crate::sources::ytdlp::handles(&q.uri) || crate::sources::catalog::is_find(&q.uri) {
-        return play_ytdlp(&ctx, &q.uri, n, &headers).await;
+    if q.uri.starts_with("main://") {
+        trouble(&q.uri, "the main device isn't connected".into());
+        return StatusCode::BAD_GATEWAY.into_response();
     }
-    match crate::sources::resolve(&ctx.db, &ctx.http, &q.uri).await {
-        Ok(url) => forward(&ctx.http, &url, &headers, &[]).await,
+    play_uri(&ctx, &q.uri, n, &headers).await
+}
+
+/// Plays a song that isn't a file here.
+async fn play_uri(ctx: &Ctx, uri: &str, n: Option<&str>, headers: &HeaderMap) -> Response {
+    match pinned(n) {
+        Some(Pin::File(path)) if path.is_file() => return serve_cached(path, headers).await,
+        Some(Pin::Net { .. }) => {}
+        _ => {
+            if let Some(path) = crate::downloads::lookup(uri) {
+                pin(n, Pin::File(path.clone()));
+                return serve_cached(path, headers).await;
+            }
+        }
+    }
+    if crate::sources::ytdlp::handles(uri) || crate::sources::catalog::is_find(uri) {
+        return play_ytdlp(ctx, uri, n, headers).await;
+    }
+    match crate::sources::resolve(&ctx.db, &ctx.http, uri).await {
+        Ok(url) => forward(&ctx.http, &url, headers, &[]).await,
         Err(e) => {
-            log::warn!("can't resolve {}: {e}", q.uri);
+            log::warn!("can't resolve {uri}: {e}");
             StatusCode::NOT_FOUND.into_response()
         }
     }
@@ -403,6 +524,7 @@ pub async fn start(
 ) -> anyhow::Result<u16> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
+    let _ = self::art_dir().set(art_dir.clone());
     let app = router(token, art_dir, http, db);
     tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {

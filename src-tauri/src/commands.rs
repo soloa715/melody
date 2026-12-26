@@ -1665,6 +1665,9 @@ pub fn ytdlp_prefetch(state: State<'_, AppState>, uris: Vec<String>) {
     for uri in uris {
         let (db, http) = (state.db.clone(), state.http.clone());
         tauri::async_runtime::spawn(async move {
+            if crate::server::warm_main(&http, &uri).await {
+                return;
+            }
             let uri = if catalog::is_find(&uri) {
                 match catalog::source_for(&db, &uri).await {
                     Ok(u) => u,
@@ -2329,6 +2332,14 @@ pub struct SongTrouble {
 pub async fn song_failed(state: State<'_, AppState>, uri: String, again: bool) -> Res<SongTrouble> {
     use crate::sources::catalog;
     let noted = crate::server::take_trouble(&uri).unwrap_or_default();
+    let again_from_main = crate::server::main_failed(&uri);
+    if uri.starts_with("main://") {
+        return Ok(SongTrouble {
+            playable: again_from_main,
+            why: noted,
+            everything: false,
+        });
+    }
     if crate::downloads::lookup(&uri).is_some() {
         return Ok(SongTrouble {
             playable: true,
@@ -2642,6 +2653,35 @@ pub fn sync_status() -> Res<SyncStatus> {
 pub fn sync_set_lan(on: bool) -> Res<()> {
     hub()?.lan.set_enabled(on);
     Ok(())
+}
+
+/// Makes this the main device, whose songs the paired ones may play. On Android a
+/// notification keeps Melody awake for them.
+#[tauri::command]
+pub async fn sync_share(on: bool) -> Res<()> {
+    hub()?.lan.set_sharing(on);
+    #[cfg(target_os = "android")]
+    tauri_plugin_newpipe::call::<serde_json::Value>("share", serde_json::json!({ "on": on }))
+        .await
+        .map(|_| ())?;
+    Ok(())
+}
+
+/// Plays everything from this paired device, or by itself again (`None`).
+#[tauri::command]
+pub async fn sync_main(peer_id: Option<String>) -> Res<()> {
+    let lan = hub()?.lan.clone();
+    #[cfg(target_os = "android")]
+    if peer_id.is_some() && lan.sharing() {
+        let _ = tauri_plugin_newpipe::call::<serde_json::Value>(
+            "share",
+            serde_json::json!({ "on": false }),
+        )
+        .await;
+    }
+    tauri::async_runtime::spawn_blocking(move || lan.set_main(peer_id))
+        .await
+        .map_err(err)
 }
 
 #[tauri::command]

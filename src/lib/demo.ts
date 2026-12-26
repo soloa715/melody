@@ -268,15 +268,24 @@ export function installDemo() {
   const looks = new Map<string, string>();
   let background = { close: 'playing', autostart: false };
 
+  let demoRole: { sharing: boolean; main: string | null } = { sharing: false, main: null };
   setMock((cmd, args) => {
     const a = args as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
     switch (cmd) {
+      case 'sync_share':
+        demoRole = { sharing: a.on, main: null };
+        return null;
+      case 'sync_main':
+        demoRole = { sharing: false, main: a.peerId };
+        return null;
       case 'sync_status':
         return {
           lan: {
             enabled: true,
             id: 'demo',
             name: 'Living room PC',
+            sharing: demoRole.sharing,
+            main: demoRole.main,
             code: '482913',
             code_seconds: 240,
             peers: [
@@ -287,6 +296,7 @@ export function installDemo() {
                 last_sync: Math.floor(Date.now() / 1000) - 20,
                 error: null,
                 now: peerNow(),
+                shares: true,
               },
             ],
             nearby: [{ id: 'laptop', name: 'Work laptop' }],

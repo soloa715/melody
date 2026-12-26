@@ -42,6 +42,12 @@ pub fn hub() -> Option<&'static Hub> {
     HUB.get()
 }
 
+#[cfg(test)]
+pub fn set_test_hub(lan: std::sync::Arc<lan::Lan>, db: std::sync::Arc<std::sync::Mutex<Db>>) {
+    let drive = drive::Drive::new(db, None, reqwest::Client::new(), lan.clone());
+    let _ = HUB.set(Hub { lan, drive });
+}
+
 /// Starts syncing over Wi-Fi and Google Drive.
 pub fn start(
     db: std::sync::Arc<std::sync::Mutex<Db>>,
@@ -73,11 +79,19 @@ pub fn changed() {
 /// Plays older than this aren't sent (they've had plenty of time to sync).
 const PLAY_WINDOW: i64 = 60 * 24 * 3600;
 
+/// Songs of the main device's own files, on a device that plays from it (see `lan`).
+/// They go by title and artist like files here, and never travel on to other devices.
+pub const MAIN: &str = "main";
+
+fn is_file(source: &str) -> bool {
+    source == "local" || source == MAIN
+}
+
 /// How a track is named between devices. Online songs share their id on every device
 /// (it comes from their address); files on disk are matched by title and artist, since
 /// each device keeps them in a different folder.
 pub fn track_ref(t: &Track) -> String {
-    if t.source == "local" {
+    if is_file(&t.source) {
         local_ref(&t.title, &t.artist)
     } else {
         format!("id:{}", t.id)
@@ -195,17 +209,17 @@ impl NowPlaying {
 /// Makes another device's queue playable here. Files on its disk aren't on this one, so
 /// they become this device's own copy of the song or, without one, a search for it.
 pub fn localize(db: &Db, queue: &mut [Track]) {
-    if !queue.iter().any(|t| t.source == "local") {
+    if !queue.iter().any(|t| is_file(&t.source)) {
         return;
     }
     let mine: HashMap<String, Track> = db
         .tracks()
         .unwrap_or_default()
         .into_iter()
-        .filter(|t| t.source == "local")
+        .filter(|t| is_file(&t.source))
         .map(|t| (track_ref(&t), t))
         .collect();
-    for t in queue.iter_mut().filter(|t| t.source == "local") {
+    for t in queue.iter_mut().filter(|t| is_file(&t.source)) {
         *t = match mine.get(&track_ref(t)) {
             Some(m) => m.clone(),
             None => {
@@ -298,7 +312,7 @@ pub fn build(db: &Db, now_playing: Option<NowPlaying>) -> Result<Doc> {
 
     let mut tracks: Vec<Track> = all
         .iter()
-        .filter(|t| t.source != "local")
+        .filter(|t| !is_file(&t.source))
         .map(|t| Track {
             art: web_art(t),
             // Counts are per device; plays travel separately.
@@ -411,7 +425,7 @@ pub fn merge(db: &mut Db, doc: &Doc) -> Result<Changes> {
 
     // Online songs this device doesn't have yet. Known songs only gain a missing cover.
     for t in &doc.tracks {
-        if t.source == "local" {
+        if is_file(&t.source) {
             continue;
         }
         let added = tx.execute(
@@ -462,7 +476,7 @@ pub fn merge(db: &mut Db, doc: &Doc) -> Result<Changes> {
             ))
         })?;
         for (id, source, title, artist) in rows.flatten() {
-            let key = if source == "local" {
+            let key = if is_file(&source) {
                 local_ref(&title, &artist)
             } else {
                 format!("id:{id}")
@@ -549,8 +563,19 @@ pub fn merge(db: &mut Db, doc: &Doc) -> Result<Changes> {
                 |r| r.get(0),
             )
             .optional()?;
-        if mine.is_some_and(|m| m >= p.updated_at) {
+        if mine.is_some_and(|m| m > p.updated_at) {
             continue;
+        }
+        if mine == Some(p.updated_at) {
+            // The same version, but songs of it may only have turned up here since.
+            let mut st =
+                tx.prepare("SELECT track_id FROM playlist_tracks WHERE playlist_id = ?")?;
+            let have: HashSet<String> = st
+                .query_map([&p.id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            if (p.items.iter().filter_map(|r| resolve(r))).all(|id| have.contains(&id)) {
+                continue;
+            }
         }
         // Keep this device's songs that the other device can't name (files only here
         // keep their place at the end), so a sync never loses songs.
@@ -570,7 +595,7 @@ pub fn merge(db: &mut Db, doc: &Doc) -> Result<Changes> {
                 ))
             })?;
             for (id, source, title, artist) in rows.flatten() {
-                if source == "local" && !theirs.contains(local_ref(&title, &artist).as_str()) {
+                if is_file(&source) && !theirs.contains(local_ref(&title, &artist).as_str()) {
                     items.push(id);
                 }
             }

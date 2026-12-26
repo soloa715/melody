@@ -164,6 +164,8 @@ export interface SyncPeer {
   last_sync: number | null;
   error: string | null;
   now: SyncNow | null;
+  /** It's a main device: others may play its songs. */
+  shares: boolean;
 }
 
 export interface SyncStatus {
@@ -171,6 +173,10 @@ export interface SyncStatus {
     enabled: boolean;
     id: string;
     name: string;
+    /** This is the main device, whose songs the paired ones may play. */
+    sharing: boolean;
+    /** The paired device this one plays from. */
+    main: string | null;
     code: string | null;
     code_seconds: number;
     peers: SyncPeer[];
@@ -654,6 +660,8 @@ export const api = {
     call<FoundLyrics>('choose_lyrics', { trackId, id }),
   syncStatus: () => call<SyncStatus>('sync_status'),
   syncSetLan: (on: boolean) => call<void>('sync_set_lan', { on }),
+  syncShare: (on: boolean) => call<void>('sync_share', { on }),
+  syncMain: (peerId: string | null) => call<void>('sync_main', { peerId }),
   syncSetName: (name: string) => call<void>('sync_set_name', { name }),
   syncSetNow: (now: SyncNow | null) => call<void>('sync_set_now', { now }),
   syncPairCode: () => call<string>('sync_pair_code'),

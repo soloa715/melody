@@ -54,6 +54,11 @@ class CarStartArgs {
 }
 
 @InvokeArg
+class ShareArgs {
+  var on: Boolean = false
+}
+
+@InvokeArg
 class KeepAwakeArgs {
   var on: Boolean = false
 }
@@ -283,6 +288,19 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     val out = JSObject()
     out.put("allowed", android.provider.Settings.canDrawOverlays(activity))
     invoke.resolve(out)
+  }
+
+  /** Keeps Melody awake for the devices that play from this phone. */
+  @Command
+  fun share(invoke: Invoke) {
+    val a = invoke.parseArgs(ShareArgs::class.java)
+    try {
+      val ctx = activity.applicationContext
+      if (a.on) ShareService.start(ctx) else ShareService.stop(ctx)
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject(e.message ?: "sharing")
+    }
   }
 
   /** Waits for the next button press in the notification or on a headset. */

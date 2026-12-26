@@ -504,7 +504,7 @@ const open = (i: Item) =>
 /** Opens the artist's page: the library's for own files, else the catalogue's. */
 export async function goToArtist(t: Track) {
   const inLibrary = () => nav.go({ name: 'artist', artist: t.artist });
-  if (t.source === 'local') return inLibrary();
+  if (t.source === 'local' || t.source === 'main') return inLibrary();
   const from = nav.route;
   try {
     const { items } = await api.catalogSearch(mainArtist(t.artist));
@@ -521,7 +521,8 @@ export async function goToArtist(t: Track) {
 
 export async function goToAlbum(t: Track) {
   const artist = t.album_artist ?? t.artist;
-  if (t.source === 'local') return nav.go({ name: 'album', album: t.album, artist });
+  if (t.source === 'local' || t.source === 'main')
+    return nav.go({ name: 'album', album: t.album, artist });
   const from = nav.route;
   try {
     const who = mainArtist(artist);

@@ -189,7 +189,7 @@ class Player {
       return;
     }
     const still = () => turn === this.turn && this.current?.id === t.id && this.wanted;
-    const online = isYtdlp(t);
+    const online = isYtdlp(t) || t.source === 'main';
     let everything = false;
     if (this.tries < (online ? 2 : 1)) {
       const again = this.tries++ > 0;

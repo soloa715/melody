@@ -27,6 +27,10 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <service
+            android:name="com.melody.newpipe.ShareService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/melody_car" />

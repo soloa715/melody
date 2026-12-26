@@ -19,7 +19,8 @@ function loadKept(): string[] {
 }
 
 /** Songs that come from the internet and end, so they can be kept. */
-export const canDownload = (t: Track) => t.source !== 'local' && !isLive(t) && !isVideo(t);
+export const canDownload = (t: Track) =>
+  t.source !== 'local' && t.source !== 'main' && !isLive(t) && !isVideo(t);
 
 class Downloads {
   /** Downloaded songs, the newest first. */

@@ -316,6 +316,8 @@ pub fn run() {
             commands::sync_status,
             commands::sync_set_lan,
             commands::sync_set_name,
+            commands::sync_share,
+            commands::sync_main,
             commands::sync_set_now,
             commands::sync_pair_code,
             commands::sync_pair,
