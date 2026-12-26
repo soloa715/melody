@@ -283,6 +283,7 @@ pub fn run() {
             commands::set_data_saver,
             commands::player_ready,
             commands::phone_car_library,
+            commands::phone_car_start,
             commands::tray_song,
             commands::background_options,
             commands::set_background_options,

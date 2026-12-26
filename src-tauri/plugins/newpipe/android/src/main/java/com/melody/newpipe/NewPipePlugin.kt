@@ -49,6 +49,11 @@ class CarLibraryArgs {
 }
 
 @InvokeArg
+class CarStartArgs {
+  var ask: Boolean = false
+}
+
+@InvokeArg
 class KeepAwakeArgs {
   var on: Boolean = false
 }
@@ -63,6 +68,8 @@ class NowPlayingArgs {
   var title: String = ""
   var artist: String = ""
   var playing: Boolean = false
+  var favorite: Boolean = false
+  var shuffle: Boolean = false
   var stop: Boolean = false
   var art: String? = null
   var duration: Double = 0.0
@@ -256,6 +263,27 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** Whether the car may open Melody; with `ask`, shows the phone's setting for it. */
+  @Command
+  fun carStart(invoke: Invoke) {
+    val a = invoke.parseArgs(CarStartArgs::class.java)
+    if (a.ask) {
+      try {
+        activity.startActivity(
+          Intent(
+            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+            android.net.Uri.parse("package:${activity.packageName}"),
+          )
+        )
+      } catch (e: Exception) {
+        return invoke.reject("This phone has no such setting")
+      }
+    }
+    val out = JSObject()
+    out.put("allowed", android.provider.Settings.canDrawOverlays(activity))
+    invoke.resolve(out)
+  }
+
   /** Waits for the next button press in the notification or on a headset. */
   @Command
   fun nextAction(invoke: Invoke) {
@@ -276,6 +304,8 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
       .putExtra("title", a.title)
       .putExtra("artist", a.artist)
       .putExtra("playing", a.playing)
+      .putExtra("favorite", a.favorite)
+      .putExtra("shuffle", a.shuffle)
       .putExtra("art", a.art)
       .putExtra("duration", (a.duration * 1000).toLong())
       .putExtra("position", (a.position * 1000).toLong())

@@ -107,6 +107,7 @@
   });
   $effect(() => {
     void library.version;
+    void downloads.tracks;
     if (ready) untrack(sendToCar);
   });
 

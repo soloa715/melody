@@ -460,6 +460,9 @@ const OTHER_VERSIONS: &[&str] = &[
     "speed up",
     "spedup",
     "nightcore",
+    "chipmunk",
+    "chipmunks",
+    "السناجب",
     "8d",
     "reverb",
     "lyrics",
@@ -569,8 +572,8 @@ fn sounds(s: &str) -> String {
         ("ch", "x"),
         ("kh", "k"),
         ("gh", "g"),
-        ("th", "t"),
-        ("dh", "d"),
+        ("th", "s"),
+        ("dh", "z"),
     ] {
         s = s.replace(two, one);
     }
@@ -578,12 +581,12 @@ fn sounds(s: &str) -> String {
     for c in s.chars() {
         let to = match c {
             'ب' | 'b' | 'p' => 'b',
-            'ت' | 'ط' | 'ث' | 't' => 't',
+            'ت' | 'ط' | 't' => 't',
             'ج' | 'غ' | 'j' | 'g' => 'g',
             'خ' | 'ق' | 'ك' | 'k' | 'q' | 'c' => 'k',
             'د' | 'ض' | 'd' => 'd',
             'ز' | 'ذ' | 'ظ' | 'z' => 'z',
-            'س' | 'ص' | 's' => 's',
+            'س' | 'ص' | 'ث' | 's' => 's',
             'ش' | 'x' => 'x',
             'ف' | 'f' | 'v' => 'f',
             'ر' | 'r' => 'r',
@@ -597,6 +600,36 @@ fn sounds(s: &str) -> String {
         }
     }
     out
+}
+
+/// The sounds of each word of a name. In Arabic written with Latin letters, 2, 3 and 7
+/// stand for letters that `sounds` leaves out as well, and 5 for kh.
+fn word_sounds(s: &str) -> Vec<String> {
+    plain(s)
+        .split(' ')
+        .map(|w| {
+            if w.chars().all(|c| c.is_ascii_digit()) {
+                w.to_string()
+            } else {
+                sounds(&w.replace('5', "kh").replace('6', "t").replace('9', "s"))
+            }
+        })
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// Whether two names sound the same though they are spelled differently ("Ala Hesb Wedad"
+/// and "Ala Hasab Wedad"), or the words of one all follow each other in the other. That
+/// alone isn't sure: the artist has to be right too. `least` is how many consonants two
+/// whole names need.
+fn sounds_like(a: &str, b: &str, least: usize) -> bool {
+    let (a, b) = (word_sounds(a), word_sounds(b));
+    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let letters = short.concat().len();
+    if short == long {
+        return letters >= least;
+    }
+    short.len() >= 2 && letters >= 3 && long.windows(short.len()).any(|w| w == short)
 }
 
 /// Whether two names are the same one, the first in Arabic and the other in Latin letters
@@ -620,13 +653,23 @@ fn names_artist(w: &Wanted, t: &Track) -> bool {
     artists.iter().any(|a| there.contains(a))
         || std::iter::once(plain(&t.artist))
             .chain(parts(&t.title))
-            .any(|n| artists.iter().any(|a| same_in_other_script(a, &n)))
+            .any(|n| {
+                let n_sounds = sounds(&n);
+                // "Umm Kulthum", "Om Kolthoum" and "أم كلثوم".
+                artists.iter().any(|a| {
+                    // Three consonants are few: then the names have to begin the same too.
+                    let sure = n_sounds.len() >= 4
+                        || (n_sounds.len() == 3 && a.chars().next() == n.chars().next());
+                    same_in_other_script(a, &n) || (sure && sounds(a) == n_sounds)
+                })
+            })
 }
 
 /// The parts of a title like "Kadabeen | شيرين - كدابين", which often holds the name in
 /// two scripts, or the artist or show next to it.
 fn parts(title: &str) -> Vec<String> {
     title
+        .replace(['\'', '’', '‘', '`'], "") // "Ma'aya" is "Maaya".
         .split(['|', '/', '-', '–', '—', ':', '"', '•'])
         .map(|p| {
             let p = plain(p);
@@ -638,6 +681,18 @@ fn parts(title: &str) -> Vec<String> {
         })
         .filter(|p| p.chars().count() >= 2)
         .collect()
+}
+
+/// The parts of a result's title that aren't just the artist's name.
+fn song_names(w: &Wanted, title: &str) -> Vec<String> {
+    let artists: Vec<String> = credits(&w.artist).iter().map(|a| sounds(a)).collect();
+    let own = |p: &str| {
+        let s = sounds(p);
+        s.len() >= 3
+            && artists.iter().any(|a| a.contains(&s))
+            && !parts(&w.title).iter().any(|x| x == p)
+    };
+    parts(title).into_iter().filter(|p| !own(p)).collect()
 }
 
 /// A second, more forgiving look at a result `fit` turned down: one part of the title is
@@ -656,17 +711,58 @@ fn loosely(w: &Wanted, t: &Track) -> bool {
         .into_iter()
         .filter(|p| !artists.contains(&p.replace(' ', "")))
         .collect();
-    let got = parts(&t.title);
+    let got = song_names(w, &t.title);
     let other_script = || {
         got.iter()
             .any(|p| want.iter().any(|x| same_in_other_script(x, p)))
     };
-    if !got.iter().any(|p| want.contains(p)) && !other_script() {
-        return false;
-    }
     let same_length =
         w.duration > 0.0 && t.duration > 0.0 && (t.duration - w.duration).abs() <= 3.0;
+    let other_spelling = || {
+        same_length
+            && names_artist(w, t)
+            && got
+                .iter()
+                .any(|p| want.iter().any(|x| sounds_like(x, p, 1)))
+    };
+    if !got.iter().any(|p| want.contains(p)) && !other_script() && !other_spelling() {
+        return false;
+    }
     names_artist(w, t) || same_length
+}
+
+/// When nothing else plays: the same song by the same artist at another length, such as a
+/// concert instead of the studio recording. That's better than skipping it, but a remix or
+/// a sped up version isn't.
+fn last_resorts(w: &Wanted, found: &[Track]) -> Vec<Candidate> {
+    let live = |s: &str| words(s).replace(" live ", " ");
+    let same_song = |t: &Track| {
+        let want = parts(&w.title);
+        song_names(w, &t.title)
+            .iter()
+            .any(|p| want.iter().any(|x| x == p || sounds_like(x, p, 3)))
+    };
+    let mut c: Vec<(f64, &Track)> = found
+        .iter()
+        .filter(|t| w.duration > 0.0 && t.duration > 0.0)
+        .map(|t| (t.duration / w.duration, t))
+        .filter(|(times, t)| {
+            (0.5..=4.0).contains(times)
+                && (is_other_version(&w.title) || !is_other_version(&live(&t.title)))
+                && names_artist(w, t)
+                && same_song(t)
+        })
+        .collect();
+    c.sort_by(|a, b| a.0.ln().abs().total_cmp(&b.0.ln().abs()));
+    c.dedup_by(|a, b| a.1.uri == b.1.uri);
+    c.into_iter()
+        .take(3)
+        .map(|(_, t)| Candidate {
+            uri: t.uri.clone(),
+            allowed: f64::INFINITY,
+            spare: f64::INFINITY,
+        })
+        .collect()
 }
 
 /// How well a search result's title and artist fit; None when it's another song.
@@ -777,24 +873,25 @@ struct Candidate {
 
 /// The results to try, best first.
 fn candidates(w: &Wanted, music: &[Track], videos: &[Track]) -> Vec<Candidate> {
-    let mut out: Vec<(bool, Candidate)> = Vec::new();
+    let off = |t: &Track| {
+        if w.duration > 0.0 && t.duration > 0.0 {
+            (t.duration - w.duration).abs()
+        } else {
+            0.0
+        }
+    };
+    let mut out: Vec<((bool, bool), Candidate)> = Vec::new();
     let mut add = |t: &Track, allowed: f64, spare: f64| {
         if !out.iter().any(|(_, c)| c.uri == t.uri) {
+            let someone_else = !t.artist.is_empty() && !names_artist(w, t);
             out.push((
-                maybe_other(w, t),
+                (maybe_other(w, t), someone_else),
                 Candidate {
                     uri: t.uri.clone(),
                     allowed,
                     spare,
                 },
             ));
-        }
-    };
-    let off = |t: &Track| {
-        if w.duration > 0.0 && t.duration > 0.0 {
-            (t.duration - w.duration).abs()
-        } else {
-            0.0
         }
     };
     // YouTube Music's song results are the official recordings; its quick results
@@ -817,7 +914,7 @@ fn candidates(w: &Wanted, music: &[Track], videos: &[Track]) -> Vec<Candidate> {
     for t in rest.into_iter().take(3) {
         add(t, FAR, FAR);
     }
-    // What may be a remix only gets its turn when nothing else plays.
+    // What may be a remix or a cover only gets its turn when nothing else plays.
     out.sort_by_key(|(other, _)| *other);
     out.into_iter().map(|(_, c)| c).collect()
 }
@@ -831,6 +928,17 @@ fn names_or_close(w: &Wanted, t: &Track, off: f64) -> bool {
 fn unplayable() -> &'static Mutex<HashSet<String>> {
     static U: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     U.get_or_init(Default::default)
+}
+
+/// What to search for, one after the other until something plays.
+fn queries(w: &Wanted) -> Vec<String> {
+    let first = w.artist.split(", ").next().unwrap_or("");
+    let mut queries = vec![
+        format!("{} {}", w.artist, normalize(&w.title)),
+        format!("{} {first}", w.title),
+    ];
+    queries.dedup_by_key(|q| plain(q));
+    queries
 }
 
 /// Finds a recording of a catalogue song that really plays and returns its URI
@@ -862,14 +970,9 @@ async fn look_up(db: &SharedDb, uri: &str) -> Result<String> {
         found().lock().unwrap().insert(key, u.clone());
         return Ok(u);
     }
-    let first = w.artist.split(", ").next().unwrap_or("");
-    let mut queries = vec![
-        format!("{} {}", w.artist, normalize(&w.title)),
-        format!("{} {first}", w.title),
-    ];
-    queries.dedup_by_key(|q| plain(q));
     let mut trouble = None;
-    for q in queries {
+    let mut all = Vec::new();
+    for q in queries(&w) {
         let (music, videos) =
             tokio::join!(ytdlp::search("music", &q), ytdlp::search("youtube", &q));
         if let (Err(_), Err(e)) = (&music, &videos) {
@@ -883,6 +986,11 @@ async fn look_up(db: &SharedDb, uri: &str) -> Result<String> {
             Err(e) if ytdlp::is_general_trouble(&e.to_string()) => return Err(e),
             Err(e) => trouble = Some(e),
         }
+        all.extend(music);
+        all.extend(videos);
+    }
+    if let Ok(Some(u)) = first_playable(&w, last_resorts(&w, &all)).await {
+        return Ok(remember(db, key, &u));
     }
     Err(trouble.unwrap_or_else(|| anyhow!("Couldn't find \"{}\" by {} to play", w.title, w.artist)))
 }
@@ -1063,6 +1171,54 @@ mod tests {
         assert!(same_in_other_script("sherine", "شيرين"));
         assert!(!same_in_other_script("hob", "حب"), "too short to be sure");
         assert!(!same_in_other_script("ghaltana", "على العلا"));
+    }
+
+    #[test]
+    fn finds_other_spellings_of_the_right_artist() {
+        let w = wanted("Ala Hesb Wedad Live", "Abdel Halim Hafez", 636.0);
+        let right = yt("Ala Hasab Wedad Live", "Abdel Halim Hafez", 637.0);
+        let cover = yt("Ala Hasab Wedad Live", "Majid Al Mohandis", 636.0);
+        assert_eq!(tried(&w, vec![cover, right]).len(), 1);
+        let w = wanted("Bonbony Sa2et Fi Nutella", "Hassan Shakosh", 266.0);
+        let t = yt(
+            "Mahragan Bonbony Sa'et Fe Neutella",
+            "Hassan Shakosh",
+            267.0,
+        );
+        assert_eq!(tried(&w, vec![t]).len(), 1);
+        assert!(names_artist(
+            &wanted("Aini", "Umm Kulthum", 0.0),
+            &yt("Aini", "Om Kolthoum", 0.0)
+        ));
+        // Someone else's recording waits for the artist's own.
+        let w = wanted("Khalik Maaya", "Amr Diab", 232.0);
+        let list = vec![
+            yt("KHALIK MAAYA", "Amira Zouhair", 232.0),
+            yt("Khaleek Maaya", "Amr Diab", 235.0),
+        ];
+        assert_eq!(tried(&w, list)[0], "Khaleek Maaya");
+    }
+
+    #[test]
+    fn accents_can_be_written_in_two_ways() {
+        let w = wanted("Kurs\u{327}uni Renkler", "Sezen Aksu", 277.0);
+        let list = vec![yt("Kur\u{15f}uni Renkler", "Sezen Aksu", 278.0)];
+        assert_eq!(ranked(&w, &list).len(), 1);
+        assert_eq!(plain("Kur\u{15f}un"), "kursun");
+    }
+
+    #[test]
+    fn another_length_is_better_than_nothing() {
+        let w = wanted("Zidini Ishqan", "Kadim Al Sahir", 331.0);
+        let list = [
+            yt("Zeidini Ishqan (Remix)", "Kadim Al Sahir", 331.0),
+            yt("Zeidini Ishqan", "Somebody", 331.0),
+            yt("Zeidini Ishqan (Live)", "Kadim Al Sahir", 463.0),
+            yt("Another Song", "Kadim Al Sahir", 331.0),
+        ];
+        let got = last_resorts(&w, &list);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].uri, list[2].uri);
     }
 
     #[test]

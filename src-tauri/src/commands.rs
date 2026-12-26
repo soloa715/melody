@@ -2540,6 +2540,26 @@ pub async fn phone_car_library(json: String) -> Res<()> {
     Ok(())
 }
 
+/// Android: whether the car may open Melody. `ask` shows the phone's setting for it.
+#[tauri::command]
+pub async fn phone_car_start(ask: bool) -> Res<bool> {
+    #[cfg(target_os = "android")]
+    {
+        #[derive(serde::Deserialize)]
+        struct Answer {
+            allowed: bool,
+        }
+        let a: Answer =
+            tauri_plugin_newpipe::call("carStart", serde_json::json!({ "ask": ask })).await?;
+        Ok(a.allowed)
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = ask;
+        Ok(false)
+    }
+}
+
 /// Android: asks for access to the phone's music and adds its Music folder.
 /// Answers whether access was given.
 #[tauri::command]

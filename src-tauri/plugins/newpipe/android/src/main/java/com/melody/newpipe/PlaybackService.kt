@@ -55,6 +55,9 @@ class PlaybackService : MediaBrowserService() {
 
   private var session: MediaSession? = null
   private var wifi: android.net.wifi.WifiManager.WifiLock? = null
+  private val main by lazy { android.os.Handler(mainLooper) }
+  private var favorite = false
+  private var shuffle = false
   private var title = ""
   private var artist = ""
   private var playing = false
@@ -79,12 +82,13 @@ class PlaybackService : MediaBrowserService() {
     }
     session = MediaSession(this, "Melody").apply {
       setCallback(object : MediaSession.Callback() {
-        override fun onPlay() = Actions.push("toggle")
+        override fun onPlay() = ask("toggle")
         override fun onPause() = Actions.push("toggle")
         override fun onSkipToNext() = Actions.push("next")
         override fun onSkipToPrevious() = Actions.push("previous")
         override fun onStop() = Actions.push("stop")
         override fun onSeekTo(pos: Long) = Actions.push("seek:$pos")
+        override fun onCustomAction(action: String, extras: Bundle?) = Actions.push(action)
         override fun onPlayFromMediaId(id: String?, extras: Bundle?) = ask("play:$id")
         override fun onPlayFromSearch(query: String?, extras: Bundle?) =
           if (query.isNullOrBlank()) ask("toggle") else ask("search:$query")
@@ -95,18 +99,45 @@ class PlaybackService : MediaBrowserService() {
     showState()
   }
 
-  /** The music plays in the app, so it has to be open. */
+  /** The music plays in the app, so it has to be open: opens it if it isn't. */
   private fun ask(action: String) {
-    if (!Actions.listening) {
-      session?.setPlaybackState(
-        PlaybackState.Builder()
-          .setActions(CONTROLS)
-          .setState(PlaybackState.STATE_ERROR, 0, 0f)
-          .setErrorMessage("Open Melody on your phone, and it starts playing")
-          .build()
-      )
-    }
     Actions.push(action)
+    if (!Actions.stuck) return
+    // Between two presses the app isn't listening for a moment either.
+    main.postDelayed({ if (Actions.stuck) openApp() }, 500)
+  }
+
+  private fun openApp() {
+    // Android only lets an app that may show over others open from the background.
+    if (!android.provider.Settings.canDrawOverlays(this)) {
+      return cantOpen("Allow \"Start from the car\" in Melody's settings while parked, or open Melody first")
+    }
+    session?.setPlaybackState(
+      PlaybackState.Builder()
+        .setActions(CONTROLS)
+        .setState(PlaybackState.STATE_CONNECTING, 0, 0f)
+        .build()
+    )
+    try {
+      startActivity(
+        packageManager.getLaunchIntentForPackage(packageName)!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      )
+    } catch (e: Exception) {
+      android.util.Log.w("Melody", "open for the car: ${e.message}")
+    }
+    main.postDelayed({
+      if (Actions.stuck) cantOpen("Melody didn't start. Open it on your phone once you are parked")
+    }, 20_000)
+  }
+
+  private fun cantOpen(why: String) {
+    session?.setPlaybackState(
+      PlaybackState.Builder()
+        .setActions(CONTROLS)
+        .setState(PlaybackState.STATE_ERROR, 0, 0f)
+        .setErrorMessage(why)
+        .build()
+    )
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -134,6 +165,8 @@ class PlaybackService : MediaBrowserService() {
         title = intent.getStringExtra("title") ?: ""
         artist = intent.getStringExtra("artist") ?: ""
         playing = intent.getBooleanExtra("playing", false)
+        favorite = intent.getBooleanExtra("favorite", false)
+        shuffle = intent.getBooleanExtra("shuffle", false)
         duration = intent.getLongExtra("duration", 0L)
         position = intent.getLongExtra("position", 0L)
         val url = intent.getStringExtra("art")
@@ -176,6 +209,16 @@ class PlaybackService : MediaBrowserService() {
         if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
         position,
         if (playing) 1f else 0f
+      )
+      .addCustomAction(
+        "favorite",
+        if (favorite) "Remove from favorites" else "Add to favorites",
+        if (favorite) R.drawable.melody_heart else R.drawable.melody_heart_empty,
+      )
+      .addCustomAction(
+        "shuffle",
+        if (shuffle) "Shuffle off" else "Shuffle on",
+        if (shuffle) R.drawable.melody_shuffle_on else R.drawable.melody_shuffle,
       )
       .build()
     session?.setPlaybackState(state)
@@ -283,6 +326,7 @@ class PlaybackService : MediaBrowserService() {
 
   override fun onDestroy() {
     running = false
+    main.removeCallbacksAndMessages(null)
     if (current === this) current = null
     keepWifi(false)
     PlayerWidget.show(this, title, artist, false)

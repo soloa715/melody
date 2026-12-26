@@ -13,6 +13,10 @@ object Actions {
   @get:Synchronized
   val listening get() = waiter != null
 
+  /** Whether a press is still waiting for the app. */
+  @get:Synchronized
+  val stuck get() = waiter == null && pending.isNotEmpty()
+
   @Synchronized
   fun push(action: String) {
     val w = waiter

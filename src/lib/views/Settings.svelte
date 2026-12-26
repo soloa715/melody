@@ -91,6 +91,17 @@
     }
   }
 
+  let carStart = $state(false);
+  const checkCar = () => {
+    if (isPhone && !document.hidden)
+      api
+        .phoneCarStart(false)
+        .then((on) => (carStart = on))
+        .catch(() => {});
+  };
+  checkCar();
+  const allowCar = () => api.phoneCarStart(true).catch((e) => toast(String(e), 'error'));
+
   let downloadDir = $state('');
   api.downloadDir().then((d) => (downloadDir = d));
   async function pickDownloadDir() {
@@ -155,6 +166,8 @@
     saveSettings();
   });
 </script>
+
+<svelte:document onvisibilitychange={checkCar} />
 
 {#snippet groups()}
   <SettingsGroup
@@ -372,6 +385,30 @@
   </SettingsGroup>
 
   {#if isPhone}
+    <SettingsGroup
+      page="devices"
+      title="Android Auto"
+      icon="devices"
+      hint={carStart ? 'Starts from the car' : 'Open Melody from the car'}
+      words="car drive driving auto start"
+    >
+      <p class="muted small">
+        {carStart
+          ? 'Start from the car is on: pick a song on the car screen, and Melody opens on your phone by itself.'
+          : 'Let the car open Melody, so you can leave the phone in your pocket. Choose Melody in the list Android shows and turn on "Allow display over other apps". Android only lets an app open by itself with that switch on; Melody never draws over other apps.'}
+      </p>
+      <button class="btn" onclick={allowCar}>
+        {carStart ? 'Change in Android' : 'Start from the car'}
+      </button>
+      <p class="muted small">
+        Is the switch grey? Open Melody's app info in Android, tap the three dots and choose "Allow
+        restricted settings".
+      </p>
+      <p class="muted small">
+        Melody missing on the car screen? In the Android Auto settings, tap the version ten times,
+        open the developer settings and turn on "Unknown sources".
+      </p>
+    </SettingsGroup>
     <SettingsGroup
       page="storage"
       title="Mobile data"

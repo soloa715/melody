@@ -1,6 +1,7 @@
 // Android Auto: the lists it can browse, and playing what was picked or asked for there.
 
 import { api, isPhone, onEvent, type Track } from './api';
+import { downloads } from './downloads.svelte';
 import { buildMixes } from './mixes';
 import { player } from './player.svelte';
 import { library, toast } from './state.svelte';
@@ -18,6 +19,7 @@ const recent = (tracks: Track[]) =>
     .sort((a, b) => b.last_played! - a.last_played!)
     .slice(0, MAX);
 const favorites = () => library.tracks.filter((t) => t.favorite).slice(0, MAX);
+const downloaded = () => downloads.tracks.slice(0, MAX);
 const mixes = () => buildMixes(library.tracks, Date.now() / 1000);
 
 function lists(): { id: string; title: string; items: Entry[] }[] {
@@ -39,6 +41,7 @@ function lists(): { id: string; title: string; items: Entry[] }[] {
       })),
     },
     { id: 'favorites', title: 'Favorites', items: songs('favorite', favorites()) },
+    { id: 'downloads', title: 'Downloads', items: songs('download', downloaded()) },
     { id: 'recent', title: 'Recent', items: songs('recent', recent(library.tracks)) },
   ].filter((l) => l.items.length);
 }
@@ -50,7 +53,8 @@ async function play(id: string) {
     const mix = mixes().find((m) => m.id === what);
     return mix && player.playTracks(mix.tracks);
   }
-  const list = kind === 'favorite' ? favorites() : recent(library.tracks);
+  const list =
+    kind === 'favorite' ? favorites() : kind === 'download' ? downloaded() : recent(library.tracks);
   player.playTracks(
     list,
     Math.max(
@@ -78,6 +82,9 @@ export function sendToCar() {
 
 onEvent<string>('media-key', (key) => {
   const at = key.indexOf(':');
+  if (key === 'shuffle') player.toggleShuffle();
+  else if (key === 'favorite' && player.current)
+    library.toggleFavorite(player.current).catch((e) => toast(String(e), 'error'));
   if (at < 0) return;
   const [ask, rest] = [key.slice(0, at), key.slice(at + 1)];
   if (ask === 'seek') player.seek(Number(rest) / 1000);

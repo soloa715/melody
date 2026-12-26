@@ -359,6 +359,8 @@ export interface PhoneNowPlaying {
   title: string;
   artist: string;
   playing: boolean;
+  favorite?: boolean;
+  shuffle?: boolean;
   stop?: boolean;
   /** A cover address the phone can load (https or Melody's local server). */
   art?: string | null;
@@ -515,6 +517,8 @@ export const api = {
   /** The player hears button presses from now on. */
   playerReady: () => call<void>('player_ready'),
   phoneCarLibrary: (json: string) => call<void>('phone_car_library', { json }),
+  /** Whether the car may open Melody; `ask` shows the phone's setting for it. */
+  phoneCarStart: (ask: boolean) => call<boolean>('phone_car_start', { ask }),
   getFavorites: () => call<Track[]>('get_favorites'),
   setFavorite: (id: string, favorite: boolean) => call<void>('set_favorite', { id, favorite }),
   recordPlay: (track: Track) => call<void>('record_track_play', { track }),
