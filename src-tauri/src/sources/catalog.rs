@@ -419,7 +419,14 @@ fn found() -> &'static Mutex<HashMap<String, String>> {
     F.get_or_init(Default::default)
 }
 
+/// Where the match for a song is kept. The number goes up when matching gets better, so
+/// that old mistakes are looked up again.
 fn match_key(w: &Wanted) -> String {
+    old_match_key(w).replacen("match:", "match2:", 1)
+}
+
+/// Where versions before 0.10 kept it.
+fn old_match_key(w: &Wanted) -> String {
     match w.deezer {
         Some(id) => format!("match:dz:{id}"),
         None => format!(
@@ -437,11 +444,21 @@ const OTHER_VERSIONS: &[&str] = &[
     "instrumental",
     "cover",
     "remix",
+    "remixed",
+    "rmx",
+    "bootleg",
+    "mashup",
+    "mash up",
+    "workout",
+    "phonk",
+    "hoodtrap",
     "remake",
     "live",
     "acoustic",
     "slowed",
     "sped up",
+    "speed up",
+    "spedup",
     "nightcore",
     "8d",
     "reverb",
@@ -455,11 +472,55 @@ const OTHER_VERSIONS: &[&str] = &[
     "tutorial",
     "歌ってみた",
     "ريمكس",
+    "ريميكس",
+    "رمكس",
     "רמיקס",
     "קאבר",
     "קריוקי",
     "كاريوكي",
+    "مسرع",
+    "مسرعه",
+    "مسرعة",
+    "بطيء",
 ];
+
+/// Words that often mark a remix, but also stand in the names of real recordings
+/// ("Radio Edit", "Original Mix"). A result with one is tried after the others.
+const MAYBE_OTHER: &[&str] = &[
+    "mix",
+    "edit",
+    "version",
+    "extended",
+    "club",
+    "dj",
+    "flip",
+    "vip",
+    "speed",
+    "house",
+    "techno",
+    "trap",
+    "drill",
+    "amapiano",
+    "piano",
+    "ميكس",
+    "توزيع",
+    "دي جي",
+    "مهرجان",
+];
+
+/// Whether a result may be another version than the one asked for: its title has a word
+/// for one that the song's title doesn't have, or misses the one that was asked for.
+fn maybe_other(w: &Wanted, t: &Track) -> bool {
+    let (want, got) = (words(&w.title), words(&t.title));
+    OTHER_VERSIONS
+        .iter()
+        .chain(MAYBE_OTHER)
+        .filter(|v| !v.starts_with("lyric"))
+        .any(|v| {
+            let v = format!(" {v} ");
+            want.contains(&v) != got.contains(&v)
+        })
+}
 
 /// Folds what differs in how a name is written: accents, and the Arabic letters and
 /// vowel marks people use interchangeably.
@@ -495,6 +556,57 @@ fn credits(artist: &str) -> Vec<String> {
     all
 }
 
+const ARABIC: std::ops::RangeInclusive<char> = '\u{600}'..='\u{6ff}';
+
+/// The consonants of a name, the same whether it's written in Arabic or in Latin letters:
+/// "Hob Aldaarwish" and "حب الدراويش" are both "bldrx". Vowels go, as Arabic mostly
+/// leaves them out, and so do h, w and y, which people write as they like.
+fn sounds(s: &str) -> String {
+    let mut s = plain(s);
+    // One Arabic letter, written with two in Latin.
+    for (two, one) in [
+        ("sh", "x"),
+        ("ch", "x"),
+        ("kh", "k"),
+        ("gh", "g"),
+        ("th", "t"),
+        ("dh", "d"),
+    ] {
+        s = s.replace(two, one);
+    }
+    let mut out = String::new();
+    for c in s.chars() {
+        let to = match c {
+            'ب' | 'b' | 'p' => 'b',
+            'ت' | 'ط' | 'ث' | 't' => 't',
+            'ج' | 'غ' | 'j' | 'g' => 'g',
+            'خ' | 'ق' | 'ك' | 'k' | 'q' | 'c' => 'k',
+            'د' | 'ض' | 'd' => 'd',
+            'ز' | 'ذ' | 'ظ' | 'z' => 'z',
+            'س' | 'ص' | 's' => 's',
+            'ش' | 'x' => 'x',
+            'ف' | 'f' | 'v' => 'f',
+            'ر' | 'r' => 'r',
+            'ل' | 'l' => 'l',
+            'م' | 'm' => 'm',
+            'ن' | 'n' => 'n',
+            _ => continue,
+        };
+        if !out.ends_with(to) {
+            out.push(to);
+        }
+    }
+    out
+}
+
+/// Whether two names are the same one, the first in Arabic and the other in Latin letters
+/// or the other way round. Names with few consonants could be anything.
+fn same_in_other_script(a: &str, b: &str) -> bool {
+    let arabic = |s: &str| s.chars().any(|c| ARABIC.contains(&c));
+    let a_sounds = sounds(a);
+    arabic(a) != arabic(b) && a_sounds.len() >= 3 && a_sounds == sounds(b)
+}
+
 /// Whether one of the wanted artists is named in a result.
 fn names_artist(w: &Wanted, t: &Track) -> bool {
     let text = format!(
@@ -504,7 +616,11 @@ fn names_artist(w: &Wanted, t: &Track) -> bool {
         t.title.replace(['(', ')', '[', ']'], " ")
     );
     let there = plain(&text).replace(' ', "");
-    credits(&w.artist).iter().any(|a| there.contains(a))
+    let artists = credits(&w.artist);
+    artists.iter().any(|a| there.contains(a))
+        || std::iter::once(plain(&t.artist))
+            .chain(parts(&t.title))
+            .any(|n| artists.iter().any(|a| same_in_other_script(a, &n)))
 }
 
 /// The parts of a title like "Kadabeen | شيرين - كدابين", which often holds the name in
@@ -540,7 +656,12 @@ fn loosely(w: &Wanted, t: &Track) -> bool {
         .into_iter()
         .filter(|p| !artists.contains(&p.replace(' ', "")))
         .collect();
-    if !parts(&t.title).iter().any(|p| want.contains(p)) {
+    let got = parts(&t.title);
+    let other_script = || {
+        got.iter()
+            .any(|p| want.iter().any(|x| same_in_other_script(x, p)))
+    };
+    if !got.iter().any(|p| want.contains(p)) && !other_script() {
         return false;
     }
     let same_length =
@@ -619,7 +740,7 @@ fn words(s: &str) -> String {
 }
 
 fn ranked<'a>(w: &Wanted, found: &'a [Track]) -> Vec<&'a Track> {
-    let mut c: Vec<(u32, f64, usize, &Track)> = found
+    let mut c: Vec<(bool, u32, f64, usize, &Track)> = found
         .iter()
         .enumerate()
         .filter_map(|(i, t)| {
@@ -629,11 +750,16 @@ fn ranked<'a>(w: &Wanted, found: &'a [Track]) -> Vec<&'a Track> {
             } else {
                 0.0
             };
-            (off <= 20.0).then_some((s, off, i, t))
+            (off <= 20.0).then_some((maybe_other(w, t), s, off, i, t))
         })
         .collect();
-    c.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
-    c.into_iter().map(|(_, _, _, t)| t).collect()
+    c.sort_by(|a, b| {
+        (a.0.cmp(&b.0))
+            .then(b.1.cmp(&a.1))
+            .then(a.2.total_cmp(&b.2))
+            .then(a.3.cmp(&b.3))
+    });
+    c.into_iter().map(|(.., t)| t).collect()
 }
 
 /// How far a recording's length may be from the catalogue's: another edit of the song
@@ -651,14 +777,17 @@ struct Candidate {
 
 /// The results to try, best first.
 fn candidates(w: &Wanted, music: &[Track], videos: &[Track]) -> Vec<Candidate> {
-    let mut out: Vec<Candidate> = Vec::new();
+    let mut out: Vec<(bool, Candidate)> = Vec::new();
     let mut add = |t: &Track, allowed: f64, spare: f64| {
-        if !out.iter().any(|c| c.uri == t.uri) {
-            out.push(Candidate {
-                uri: t.uri.clone(),
-                allowed,
-                spare,
-            });
+        if !out.iter().any(|(_, c)| c.uri == t.uri) {
+            out.push((
+                maybe_other(w, t),
+                Candidate {
+                    uri: t.uri.clone(),
+                    allowed,
+                    spare,
+                },
+            ));
         }
     };
     let off = |t: &Track| {
@@ -688,7 +817,9 @@ fn candidates(w: &Wanted, music: &[Track], videos: &[Track]) -> Vec<Candidate> {
     for t in rest.into_iter().take(3) {
         add(t, FAR, FAR);
     }
-    out
+    // What may be a remix only gets its turn when nothing else plays.
+    out.sort_by_key(|(other, _)| *other);
+    out.into_iter().map(|(_, c)| c).collect()
 }
 
 fn names_or_close(w: &Wanted, t: &Track, off: f64) -> bool {
@@ -705,6 +836,22 @@ fn unplayable() -> &'static Mutex<HashSet<String>> {
 /// Finds a recording of a catalogue song that really plays and returns its URI
 /// (`youtube:<id>`). Answers are remembered so each song is searched for once.
 pub async fn source_for(db: &SharedDb, uri: &str) -> Result<String> {
+    let got = look_up(db, uri).await;
+    if got.is_err() {
+        // An older version's match still serves, such as when there's no connection.
+        let old = parse_find(uri).and_then(|w| {
+            let db = db.lock().unwrap();
+            db.kv_get(&old_match_key(&w)).ok().flatten()
+        });
+        if let Some(u) = old.filter(|u| !u.is_empty() && !unplayable().lock().unwrap().contains(u))
+        {
+            return Ok(u);
+        }
+    }
+    got
+}
+
+async fn look_up(db: &SharedDb, uri: &str) -> Result<String> {
     let w = parse_find(uri).ok_or_else(|| anyhow!("Not a catalogue song"))?;
     let key = match_key(&w);
     if let Some(u) = found().lock().unwrap().get(&key) {
@@ -812,7 +959,9 @@ pub fn forget(db: &SharedDb, uri: &str, why: &str) {
         if let Some(u) = found().lock().unwrap().remove(&key) {
             unplayable().lock().unwrap().insert(u);
         }
-        let _ = db.lock().unwrap().kv_set(&key, "");
+        let db = db.lock().unwrap();
+        let _ = db.kv_set(&key, "");
+        let _ = db.kv_set(&old_match_key(&w), "");
     }
 }
 
@@ -893,6 +1042,56 @@ mod tests {
         );
     }
 
+    // The first of these used to be skipped: the catalogue writes its name in Latin
+    // letters, YouTube only in Arabic.
+    #[test]
+    fn finds_arabic_titles_written_in_latin_letters() {
+        let artist = "هبه مسعود";
+        let w = wanted("Hob Aldaarwish", artist, 300.0);
+        let songs = [
+            yt("حب الدارويش", artist, 301.0),
+            yt("مغرورة", artist, 277.0),
+            yt("هبة مسعود حب الدراويش مسرعه", "حسن", 301.0),
+            yt("على العلا", artist, 300.0),
+        ];
+        let uris = |w: &Wanted, l: &[Track]| -> Vec<String> {
+            candidates(w, l, &[]).into_iter().map(|c| c.uri).collect()
+        };
+        assert_eq!(uris(&w, &songs), ["youtube:حب الدارويش"]);
+        let w = wanted("Maghoroorah", artist, 276.0);
+        assert_eq!(uris(&w, &songs), ["youtube:مغرورة"]);
+        assert!(same_in_other_script("sherine", "شيرين"));
+        assert!(!same_in_other_script("hob", "حب"), "too short to be sure");
+        assert!(!same_in_other_script("ghaltana", "على العلا"));
+    }
+
+    #[test]
+    fn remixes_come_after_the_original() {
+        let w = wanted("Infinity", "Jaymes Young", 238.0);
+        let list = vec![
+            yt("Infinity (PRETTY YOUNG Remix)", "Jaymes Young", 238.0),
+            yt("Infinity (Piano Version)", "Jaymes Young", 238.0),
+            yt("Infinity (Some DJ Edit)", "Jaymes Young", 238.0),
+            yt("Jaymes Young - Infinity", "A Fan", 241.0),
+        ];
+        let got = tried(&w, list.clone());
+        assert_eq!(got[0], "Jaymes Young - Infinity");
+        assert!(got.iter().all(|t| !t.contains("Remix")));
+        // Also when the song search has only the edits, and the videos the original.
+        let c = candidates(&w, &list[..3], &list[3..]);
+        assert_eq!(c[0].uri, list[3].uri);
+        // Whoever asks for the remix gets the remix.
+        let w = wanted("Infinity (PRETTY YOUNG Remix)", "Jaymes Young", 238.0);
+        assert!(tried(&w, list)[0].contains("Remix"));
+    }
+
+    #[test]
+    fn matches_of_older_versions_are_looked_up_again() {
+        let w = wanted("Infinity", "Jaymes Young", 238.0);
+        assert_eq!(old_match_key(&w), "match:jaymes young|infinity|238");
+        assert_eq!(match_key(&w), "match2:jaymes young|infinity|238");
+    }
+
     #[test]
     fn another_edit_is_a_last_resort() {
         let w = wanted("مكسرات", "Ahmed Saad", 151.0);
@@ -928,6 +1127,11 @@ mod tests {
             wanted("مكسرات", "Ahmed Saad", 151.0),
             wanted("step by step", "morning stroll", 130.0),
             wanted("El Kadabeen", "Sherine", 248.0),
+            wanted("Hob Aldaarwish", "هبه مسعود", 300.0),
+            wanted("Ghaltana", "هبه مسعود", 285.0),
+            wanted("Ala Keefi", "هبه مسعود", 259.0),
+            wanted("Tannesh", "هبه مسعود", 204.0),
+            wanted("Yagamal", "هبه مسعود", 276.0),
         ] {
             let got = source_for(&db, &find_uri(&w)).await;
             println!("{} | {} -> {got:?}", w.artist, w.title);
