@@ -71,6 +71,7 @@
       await ytdlp.refresh();
       onEvent('ytdlp-changed', () => ytdlp.refresh());
       updates.start();
+      player.onSkipped = (t) => toast(`Skipped "${t.title}" because it couldn't be played`);
       player.init();
       remote.init();
       devices.refresh();

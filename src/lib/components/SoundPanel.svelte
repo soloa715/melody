@@ -126,8 +126,8 @@
           player.setReplayGain(e.currentTarget.value as 'off' | 'track' | 'album', fx.rgPreamp)}
       >
         <option value="off">Off</option>
-        <option value="track">Same loudness for every song (track gain)</option>
-        <option value="album">Keep album dynamics (album gain)</option>
+        <option value="track">Same volume for every song</option>
+        <option value="album">Same volume, keep differences inside albums</option>
       </select>
       {#if fx.replayGain !== 'off'}
         <label class="slider">
@@ -142,9 +142,41 @@
           />
         </label>
         <p class="muted small">
-          Uses ReplayGain tags in your files and the loudness values from Navidrome and Jellyfin.
+          Uses the loudness saved in your files or on your server. Melody measures all other songs
+          the first time they play, so those are exact from the second time on.
         </p>
       {/if}
+    </section>
+
+    <section>
+      <div class="row">
+        <h3>Karaoke</h3>
+        <label class="switch">
+          <input
+            type="checkbox"
+            checked={fx.karaoke > 0}
+            onchange={(e) => player.setKaraoke(e.currentTarget.checked ? 1 : 0)}
+          />
+          <span>{fx.karaoke > 0 ? 'On' : 'Off'}</span>
+        </label>
+      </div>
+      {#if fx.karaoke > 0}
+        <label class="slider">
+          <span>Voice taken out: {Math.round(fx.karaoke * 100)}%</span>
+          <input
+            type="range"
+            min="0.2"
+            max="1"
+            step="0.05"
+            value={fx.karaoke}
+            oninput={(e) => player.setKaraoke(Number(e.currentTarget.value))}
+          />
+        </label>
+      {/if}
+      <p class="muted small">
+        Turns the singer down so you can sing along. It works best on stereo studio recordings; old
+        or live ones may lose more than the voice.
+      </p>
     </section>
 
     <section>

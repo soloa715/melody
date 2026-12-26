@@ -86,7 +86,7 @@ export function installDemo() {
     [0, 4, 7, 11, 12, 7, 4, 2],
   ];
   let id = 0;
-  const tracks: Track[] = albums.flatMap((a, ai) =>
+  const few: Track[] = albums.flatMap((a, ai) =>
     titles[ai].map((title, ti) => ({
       id: `d${++id}`,
       source: 'local',
@@ -117,7 +117,17 @@ export function installDemo() {
       favorite: id === 1,
       extra: null,
     })),
-  );
+  );  // ?songs=5000 fills the library, to see how long lists behave.
+  const many = Number(new URLSearchParams(location.search).get('songs')) || 0;
+  const tracks: Track[] = many
+    ? Array.from({ length: many }, (_, i) => ({
+        ...few[i % few.length],
+        id: `m${i}`,
+        title: `Song ${i + 1}`,
+        artist: `Artist ${(i % 300) + 1}`,
+      }))
+    : few;
+
 
   // The paired phone; with ?remote it is playing.
   let remote: SyncNow = {
