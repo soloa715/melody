@@ -32,7 +32,6 @@
   import Connect from './lib/views/Connect.svelte';
   import Spotify from './lib/views/Spotify.svelte';
   import VideoDock from './lib/components/VideoDock.svelte';
-  import SoundCloudTile from './lib/components/SoundCloudTile.svelte';
   import './lib/outside.svelte';
   import Import from './lib/views/Import.svelte';
   import SmartView from './lib/views/SmartView.svelte';
@@ -340,7 +339,6 @@
   {/if}
 {/if}
 <VideoDock />
-<SoundCloudTile />
 <Overlays />
 {#if nav.devicesOpen}<DevicesSheet />{/if}
 <TagEditor />

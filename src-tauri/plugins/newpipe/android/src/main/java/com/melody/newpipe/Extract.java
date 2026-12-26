@@ -32,7 +32,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem;
 import org.schabi.newpipe.extractor.stream.StreamType;
 
 /**
- * Melody's YouTube/SoundCloud access on Android, through NewPipeExtractor.
+ * Melody's YouTube access on Android, through NewPipeExtractor.
  *
  * <p>Every answer is a JSON string shaped like yt-dlp's output (the fields Melody's Rust
  * side reads), so the rest of the app treats both the same way.</p>
@@ -58,20 +58,14 @@ public final class Extract {
 
     // ---------- search, links ----------
 
-    /** {@code site}: "music" (YouTube Music songs), "youtube" or "soundcloud". */
+    /** {@code site}: "music" (YouTube Music songs) or "youtube". */
     public static String search(final String site, final String query) throws Exception {
         init();
-        final StreamingService service;
+        final StreamingService service = ServiceList.YouTube;
         final List<String> filters = new ArrayList<>();
-        if ("soundcloud".equals(site)) {
-            service = ServiceList.SoundCloud;
-            filters.add("tracks");
-        } else {
-            service = ServiceList.YouTube;
-            filters.add("music".equals(site)
-                    ? YoutubeSearchQueryHandlerFactory.MUSIC_SONGS
-                    : YoutubeSearchQueryHandlerFactory.VIDEOS);
-        }
+        filters.add("music".equals(site)
+                ? YoutubeSearchQueryHandlerFactory.MUSIC_SONGS
+                : YoutubeSearchQueryHandlerFactory.VIDEOS);
         final SearchInfo info = SearchInfo.getInfo(service,
                 service.getSearchQHFactory().fromQuery(query, filters, ""));
         final JSONArray entries = new JSONArray();
@@ -203,7 +197,7 @@ public final class Extract {
     }
 
     private static String key(final StreamingService service) {
-        return service == ServiceList.SoundCloud ? "Soundcloud" : "Youtube";
+        return service == ServiceList.YouTube ? "Youtube" : service.getServiceInfo().getName();
     }
 
     private static JSONObject entry(final StreamInfoItem item, final StreamingService service,

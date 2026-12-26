@@ -814,7 +814,8 @@ pub async fn somafm_channels(state: State<'_, AppState>) -> Res<Vec<Track>> {
 
 #[tauri::command]
 pub async fn open_link(state: State<'_, AppState>, url: String) -> Res<Vec<Track>> {
-    // Web pages (YouTube, SoundCloud, Bandcamp…) go to yt-dlp; audio files and
+    ytdlp::not_soundcloud(&url).map_err(err)?;
+    // Web pages (YouTube, Bandcamp…) go to yt-dlp; audio files and
     // playlists are read directly.
     let t = match links::open_link(&state.http, &url).await {
         Ok(t) => t,
@@ -1579,7 +1580,7 @@ pub async fn spotify_cmd(
     Ok(())
 }
 
-// ---------- yt-dlp (YouTube, YouTube Music, SoundCloud and more) ----------
+// ---------- yt-dlp (YouTube, YouTube Music and more) ----------
 
 use crate::sources::ytdlp;
 
@@ -2280,6 +2281,9 @@ pub async fn downloads(state: State<'_, AppState>) -> Res<Downloads> {
 /// Downloads a song for playing without internet; answers when it's done.
 #[tauri::command]
 pub async fn download_song(app: AppHandle, state: State<'_, AppState>, track: Track) -> Res<()> {
+    if !ytdlp::from_youtube(&track.uri) {
+        return Err("Melody only downloads songs from YouTube".into());
+    }
     let uri = track.uri.clone();
     let told = std::sync::atomic::AtomicU64::new(0);
     crate::downloads::download(&state.http, &state.db, track, |percent| {
@@ -2399,7 +2403,7 @@ pub async fn set_download_dir(state: State<'_, AppState>, path: String) -> Res<(
     set_kv(&state, DOWNLOAD_DIR, path.trim().to_string()).await
 }
 
-/// Saves a YouTube / yt-dlp song as a file in the download folder and adds it to the
+/// Saves a YouTube song as a file in the download folder and adds it to the
 /// library. Returns the new library track.
 #[tauri::command]
 pub async fn ytdlp_download(
@@ -2408,7 +2412,16 @@ pub async fn ytdlp_download(
     track: Track,
 ) -> Res<Track> {
     let dir = get_download_dir(app.clone(), state.clone()).await?;
-    let path = ytdlp::download(&track.uri, std::path::Path::new(&dir))
+    if !ytdlp::from_youtube(&track.uri) {
+        return Err("Melody only downloads songs from YouTube".into());
+    }
+    let source = match sources::catalog::is_find(&track.uri) {
+        true => sources::catalog::source_for(&state.db, &track.uri)
+            .await
+            .map_err(err)?,
+        false => track.uri.clone(),
+    };
+    let path = ytdlp::download(&source, std::path::Path::new(&dir))
         .await
         .map_err(err)?;
 

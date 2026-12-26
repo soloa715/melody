@@ -534,7 +534,7 @@ pub async fn start(
     Ok(port)
 }
 
-/// The page that hosts YouTube's and SoundCloud's official players (see embed.html).
+/// The page that hosts YouTube's official player (see embed.html).
 /// It holds no secrets, so it needs no token.
 async fn embed() -> Response {
     (

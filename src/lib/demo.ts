@@ -234,13 +234,6 @@ export function installDemo() {
     duration: duration as number,
     art: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
   }));
-  const scTracks = tracks.slice(0, 6).map((t, i) => ({
-    ...t,
-    id: `sc-${i}`,
-    source: 'soundcloud',
-    uri: `ytdlp://https://soundcloud.com/demo/track-${i}`,
-    album: 'SoundCloud',
-  }));
   const spTracks = tracks.slice(0, 8).map((t, i) => ({
     ...t,
     id: `sp-${i}`,
@@ -784,9 +777,9 @@ export function installDemo() {
       case 'ytdlp_update':
         return 'yt-dlp is up to date (2026.12.12)';
       case 'ytdlp_search':
-        return a.site === 'soundcloud' ? scTracks : ytVideos;
+        return ytVideos;
       case 'ytdlp_open':
-        return [...ytVideos, ...scTracks];
+        return ytVideos;
       case 'ytdlp_radio':
         return ytVideos;
       case 'song_failed':

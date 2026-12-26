@@ -15,7 +15,7 @@
       <div class="row">
         <span class="spin" aria-hidden="true"></span>
         <div class="grow">
-          <b>Getting YouTube, SoundCloud and more ready…</b>
+          <b>Getting YouTube ready…</b>
           <span class="muted small"
             >Downloading yt-dlp and Deno (about 90 MB). This happens once.</span
           >
@@ -42,13 +42,13 @@
         {/if}
       </div>
     {:else}
-      <h2>Turn on YouTube, SoundCloud and more</h2>
+      <h2>Turn on YouTube</h2>
       <p>
         Melody uses <a href="https://github.com/yt-dlp/yt-dlp" target="_blank" rel="noreferrer"
           >yt-dlp</a
         >
-        to play songs from YouTube, YouTube Music, SoundCloud, Bandcamp, Mixcloud and hundreds of other
-        sites in its own player, with your equalizer, crossfade and queue. No accounts or API keys.
+        to play songs from YouTube, YouTube Music, Bandcamp, Mixcloud and hundreds of other sites in its
+        own player, with your equalizer, crossfade and queue. No accounts or API keys.
       </p>
       {#if s.can_install}
         <button class="btn primary" onclick={() => ytdlp.install()} disabled={ytdlp.busy}>
@@ -65,8 +65,8 @@
       {/if}
       {#if !compact}
         <p class="muted small">
-          Playing songs this way goes against YouTube's and SoundCloud's terms of service. It's for
-          your own listening; you decide whether to use it.
+          Playing songs this way goes against YouTube's terms of service. It's for your own
+          listening; you decide whether to use it.
         </p>
       {/if}
     {/if}

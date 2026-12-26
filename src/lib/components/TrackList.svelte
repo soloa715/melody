@@ -39,7 +39,7 @@
     () => (ui.compact ? 64 : 56),
   );
 
-  let online = $derived(tracks.some(canDownload));
+  let online = $derived(tracks.some((t) => canDownload(t) || downloads.has(t)));
 
   let selected = $state(new Set<number>());
   let anchor = -1;
@@ -192,7 +192,10 @@
         {/if}
         {#if online}
           <div class="dl" class:on={downloads.has(t) || downloads.busy.has(t.uri)}>
-            {#if canDownload(t)}<DownloadButton track={t} size={ui.compact ? 18 : 16} />{/if}
+            {#if canDownload(t) || downloads.has(t)}<DownloadButton
+                track={t}
+                size={ui.compact ? 18 : 16}
+              />{/if}
           </div>
         {/if}
         <div class="fav" class:on={t.favorite}><Heart track={t} size={ui.compact ? 19 : 16} /></div>

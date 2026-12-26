@@ -1,7 +1,7 @@
 // Songs kept on this device to play without internet, and the ones on their way.
 
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
-import { api, isLive, onEvent, type Track } from './api';
+import { api, fromYoutube, isLive, onEvent, type Track } from './api';
 import { net } from './net.svelte';
 import { isVideo } from './player.svelte';
 import { library, toast, type MenuItem } from './state.svelte';
@@ -18,9 +18,8 @@ function loadKept(): string[] {
   }
 }
 
-/** Songs that come from the internet and end, so they can be kept. */
-export const canDownload = (t: Track) =>
-  t.source !== 'local' && t.source !== 'main' && !isLive(t) && !isVideo(t);
+/** YouTube songs that end can be kept. */
+export const canDownload = (t: Track) => fromYoutube(t) && !isLive(t) && !isVideo(t);
 
 class Downloads {
   /** Downloaded songs, the newest first. */

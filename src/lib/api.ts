@@ -440,10 +440,15 @@ export function artUrl(art: string | null | undefined): string | null {
 export const isLive = (t: Track | null | undefined) =>
   t?.source === 'radio' || (t?.extra === 'live' && isYtdlp(t));
 
-/** Songs that yt-dlp finds the audio for: YouTube, YouTube Music, SoundCloud, Bandcamp… */
+/** Songs that yt-dlp finds the audio for: YouTube, YouTube Music, Bandcamp… */
 export const isYtdlp = (t: Track | null | undefined) =>
   !!t &&
   (t.uri.startsWith('youtube:') || t.uri.startsWith('ytdlp://') || t.uri.startsWith('find:'));
+
+/** Songs whose audio comes from YouTube, the only ones that can be downloaded. Those once
+ *  saved from SoundCloud are looked up there too. */
+export const fromYoutube = (t: Track) =>
+  /^(youtube:|find:|ytdlp:\/\/https?:\/\/([a-z0-9-]+\.)*soundcloud\.com\/)/i.test(t.uri);
 
 /** A song from the search catalogue; the best recording is found when it's played. */
 export const isCatalog = (t: Track | null | undefined) => !!t && t.uri.startsWith('find:');

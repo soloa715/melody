@@ -678,7 +678,7 @@
 
   {#if !isPhone}<SettingsGroup
       page="about"
-      words="deno youtube soundcloud ffmpeg engine online songs"
+      words="deno youtube ffmpeg engine online songs"
       title="Online songs (yt-dlp)"
       icon="youtube"
       hint="What finds and plays songs from the internet"

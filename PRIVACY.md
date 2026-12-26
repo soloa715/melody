@@ -25,7 +25,7 @@ Melody announces its device name on your local network so your devices can find 
 
 Melody contacts other services to do what you ask of it, and they receive what any website does, such as your IP address, plus what the request needs:
 
-- **Search, covers and playback:** Deezer, YouTube, SoundCloud, radio and podcast directories and stations get your searches and the songs you open. Deezer also gets the names of the artists you play most, to look for their new releases.
+- **Search, covers and playback:** Deezer, YouTube, radio and podcast directories and stations get your searches and the songs you open. Deezer also gets the names of the artists you play most, to look for their new releases.
 - **Lyrics:** LRCLIB gets the title, artist, album and length of a song.
 - **Lyrics translation and Latin letters:** off until you turn them on in Settings → Lyrics. Then Google Translate gets the text of the lyrics you open.
 - **Lyrics written by listening:** off until you turn it on. The song is handled on your computer, or sent to the Ollama address you enter. Speech models are downloaded from Hugging Face.

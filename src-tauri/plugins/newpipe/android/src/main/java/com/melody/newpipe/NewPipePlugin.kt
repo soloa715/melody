@@ -83,7 +83,7 @@ class NowPlayingArgs {
 }
 
 /**
- * Melody's Android side: YouTube and SoundCloud through NewPipeExtractor, and the
+ * Melody's Android side: YouTube through NewPipeExtractor, and the
  * playback service that keeps music going with the screen off.
  */
 @TauriPlugin(

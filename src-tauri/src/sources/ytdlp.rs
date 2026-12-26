@@ -1,5 +1,5 @@
-//! yt-dlp: one engine for YouTube, YouTube Music, SoundCloud, Bandcamp, Mixcloud and the
-//! other sites yt-dlp understands.
+//! yt-dlp: one engine for YouTube, YouTube Music, Bandcamp, Mixcloud and the other
+//! sites yt-dlp understands.
 //!
 //! yt-dlp runs as a separate program. Melody asks it for search results and playlist
 //! contents (`--flat-playlist -J`), and, when a song is played, for the address of the
@@ -586,7 +586,6 @@ pub fn site_name(key: &str) -> String {
     let lower = base.to_ascii_lowercase();
     const KNOWN: &[(&str, &str)] = &[
         ("youtube", "YouTube"),
-        ("soundcloud", "SoundCloud"),
         ("bandcamp", "Bandcamp"),
         ("mixcloud", "Mixcloud"),
         ("vimeo", "Vimeo"),
@@ -732,7 +731,7 @@ pub fn tracks_of(v: &Value) -> Vec<Track> {
 
 // ---------- search, links, radio ----------
 
-/// Search sites: "youtube", "music" (YouTube Music songs) or "soundcloud".
+/// Search sites: "youtube" or "music" (YouTube Music songs).
 pub async fn search(site: &str, query: &str) -> Result<Vec<Track>> {
     let q = query.trim();
     if q.is_empty() {
@@ -749,7 +748,6 @@ pub async fn search(site: &str, query: &str) -> Result<Vec<Track>> {
             "https://music.youtube.com/search?q={}#songs",
             url::form_urlencoded::byte_serialize(q.as_bytes()).collect::<String>()
         ),
-        "soundcloud" => format!("scsearch30:{q}"),
         _ => format!("ytsearch30:{q}"),
     };
     let v = run_json(
@@ -777,6 +775,7 @@ async fn open_max(url: &str, max: usize) -> Result<Vec<Track>> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         bail!("Paste a web address that starts with http:// or https://");
     }
+    not_soundcloud(url)?;
     #[cfg(target_os = "android")]
     {
         let v = android("open", serde_json::json!({ "url": url, "max": max })).await?;
@@ -827,7 +826,33 @@ pub fn page_url(uri: &str) -> Option<String> {
     }
     uri.strip_prefix("ytdlp://")
         .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .filter(|u| !on_soundcloud(u))
         .map(String::from)
+}
+
+/// Whether an address is on SoundCloud, which Melody no longer uses.
+fn on_soundcloud(url: &str) -> bool {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|h| h == "soundcloud.com" || h.ends_with(".soundcloud.com"))
+}
+
+pub fn not_soundcloud(url: &str) -> Result<()> {
+    if on_soundcloud(url.trim()) {
+        bail!("Melody doesn't play SoundCloud links. Search for the song instead");
+    }
+    Ok(())
+}
+
+/// A song saved from SoundCloud by an older version. Its YouTube recording plays instead.
+pub fn was_soundcloud(uri: &str) -> bool {
+    uri.strip_prefix("ytdlp://").is_some_and(on_soundcloud)
+}
+
+/// Whether a song's audio comes from YouTube; only those can be downloaded.
+pub fn from_youtube(uri: &str) -> bool {
+    uri.starts_with("youtube:") || super::catalog::is_find(uri)
 }
 
 pub fn handles(uri: &str) -> bool {
@@ -1423,20 +1448,38 @@ mod tests {
 
     #[test]
     fn other_sites_get_ytdlp_uris() {
-        let v = json!({"entries":[{"ie_key":"Soundcloud","id":"123","url":"https://api.soundcloud.com/tracks/123",
-            "webpage_url":"https://soundcloud.com/artist/tune","title":"Tune","uploader":"artist",
+        let v = json!({"entries":[{"ie_key":"Bandcamp","id":"123","url":"https://artist.bandcamp.com/track/tune?id=123",
+            "webpage_url":"https://artist.bandcamp.com/track/tune","title":"Tune","uploader":"artist",
             "duration":181.5,"thumbnails":[{"url":"https://i1.sndcdn.com/small.jpg"},{"url":"https://i1.sndcdn.com/big.jpg"}],
             "upload_date":"20190102"}]});
         let t = tracks_of(&v).remove(0);
-        assert_eq!(t.uri, "ytdlp://https://soundcloud.com/artist/tune");
-        assert_eq!(t.source, "soundcloud");
-        assert_eq!(t.album, "SoundCloud");
+        assert_eq!(t.uri, "ytdlp://https://artist.bandcamp.com/track/tune");
+        assert_eq!(t.source, "bandcamp");
+        assert_eq!(t.album, "Bandcamp");
         assert_eq!(t.art.as_deref(), Some("https://i1.sndcdn.com/big.jpg"));
         assert_eq!(t.year, Some(2019));
         assert_eq!(
             page_url(&t.uri).as_deref(),
-            Some("https://soundcloud.com/artist/tune")
+            Some("https://artist.bandcamp.com/track/tune")
         );
+    }
+
+    #[test]
+    fn soundcloud_is_gone() {
+        for link in [
+            "https://soundcloud.com/artist/tune",
+            "https://on.soundcloud.com/x",
+        ] {
+            assert!(not_soundcloud(link).is_err());
+            let old = format!("ytdlp://{link}");
+            assert!(!handles(&old) && was_soundcloud(&old) && from_youtube(&old));
+        }
+        assert!(not_soundcloud("https://example.com/soundcloud.com/").is_ok());
+        assert!(from_youtube("youtube:dQw4w9WgXcQ") && from_youtube("find:t=x"));
+        assert!(!from_youtube(
+            "ytdlp://https://artist.bandcamp.com/track/tune"
+        ));
+        assert!(!from_youtube("https://example.com/episode.mp3"));
     }
 
     #[test]
@@ -1505,11 +1548,10 @@ mod tests {
 
     #[test]
     fn site_names() {
-        assert_eq!(site_name("Soundcloud"), "SoundCloud");
         assert_eq!(site_name("BandcampAlbum"), "Bandcamp");
         assert_eq!(site_name("youtube:tab"), "YouTube");
         assert_eq!(site_name("Generic"), "Web");
-        assert_eq!(source_key("SoundCloud"), "soundcloud");
+        assert_eq!(source_key("YouTube"), "youtube");
     }
 }
 

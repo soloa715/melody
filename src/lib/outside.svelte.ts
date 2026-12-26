@@ -1,6 +1,5 @@
 // Music that plays through an official outside player instead of Melody's own audio:
-// YouTube and SoundCloud in their embedded players (a visible window, as their rules
-// require), and Spotify through the Spotify app, which Melody remote-controls.
+// YouTube in its embedded player (a visible window, as its rules require), and Spotify through the Spotify app, which Melody remote-controls.
 
 import { api, isTauri, type SpotifyDevice, type SpotifyState, type Track } from './api';
 import { untrack } from 'svelte';
@@ -27,7 +26,6 @@ class Video implements VideoEngine {
   private pending: { v: string; start: number; autoplay: boolean } | null = null;
 
   load(t: Track, autoplay: boolean, startAt: number) {
-    soundcloud.close();
     this.track = t;
     this.error = null;
     const v = videoId(t);
@@ -90,45 +88,6 @@ class Video implements VideoEngine {
   }
 }
 
-// ---------- SoundCloud: official widget, on its own ----------
-
-class SoundCloud {
-  url = $state('');
-  src = $state('');
-  playing = $state(false);
-  error = $state<string | null>(null);
-  frame: HTMLIFrameElement | null = null;
-
-  play(url: string) {
-    player.pause();
-    this.url = url;
-    this.error = null;
-    const q = `kind=sc&url=${encodeURIComponent(url)}`;
-    this.src = isTauri ? api.embedUrl(q) : `/embed?${q}`;
-  }
-
-  send(cmd: string, arg?: unknown) {
-    this.frame?.contentWindow?.postMessage({ src: 'melody-app', cmd, arg }, '*');
-  }
-
-  close() {
-    if (!this.src) return;
-    this.send('pause');
-    this.src = '';
-    this.url = '';
-    this.playing = false;
-  }
-
-  onMessage(m: EmbedMessage) {
-    if (m.type === 'play') {
-      this.playing = true;
-      this.error = null;
-      player.pause();
-    } else if (m.type === 'pause' || m.type === 'ended') this.playing = false;
-    else if (m.type === 'error') this.error = embedError(m.code);
-  }
-}
-
 interface EmbedMessage {
   type: string;
   time?: number;
@@ -148,7 +107,6 @@ function embedError(code: unknown) {
 export const videoId = (t: Track) => t.uri.replace(/^youtube:/, '');
 
 export const video = new Video();
-export const soundcloud = new SoundCloud();
 player.video = video;
 
 if (typeof window !== 'undefined') {
@@ -156,16 +114,14 @@ if (typeof window !== 'undefined') {
     const m = e.data;
     if (!m || m.src !== 'melody-embed') return;
     if (e.source && e.source === video.frame?.contentWindow) video.onMessage(m);
-    else if (e.source && e.source === soundcloud.frame?.contentWindow) soundcloud.onMessage(m);
   });
 }
 
-// When Melody's player starts, pause SoundCloud and Spotify.
+// When Melody's player starts, pause Spotify.
 $effect.root(() => {
   $effect(() => {
     if (!player.playing) return;
     untrack(() => {
-      if (soundcloud.playing) soundcloud.send('pause');
       if (spotify.state?.playing) spotify.cmd('pause');
     });
   });
@@ -218,7 +174,6 @@ class SpotifyRemote {
     const offset = Math.max(0, list.indexOf(tracks[start]));
     try {
       player.pause();
-      if (soundcloud.playing) soundcloud.send('pause');
       await api.spotifyPlay(
         list.map((t) => t.uri),
         offset,
@@ -257,8 +212,8 @@ player.external = (tracks, start) => {
   return false;
 };
 
-/** Plays a YouTube or SoundCloud link; returns false for other links. With yt-dlp
- * installed, links play in Melody's own player instead of the sites' embedded ones. */
+/** Plays a YouTube link; returns false for other links. With yt-dlp installed, links
+ * play in Melody's own player instead of YouTube's embedded one. */
 export async function playOutsideLink(link: string): Promise<boolean> {
   const url = link.trim();
   if (ytdlp.ready && /^https?:\/\//i.test(url)) {
@@ -271,10 +226,6 @@ export async function playOutsideLink(link: string): Promise<boolean> {
     } catch (e) {
       toast(String(e), 'error');
     }
-    return true;
-  }
-  if (/^https?:\/\/(www\.|m\.|on\.)?soundcloud\.com\//i.test(url)) {
-    soundcloud.play(url);
     return true;
   }
   return false;

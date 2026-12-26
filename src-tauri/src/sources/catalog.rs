@@ -26,7 +26,23 @@ pub struct Wanted {
 }
 
 pub fn is_find(uri: &str) -> bool {
-    uri.starts_with("find:")
+    uri.starts_with("find:") || ytdlp::was_soundcloud(uri)
+}
+
+/// The song to look for. One saved from SoundCloud goes by its name in the library.
+fn wanted_for(db: &SharedDb, uri: &str) -> Option<Wanted> {
+    if !ytdlp::was_soundcloud(uri) {
+        return parse_find(uri);
+    }
+    let id = super::track_id(uri);
+    let t = db.lock().unwrap().track(&id).ok().flatten()?;
+    let (artist, title) = super::youtube::split_title(&t.title, &t.artist);
+    Some(Wanted {
+        title,
+        artist,
+        duration: t.duration,
+        ..Default::default()
+    })
 }
 
 pub fn find_uri(w: &Wanted) -> String {
@@ -947,7 +963,7 @@ pub async fn source_for(db: &SharedDb, uri: &str) -> Result<String> {
     let got = look_up(db, uri).await;
     if got.is_err() {
         // An older version's match still serves, such as when there's no connection.
-        let old = parse_find(uri).and_then(|w| {
+        let old = wanted_for(db, uri).and_then(|w| {
             let db = db.lock().unwrap();
             db.kv_get(&old_match_key(&w)).ok().flatten()
         });
@@ -960,7 +976,7 @@ pub async fn source_for(db: &SharedDb, uri: &str) -> Result<String> {
 }
 
 async fn look_up(db: &SharedDb, uri: &str) -> Result<String> {
-    let w = parse_find(uri).ok_or_else(|| anyhow!("Not a catalogue song"))?;
+    let w = wanted_for(db, uri).ok_or_else(|| anyhow!("Melody doesn't know this song's name"))?;
     let key = match_key(&w);
     if let Some(u) = found().lock().unwrap().get(&key) {
         return Ok(u.clone());
@@ -1062,7 +1078,7 @@ pub fn forget(db: &SharedDb, uri: &str, why: &str) {
     if ytdlp::is_general_trouble(why) {
         return;
     }
-    if let Some(w) = parse_find(uri) {
+    if let Some(w) = wanted_for(db, uri) {
         let key = match_key(&w);
         if let Some(u) = found().lock().unwrap().remove(&key) {
             unplayable().lock().unwrap().insert(u);
@@ -1239,6 +1255,22 @@ mod tests {
         // Whoever asks for the remix gets the remix.
         let w = wanted("Infinity (PRETTY YOUNG Remix)", "Jaymes Young", 238.0);
         assert!(tried(&w, list)[0].contains("Remix"));
+    }
+
+    #[test]
+    fn songs_from_soundcloud_are_looked_up_by_name() {
+        let db: SharedDb = std::sync::Arc::new(Mutex::new(crate::db::Db::memory().unwrap()));
+        let uri = "ytdlp://https://soundcloud.com/label/tune";
+        assert!(is_find(uri) && wanted_for(&db, uri).is_none());
+        let mut t = new_track(
+            "soundcloud",
+            uri.into(),
+            "Band - Tune".into(),
+            "Label".into(),
+        );
+        t.duration = 181.0;
+        db.lock().unwrap().import_tracks(&[t]).unwrap();
+        assert_eq!(wanted_for(&db, uri), Some(wanted("Tune", "Band", 181.0)));
     }
 
     #[test]
