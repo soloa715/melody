@@ -28,7 +28,7 @@ export const GROUPS: WordGroup[] = [
     effect: 'heartbeat',
     words: `love lover heart heartbeat adore passion desire romance valentine soul soulmate
       amor amar amo corazon querer quiero alma pasion amour coeur aimer aime ame
-      حب احب بحب بحبك احبك تحبني يحبني قلب قلبي قلوب عشق اعشق غرام هوي هواك روح روحي عمري حياتي شوق اشتقت
+      حب احب بحب بحبك احبك تحبني يحبني قلب قلبي قلوب عشق عاشق اعشق غرام هوي هواك روح روحي عمري حياتي شوق اشتقت
       مشتاق وحشتني`,
   },
   {
@@ -61,7 +61,7 @@ export const GROUPS: WordGroup[] = [
   {
     color: '#ff5a2a',
     effect: 'burst',
-    words: `explode explosion dynamite bomb boom bang blast fireworks rocket gun shoot shot bullet
+    words: `explode explosion dynamite bomb boom bang blast burst firework fireworks rocket gun shoot shot bullet
       trigger explotar bomba bala exploser bombe balle انفجار قنبله رصاص`,
   },
   // ---------- night and dreams ----------
@@ -82,7 +82,7 @@ export const GROUPS: WordGroup[] = [
   {
     color: '#ffd257',
     effect: 'shimmer',
-    words: `light shine shone shining sun sunny sunshine sunlight sunrise sunset summer bright brighter glow lucky
+    words: `light shine shone shining sun sunny sunshine sunlight sunrise sunset summer bright brighter glow lucky rainbow
       morning dawn daylight luz sol brillar brillo verano amanecer soleil lumiere briller ete matin
       شمس نور ضوء ضي صباح صبح فجر صيف`,
   },
@@ -101,7 +101,7 @@ export const GROUPS: WordGroup[] = [
   {
     color: '#ffe95c',
     effect: 'zap',
-    words: `lightning electric electricity shock spark neon laser rayo relampago electrico eclair
+    words: `lightning bolt electric electricity shock spark neon laser rayo relampago electrico eclair
       electrique برق كهرباء`,
   },
   // ---------- sadness ----------
