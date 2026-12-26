@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.media.AudioManager
+import android.net.ConnectivityManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.view.View
@@ -39,6 +40,12 @@ class OpenArgs {
 @InvokeArg
 class UrlArgs {
   lateinit var url: String
+  var low: Boolean = false
+}
+
+@InvokeArg
+class CarLibraryArgs {
+  lateinit var json: String
 }
 
 @InvokeArg
@@ -85,6 +92,17 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     webView.settings.mediaPlaybackRequiresUserGesture = false
     keepClearOfSystemBars(webView)
     hearOtherDevices()
+    takeAction(activity.intent)
+  }
+
+  override fun onNewIntent(intent: Intent) = takeAction(intent)
+
+  /** Melody was opened by a button of its widget. */
+  private fun takeAction(intent: Intent?) {
+    intent?.getStringExtra(Actions.EXTRA)?.let {
+      intent.removeExtra(Actions.EXTRA)
+      Actions.push(it)
+    }
   }
 
   /** Without this lock many phones drop the broadcasts Melody devices find each other by. */
@@ -155,7 +173,7 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun resolve(invoke: Invoke) {
     val a = invoke.parseArgs(UrlArgs::class.java)
-    answer(invoke) { Extract.resolve(a.url) }
+    answer(invoke) { Extract.resolve(a.url, a.low) }
   }
 
   /** Asks for the music-library (and, on Android 13+, notification) permission. */
@@ -211,6 +229,30 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     } catch (e: Exception) {
       // Do Not Disturb can forbid it.
       invoke.reject(e.message ?: "volume")
+    }
+  }
+
+  /** Whether the internet connection is one that's paid by use, such as mobile data. */
+  @Command
+  fun network(invoke: Invoke) {
+    val m = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val out = JSObject()
+    out.put("metered", m.isActiveNetworkMetered)
+    invoke.resolve(out)
+  }
+
+  /** The lists Android Auto shows. */
+  @Command
+  fun carLibrary(invoke: Invoke) {
+    val a = invoke.parseArgs(CarLibraryArgs::class.java)
+    pool.execute {
+      try {
+        CarLibrary.save(activity.applicationContext, a.json)
+        activity.runOnUiThread { PlaybackService.libraryChanged() }
+        invoke.resolve()
+      } catch (e: Exception) {
+        invoke.reject(e.message ?: "car library")
+      }
     }
   }
 

@@ -110,6 +110,23 @@ function unzipDeno(zip, inner) {
   return data;
 }
 
+/** YouTube.js and Melody's script for it in one file, which Deno runs. */
+async function bundleYoutube() {
+  const { build } = await import('esbuild');
+  await build({
+    entryPoints: [join(dirname(fileURLToPath(import.meta.url)), 'youtube.mjs')],
+    outfile: join(out, 'youtube.js'),
+    bundle: true,
+    minify: true,
+    format: 'esm',
+    platform: 'neutral',
+    mainFields: ['module', 'main'],
+    conditions: ['browser'],
+    legalComments: 'inline',
+  });
+  console.log('  youtube.js');
+}
+
 async function main() {
   if (process.env.MELODY_SKIP_TOOLS === '1') return console.log('fetch-tools: skipped');
   const platform = process.env.TAURI_ENV_PLATFORM ?? '';
@@ -120,6 +137,7 @@ async function main() {
   if (!p) return console.log(`fetch-tools: no tools for ${triple}`);
 
   mkdirSync(out, { recursive: true });
+  await bundleYoutube();
   const stamp = join(out, '.stamp');
   const today = `${triple} ${new Date().toISOString().slice(0, 10)}`;
   const names = [p.zipped ? 'yt-dlp.zip' : 'yt-dlp', ...p.deno.map(([, n]) => n)];

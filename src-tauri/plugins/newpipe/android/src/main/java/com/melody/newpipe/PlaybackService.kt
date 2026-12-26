@@ -5,29 +5,52 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.browse.MediaBrowser
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
-import android.os.IBinder
+import android.os.Bundle
+import android.service.media.MediaBrowserService
 
 /**
  * Keeps Melody alive while music plays in the background, with a media notification and
  * lock-screen/headset controls. Playback itself stays in the app's web view; this only
- * passes button presses back to it.
+ * passes button presses back to it. Android Auto browses and controls Melody through it
+ * too.
  */
-class PlaybackService : Service() {
+class PlaybackService : MediaBrowserService() {
   companion object {
     const val UPDATE = "com.melody.UPDATE"
     const val STOP = "com.melody.STOP"
     private const val PRESS = "com.melody.PRESS"
     private const val CHANNEL = "playback"
     private const val ID = 1
+    private const val CONTROLS = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+      PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or
+      PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_STOP or
+      PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_PLAY_FROM_MEDIA_ID or
+      PlaybackState.ACTION_PLAY_FROM_SEARCH
 
+    /** Started, so not only looked at by a car. */
     @Volatile
     var running = false
+    private var current: PlaybackService? = null
+
+    fun press(context: Context, action: String, code: Int): PendingIntent = PendingIntent.getService(
+      context,
+      code,
+      Intent(context, PlaybackService::class.java).setAction(PRESS).putExtra("action", action),
+      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    fun libraryChanged() {
+      val s = current ?: return
+      s.notifyChildrenChanged(CarLibrary.ROOT)
+      for (list in CarLibrary.children(s, CarLibrary.ROOT)) list.mediaId?.let { s.notifyChildrenChanged(it) }
+    }
   }
 
   private var session: MediaSession? = null
@@ -40,11 +63,15 @@ class PlaybackService : Service() {
   private var artUrl: String? = null
   private var art: android.graphics.Bitmap? = null
 
-  override fun onBind(intent: Intent?): IBinder? = null
+  override fun onGetRoot(client: String, uid: Int, hints: Bundle?): BrowserRoot? =
+    if (CarLibrary.allows(this, client, uid)) BrowserRoot(CarLibrary.ROOT, null) else null
+
+  override fun onLoadChildren(parent: String, result: Result<MutableList<MediaBrowser.MediaItem>>) =
+    result.sendResult(CarLibrary.children(this, parent))
 
   override fun onCreate() {
     super.onCreate()
-    running = true
+    current = this
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val ch = NotificationChannel(CHANNEL, "Playback", NotificationManager.IMPORTANCE_LOW)
       ch.setShowBadge(false)
@@ -57,20 +84,53 @@ class PlaybackService : Service() {
         override fun onSkipToNext() = Actions.push("next")
         override fun onSkipToPrevious() = Actions.push("previous")
         override fun onStop() = Actions.push("stop")
+        override fun onSeekTo(pos: Long) = Actions.push("seek:$pos")
+        override fun onPlayFromMediaId(id: String?, extras: Bundle?) = ask("play:$id")
+        override fun onPlayFromSearch(query: String?, extras: Bundle?) =
+          if (query.isNullOrBlank()) ask("toggle") else ask("search:$query")
       })
       isActive = true
     }
+    sessionToken = session?.sessionToken
+    showState()
+  }
+
+  /** The music plays in the app, so it has to be open. */
+  private fun ask(action: String) {
+    if (!Actions.listening) {
+      session?.setPlaybackState(
+        PlaybackState.Builder()
+          .setActions(CONTROLS)
+          .setState(PlaybackState.STATE_ERROR, 0, 0f)
+          .setErrorMessage("Open Melody on your phone, and it starts playing")
+          .build()
+      )
+    }
+    Actions.push(action)
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
       STOP -> {
+        running = false
+        playing = false
+        showState()
+        PlayerWidget.show(this, title, artist, false)
+        keepWifi(false)
         stopForegroundCompat(true)
         stopSelf()
         return START_NOT_STICKY
       }
-      PRESS -> intent.getStringExtra("action")?.let { Actions.push(it) }
+      PRESS -> {
+        intent.getStringExtra("action")?.let { Actions.push(it) }
+        // A press left over from before Melody was closed: there's nothing to show.
+        if (!running) {
+          stopSelf()
+          return START_NOT_STICKY
+        }
+      }
       UPDATE -> {
+        running = true
         title = intent.getStringExtra("title") ?: ""
         artist = intent.getStringExtra("artist") ?: ""
         playing = intent.getBooleanExtra("playing", false)
@@ -80,7 +140,7 @@ class PlaybackService : Service() {
         if (url != artUrl) {
           artUrl = url
           art = null
-          if (url != null) loadArt(url)
+          if (url != null) loadArt(url) else PlayerWidget.saveCover(this, null)
         }
       }
     }
@@ -109,13 +169,9 @@ class PlaybackService : Service() {
     }
   }
 
-  private fun show() {
+  private fun showState() {
     val state = PlaybackState.Builder()
-      .setActions(
-        PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
-          PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or
-          PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_STOP
-      )
+      .setActions(CONTROLS)
       .setState(
         if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
         position,
@@ -131,7 +187,11 @@ class PlaybackService : Service() {
         .putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, art)
         .build()
     )
+  }
 
+  private fun show() {
+    showState()
+    PlayerWidget.show(this, title, artist, playing)
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       Notification.Builder(this, CHANNEL)
     } else {
@@ -186,6 +246,7 @@ class PlaybackService : Service() {
       } catch (e: Exception) {
         null
       }
+      if (url == artUrl) PlayerWidget.saveCover(this, bmp)
       if (bmp != null) {
         android.os.Handler(mainLooper).post {
           if (url == artUrl) {
@@ -208,12 +269,8 @@ class PlaybackService : Service() {
   }
 
   private fun button(icon: Int, label: String, action: String, code: Int): Notification.Action {
-    val i = Intent(this, PlaybackService::class.java).setAction(PRESS).putExtra("action", action)
-    val pi = PendingIntent.getService(
-      this, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    )
     @Suppress("DEPRECATION")
-    return Notification.Action.Builder(icon, label, pi).build()
+    return Notification.Action.Builder(icon, label, press(this, action, code)).build()
   }
 
   private fun stopForegroundCompat(remove: Boolean) {
@@ -226,7 +283,9 @@ class PlaybackService : Service() {
 
   override fun onDestroy() {
     running = false
+    if (current === this) current = null
     keepWifi(false)
+    PlayerWidget.show(this, title, artist, false)
     session?.release()
     session = null
     super.onDestroy()

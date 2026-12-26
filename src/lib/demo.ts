@@ -117,7 +117,7 @@ export function installDemo() {
       favorite: id === 1,
       extra: null,
     })),
-  );  // ?songs=5000 fills the library, to see how long lists behave.
+  ); // ?songs=5000 fills the library, to see how long lists behave.
   const many = Number(new URLSearchParams(location.search).get('songs')) || 0;
   const tracks: Track[] = many
     ? Array.from({ length: many }, (_, i) => ({
@@ -127,7 +127,6 @@ export function installDemo() {
         artist: `Artist ${(i % 300) + 1}`,
       }))
     : few;
-
 
   // The paired phone; with ?remote it is playing.
   let remote: SyncNow = {
@@ -265,6 +264,9 @@ export function installDemo() {
     art: tracks[i * 3].art,
     source: 'sub-demo',
   }));
+
+  const looks = new Map<string, string>();
+  let background = { close: 'playing', autostart: false };
 
   setMock((cmd, args) => {
     const a = args as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -475,6 +477,35 @@ export function installDemo() {
           tracks: tracks.slice(0, 3).map((t, i) => online(a.source, i, t.title, t.artist)),
         };
       }
+      case 'new_releases':
+        return serverAlbums.slice(0, 5).map((x, i) => ({
+          ...x,
+          id: `new-${i}`,
+          subtitle: `${x.subtitle} · ${['Album', 'Single', 'EP'][i % 3]}`,
+          source: 'catalog',
+        }));
+      case 'get_looks':
+        return [...looks];
+      case 'set_look':
+        looks.set(a.id, a.look);
+        return null;
+      case 'translate_lyrics':
+        return {
+          from: 'en',
+          lines: a.lines.map((l: string) => (l.trim() ? `(${a.to}) ${l}` : '')),
+          latin: a.lines.map((l: string) => (l.trim() ? 'ya habibi allayl tawil' : '')),
+        };
+      case 'set_data_saver':
+        return false;
+      case 'background_options':
+        return background;
+      case 'set_background_options':
+        background = a.options;
+        return null;
+      case 'phone_car_library':
+      case 'player_ready':
+      case 'tray_song':
+        return null;
       case 'import_tracks':
         imported.push(...a.tracks);
         return null;

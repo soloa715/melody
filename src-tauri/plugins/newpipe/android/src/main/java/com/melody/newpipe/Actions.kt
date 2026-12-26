@@ -3,8 +3,15 @@ package com.melody.newpipe
 
 /** Button presses (play, pause, next…) waiting for Melody to pick them up. */
 object Actions {
+  /** On the intent that opens Melody: what to do once it is ready. */
+  const val EXTRA = "melody.action"
+
   private val pending = ArrayDeque<String>()
   private var waiter: ((String) -> Unit)? = null
+
+  /** Whether the app is open and takes presses right away. */
+  @get:Synchronized
+  val listening get() = waiter != null
 
   @Synchronized
   fun push(action: String) {

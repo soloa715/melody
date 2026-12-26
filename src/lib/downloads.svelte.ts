@@ -2,6 +2,7 @@
 
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { api, isLive, onEvent, type Track } from './api';
+import { net } from './net.svelte';
 import { isVideo } from './player.svelte';
 import { library, toast, type MenuItem } from './state.svelte';
 
@@ -68,12 +69,22 @@ class Downloads {
     }
     if (todo.length && !quiet)
       toast(
-        todo.length > 1 ? `Downloading ${todo.length} songs…` : `Downloading "${todo[0].title}"…`,
+        net.waits
+          ? 'Downloads start once you are on Wi-Fi'
+          : todo.length > 1
+            ? `Downloading ${todo.length} songs…`
+            : `Downloading "${todo[0].title}"…`,
       );
     this.next();
   }
 
+  /** Goes on with the ones that waited for Wi-Fi. */
+  resume() {
+    this.next();
+  }
+
   private next() {
+    if (net.waits) return;
     while (this.running < AT_ONCE && this.waiting.length) this.one(this.waiting.shift()!);
   }
 
@@ -103,7 +114,7 @@ class Downloads {
       this.troubles.push(`${this.waiting.length} more songs weren't tried`);
       this.waiting = [];
     }
-    if (this.waiting.length) return this.next();
+    if (this.waiting.length) this.next();
     if (!this.running) this.finish();
   }
 

@@ -222,6 +222,10 @@ async fn fetch(
             }
             // The address may have run out; the next time gets a new one.
             ytdlp::forget_stream(&source);
+            #[cfg(not(target_os = "android"))]
+            if s.quick {
+                crate::sources::quick::refused(&source);
+            }
         }
         let mut child = ytdlp::pipe(&s).await?;
         let mut out = child.stdout.take().ok_or_else(|| anyhow!("no output"))?;

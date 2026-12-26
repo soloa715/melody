@@ -20,6 +20,7 @@
     numbered = false,
     alone = false,
     extraMenu,
+    onplay,
   }: {
     tracks: Track[];
     showAlbum?: boolean;
@@ -28,6 +29,8 @@
     /** The list is no playlist (search results): a song is followed by songs like it. */
     alone?: boolean;
     extraMenu?: (t: Track[], index: number) => MenuItem[];
+    /** The list was started. */
+    onplay?: () => void;
   } = $props();
 
   // Row heights as in the styles below.
@@ -51,6 +54,7 @@
   }
 
   function play(i: number) {
+    onplay?.();
     if (alone) player.playSong(tracks, i);
     else player.playTracks(tracks, i);
   }

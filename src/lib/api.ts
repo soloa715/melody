@@ -43,6 +43,19 @@ export interface Page {
   description: string | null;
 }
 
+/** Lyrics in another language and in Latin letters, line by line. */
+export interface Translated {
+  from: string;
+  lines: string[];
+  latin: string[];
+}
+
+export interface BackgroundOptions {
+  /** When closing the window leaves Melody playing in the tray. */
+  close: 'playing' | 'always' | 'never';
+  autostart: boolean;
+}
+
 export interface SearchResults {
   tracks: Track[];
   items: Item[];
@@ -476,6 +489,21 @@ export const api = {
   getArtists: () => call<Artist[]>('get_artists'),
   getArtistTracks: (artist: string) => call<Track[]>('get_artist_tracks', { artist }),
   getHome: () => call<Home>('get_home'),
+  newReleases: () => call<Item[]>('new_releases'),
+  /** How playlists look, as [playlist id, JSON]. */
+  getLooks: () => call<[string, string][]>('get_looks'),
+  setLook: (id: string, look: string) => call<void>('set_look', { id, look }),
+  translateLyrics: (lines: string[], to: string) =>
+    call<Translated>('translate_lyrics', { lines, to }),
+  /** Answers whether the phone is on mobile data. */
+  setDataSaver: (on: boolean) => call<boolean>('set_data_saver', { on }),
+  traySong: (song: string, playing: boolean) => call<void>('tray_song', { song, playing }),
+  backgroundOptions: () => call<BackgroundOptions>('background_options'),
+  setBackgroundOptions: (options: BackgroundOptions) =>
+    call<void>('set_background_options', { options }),
+  /** The player hears button presses from now on. */
+  playerReady: () => call<void>('player_ready'),
+  phoneCarLibrary: (json: string) => call<void>('phone_car_library', { json }),
   getFavorites: () => call<Track[]>('get_favorites'),
   setFavorite: (id: string, favorite: boolean) => call<void>('set_favorite', { id, favorite }),
   recordPlay: (track: Track) => call<void>('record_track_play', { track }),

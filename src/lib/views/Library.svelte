@@ -3,9 +3,37 @@
   import { plural } from '../format';
   import { downloads } from '../downloads.svelte';
   import { imports } from '../imports.svelte';
-  import { newPlaylist, playlistMenu } from '../playlistActions';
+  import { folderMenu, lookMenu, newPlaylist, playlistMenu } from '../playlistActions';
+  import { arrange, looks } from '../looks.svelte';
+  import Cover from '../components/Cover.svelte';
   import { library, menu, nav, type Route } from '../state.svelte';
   import Icon from '../components/Icon.svelte';
+
+  interface Entry {
+    id: string;
+    name: string;
+    note: string;
+    smart: boolean;
+  }
+  let lists = $derived(
+    arrange<Entry>(
+      [
+        ...library.playlists.map((p) => ({
+          id: p.id,
+          name: p.name,
+          note: plural(p.track_count, 'song'),
+          smart: false,
+        })),
+        ...library.smart.map((p) => ({
+          id: p.id,
+          name: p.name,
+          note: 'Smart playlist',
+          smart: true,
+        })),
+      ],
+      looks.of,
+    ),
+  );
 
   let liked = $derived(library.tracks.filter((t) => t.favorite).length);
   let tiles = $derived<{ route: Route; label: string; icon: string; n: number }[]>([
@@ -52,6 +80,22 @@
   }
 </script>
 
+{#snippet entry(p: Entry, pinned = false)}
+  {@const cover = looks.of(p.id).cover}
+  <button
+    onclick={() => nav.go({ name: p.smart ? 'smart' : 'playlist', id: p.id } as Route)}
+    oncontextmenu={(e) => (p.smart ? menu.show(e, lookMenu(p.id)) : playlistMenu(e, p.id, p.name))}
+  >
+    {#if cover}
+      <Cover art={cover} seed={p.name} size="46px" radius="12px" />
+    {:else}
+      <span class="ic"><Icon name={p.smart ? 'sparkle' : 'playlist'} size={20} /></span>
+    {/if}
+    <span class="text"><b dir="auto">{p.name}</b><span>{p.note}</span></span>
+    {#if pinned}<span class="pin" title="Pinned"><Icon name="pin" size={16} /></span>{/if}
+  </button>
+{/snippet}
+
 <div class="page">
   <header class="page-head">
     <h1>Library</h1>
@@ -72,24 +116,27 @@
 
   <h2>Playlists</h2>
   <div class="rows stagger">
-    {#each library.playlists as p (p.id)}
+    {#each lists.pinned as p (p.id)}{@render entry(p, true)}{/each}
+    {#each lists.folders as f (f.name)}
+      {@const open = looks.open.includes(f.name)}
       <button
-        onclick={() => nav.go({ name: 'playlist', id: p.id })}
-        oncontextmenu={(e) => playlistMenu(e, p.id, p.name)}
+        aria-expanded={open}
+        onclick={() => looks.toggle(f.name)}
+        oncontextmenu={(e) => folderMenu(e, f.name)}
       >
-        <span class="ic"><Icon name="playlist" size={20} /></span>
+        <span class="ic"><Icon name="folder" size={20} /></span>
         <span class="text">
-          <b dir="auto">{p.name}</b>
-          <span>{plural(p.track_count, 'song')}</span>
+          <b dir="auto">{f.name}</b><span>{plural(f.items.length, 'playlist')}</span>
         </span>
+        <span class="chev" class:open><Icon name="down" size={18} /></span>
       </button>
+      {#if open}
+        <div class="rows inside">
+          {#each f.items as p (p.id)}{@render entry(p)}{/each}
+        </div>
+      {/if}
     {/each}
-    {#each library.smart as p (p.id)}
-      <button onclick={() => nav.go({ name: 'smart', id: p.id })}>
-        <span class="ic"><Icon name="sparkle" size={20} /></span>
-        <span class="text"><b dir="auto">{p.name}</b><span>Smart playlist</span></span>
-      </button>
-    {/each}
+    {#each lists.rest as p (p.id)}{@render entry(p)}{/each}
     {#if !library.playlists.length && !library.smart.length}
       <button onclick={newPlaylist}>
         <span class="ic"><Icon name="plus" size={20} /></span>
@@ -192,6 +239,26 @@
     display: grid;
     place-items: center;
     background: var(--raised);
+  }
+  .pin,
+  .chev {
+    display: grid;
+    padding-right: 6px;
+    color: var(--muted);
+  }
+  .chev {
+    transform: rotate(-90deg);
+    transition: transform 0.15s;
+  }
+  .chev.open {
+    transform: none;
+    padding: 0;
+  }
+  .inside {
+    margin-left: 22px;
+    padding-left: 14px;
+    border-left: 1px solid var(--border);
+    grid-column: 1 / -1;
   }
   .text {
     flex: 1;

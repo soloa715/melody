@@ -12,6 +12,8 @@ pub mod links;
 pub mod listenbrainz;
 pub mod plex;
 pub mod podcasts;
+#[cfg(not(target_os = "android"))]
+pub mod quick;
 pub mod radio;
 pub mod somafm;
 pub mod spotify;

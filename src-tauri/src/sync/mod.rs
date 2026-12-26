@@ -108,6 +108,14 @@ pub struct Mark {
     pub at: i64,
 }
 
+/// How a playlist looks, by its id.
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
+pub struct Look {
+    pub key: String,
+    pub value: String,
+    pub at: i64,
+}
+
 /// What a device is playing, so another device can take over or control it.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct NowPlaying {
@@ -229,6 +237,9 @@ pub struct Doc {
     pub playlists: Vec<SyncPlaylist>,
     /// Deleted playlists: id and when.
     pub deleted: Vec<Mark>,
+    /// How playlists look (pinned, folder, cover), as JSON. Older versions don't have it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub looks: Vec<Look>,
     /// (track ref, unix seconds)
     pub plays: Vec<(String, i64)>,
     #[serde(default)]
@@ -345,6 +356,13 @@ pub fn build(db: &Db, now_playing: Option<NowPlaying>) -> Result<Doc> {
         .collect();
     deleted.sort_by(|a, b| a.key.cmp(&b.key));
 
+    let mut looks: Vec<Look> = db
+        .marks("look")?
+        .into_iter()
+        .map(|(key, value, at)| Look { key, value, at })
+        .collect();
+    looks.sort_by(|a, b| a.key.cmp(&b.key));
+
     let since = now() - PLAY_WINDOW;
     let mut st = db
         .conn
@@ -365,6 +383,7 @@ pub fn build(db: &Db, now_playing: Option<NowPlaying>) -> Result<Doc> {
         favorites,
         playlists,
         deleted,
+        looks,
         plays,
         now: now_playing,
     })
@@ -571,6 +590,16 @@ pub fn merge(db: &mut Db, doc: &Doc) -> Result<Changes> {
         ch.playlists += 1;
     }
 
+    // Looks: the newest wins.
+    for l in &doc.looks {
+        ch.playlists += tx.execute(
+            "INSERT INTO sync_marks(kind, key, value, at) VALUES ('look', ?1, ?2, ?3)
+             ON CONFLICT(kind, key) DO UPDATE SET value = excluded.value, at = excluded.at
+             WHERE excluded.at > sync_marks.at",
+            params![l.key, l.value, l.at],
+        )?;
+    }
+
     // Plays: add the ones this device hasn't recorded.
     for (r, at) in &doc.plays {
         let Some(id) = resolve(r) else { continue };
@@ -666,6 +695,18 @@ mod tests {
 
         // Merging again changes nothing.
         assert!(!merge(&mut phone, &doc).unwrap().any());
+    }
+
+    #[test]
+    fn playlist_looks_travel_and_the_newest_wins() {
+        let mut pc = device("pc");
+        let mut phone = device("phone");
+        pc.set_mark("look", "p1", "{\"pinned\":true}", 10).unwrap();
+        assert!(merge(&mut phone, &build(&pc, None).unwrap()).unwrap().any());
+        phone.set_mark("look", "p1", "{}", 20).unwrap();
+        assert!(!merge(&mut phone, &build(&pc, None).unwrap()).unwrap().any());
+        merge(&mut pc, &build(&phone, None).unwrap()).unwrap();
+        assert_eq!(pc.marks("look").unwrap()[0].1, "{}");
     }
 
     #[test]

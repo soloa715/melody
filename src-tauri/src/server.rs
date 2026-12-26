@@ -152,6 +152,10 @@ async fn play_ytdlp(ctx: &Ctx, uri: &str, headers: &HeaderMap) -> Response {
         let refused = matches!(r.status().as_u16(), 403 | 404 | 410);
         // An expired or refused address: ask yt-dlp again once.
         if attempt == 0 && refused {
+            #[cfg(not(target_os = "android"))]
+            if s.quick {
+                crate::sources::quick::refused(uri);
+            }
             ytdlp::forget_stream(uri);
             continue;
         }
@@ -161,7 +165,8 @@ async fn play_ytdlp(ctx: &Ctx, uri: &str, headers: &HeaderMap) -> Response {
             log::warn!("audio host refused {uri}; letting yt-dlp download it");
             return pipe(&s).await;
         }
-        if r.status().is_success() && s.duration > 0.0 {
+        // The copy for the cache is a second download, so not on mobile data.
+        if r.status().is_success() && s.duration > 0.0 && !ytdlp::saving_data() {
             crate::audiocache::fill(
                 ctx.http.clone(),
                 uri.to_string(),

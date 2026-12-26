@@ -134,8 +134,23 @@ function phoneTick() {
     .catch(() => (phoneKey = ''));
 }
 
+// ---------- tray icon ----------
+
+let trayKey = '';
+function trayTick() {
+  const t = player.current;
+  const song = t ? [t.title, t.artist].filter(Boolean).join(' · ') : '';
+  const key = `${song}|${player.playing}`;
+  if (key === trayKey) return;
+  trayKey = key;
+  api.traySong(song, player.playing).catch(() => {});
+}
+
 if (isPhone) setInterval(phoneTick, 1000);
-else if (isTauri) setInterval(discordTick, 1500);
+else if (isTauri) {
+  setInterval(discordTick, 1500);
+  setInterval(trayTick, 700);
+}
 
 // ---------- mini player ----------
 

@@ -1,6 +1,6 @@
 [package]
 name = "melody"
-version = "0.9.0"
+version = "0.10.0"
 description = "A music client with custom letter-by-letter lyric rendering"
 authors = ["Melody contributors"]
 edition = "2021"
@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 
@@ -64,6 +64,8 @@ whisper-rs = { version = "0.16", features = ["raw-api"] }
 discord-rich-presence = "1.1"
 tauri-plugin-window-state = "2"
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-newpipe = { path = "plugins/newpipe" }

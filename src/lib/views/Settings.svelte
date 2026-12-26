@@ -1,7 +1,17 @@
 <script lang="ts">
   import SpeechSettings from '../components/SpeechSettings.svelte';
   import DevicesSettings from '../components/DevicesSettings.svelte';
-  import { api, isPhone, isTauri, pickFolder, pickProgram, type CacheInfo } from '../api';
+  import {
+    api,
+    isPhone,
+    isTauri,
+    pickFolder,
+    pickProgram,
+    type BackgroundOptions,
+    type CacheInfo,
+  } from '../api';
+  import { LANGUAGES } from '../translation.svelte';
+  import { net } from '../net.svelte';
   import YtdlpSetup from '../components/YtdlpSetup.svelte';
   import { ytdlp } from '../ytdlp.svelte';
   import { updates } from '../updates.svelte';
@@ -62,6 +72,23 @@
     await api.clearCache();
     toast('Song cache cleared');
     loadCache();
+  }
+
+  let background = $state<BackgroundOptions | null>(null);
+  if (!isPhone) {
+    api
+      .backgroundOptions()
+      .then((b) => (background = b))
+      .catch(() => {});
+  }
+  async function saveBackground() {
+    if (!background) return;
+    try {
+      await api.setBackgroundOptions($state.snapshot(background));
+    } catch (e) {
+      toast(String(e), 'error');
+      background = await api.backgroundOptions();
+    }
   }
 
   let downloadDir = $state('');
@@ -180,6 +207,32 @@
     {/if}
   </SettingsGroup>
 
+  {#if background}
+    <SettingsGroup
+      page="look"
+      words="tray close window background start windows autostart login minimize hide quit"
+      title="In the background"
+      icon="mini"
+      hint="Closing the window and starting with the computer"
+    >
+      <label class="field">
+        <span>When I close the window</span>
+        <select bind:value={background.close} onchange={saveBackground}>
+          <option value="playing">Stay in the tray while playing</option>
+          <option value="always">Always stay in the tray</option>
+          <option value="never">Quit Melody</option>
+        </select>
+      </label>
+      <label class="field check">
+        <input type="checkbox" bind:checked={background.autostart} onchange={saveBackground} />
+        <span>Start Melody in the tray when this computer starts</span>
+      </label>
+      <p class="muted small">
+        Click the tray icon to open Melody again. Right-click it to control the music or quit.
+      </p>
+    </SettingsGroup>
+  {/if}
+
   <SettingsGroup
     page="music"
     words="add folder scan rescan files"
@@ -256,7 +309,7 @@
 
   <SettingsGroup
     page="lyrics"
-    words="lrclib size words animation"
+    words="lrclib size words animation translate translation language latin letters arabic"
     title="Lyrics"
     icon="lyrics"
     hint="Size, animations and where they come from"
@@ -284,6 +337,22 @@
       </label>
     {/if}
     <label class="field">
+      <span>Translation under each line</span>
+      <select bind:value={settings.lyricLanguage}>
+        <option value="">Off</option>
+        {#each Object.entries(LANGUAGES) as [code, name] (code)}
+          <option value={code}>{name}</option>
+        {/each}
+      </select>
+    </label>
+    <label class="field check">
+      <input type="checkbox" bind:checked={settings.lyricLatin} />
+      <span>Also write Arabic and other scripts in Latin letters</span>
+    </label>
+    <p class="muted small">
+      Google Translate does both. The words of a song are sent to it only while one of these is on.
+    </p>
+    <label class="field">
       <span>Lyric size</span>
       <input type="range" min="0.6" max="1.6" step="0.05" bind:value={settings.lyricSize} />
     </label>
@@ -301,6 +370,28 @@
   >
     <SpeechSettings />
   </SettingsGroup>
+
+  {#if isPhone}
+    <SettingsGroup
+      page="storage"
+      title="Mobile data"
+      icon="sliders"
+      hint="Use less data away from Wi-Fi"
+      words="data saver quality wifi metered"
+    >
+      <label class="field check">
+        <input type="checkbox" bind:checked={settings.dataSaver} />
+        <span>Data saver: smaller songs on mobile data (about half the size)</span>
+      </label>
+      <label class="field check">
+        <input type="checkbox" bind:checked={settings.wifiDownloads} />
+        <span>Download only on Wi-Fi</span>
+      </label>
+      <p class="muted small">
+        {net.metered ? 'You are on mobile data now.' : 'You are on Wi-Fi now.'}
+      </p>
+    </SettingsGroup>
+  {/if}
 
   <SettingsGroup
     page="storage"

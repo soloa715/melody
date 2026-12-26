@@ -42,6 +42,8 @@
   import MiniPlayer from './lib/components/MiniPlayer.svelte';
   import { remote, setMini, theme, updateArtAccent } from './lib/extras.svelte';
   import { downloads } from './lib/downloads.svelte';
+  import { sendToCar } from './lib/car.svelte';
+  import { net } from './lib/net.svelte';
   import { imports } from './lib/imports.svelte';
   import { devices } from './lib/sync.svelte';
   import { ms, ui } from './lib/ui.svelte';
@@ -73,6 +75,7 @@
       updates.start();
       player.onSkipped = (t) => toast(`Skipped "${t.title}" because it couldn't be played`);
       player.init();
+      net.start();
       remote.init();
       devices.refresh();
       imports.loadLinks();
@@ -89,6 +92,20 @@
       toast(`Startup problem: ${e}`, 'error');
     }
     ready = true;
+    if (isTauri) api.playerReady();
+  });
+
+  // The data saver and downloads follow the kind of connection.
+  $effect(() => {
+    void settings.dataSaver;
+    untrack(() => net.check());
+  });
+  $effect(() => {
+    if (ready && !net.waits) untrack(() => downloads.resume());
+  });
+  $effect(() => {
+    void library.version;
+    if (ready) untrack(sendToCar);
   });
 
   // Get the next online songs ready while this one plays, so skipping is instant.

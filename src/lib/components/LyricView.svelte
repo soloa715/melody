@@ -9,6 +9,7 @@
   import { currentLineIndex, type Lyrics } from '../lyrics';
   import { deck } from '../deck.svelte';
   import { settings } from '../state.svelte';
+  import { translation } from '../translation.svelte';
   import { ui } from '../ui.svelte';
 
   let { lyrics, title = '' }: { lyrics: Lyrics; title?: string } = $props();
@@ -24,6 +25,8 @@
     return m ? `key ${m.strong ? 'strong' : ''} fx-${m.effect}` : '';
   }
   const tint = (li: number, wi: number) => marks[li]?.[wi]?.color ?? null;
+
+  let under = $derived(translation.under(lyrics));
 
   let container: HTMLDivElement | undefined = $state();
   let lineIdx = $state(-1);
@@ -153,6 +156,8 @@
           >{' '}
         {/each}
       {/if}
+      {#if under[i]?.latin}<div class="under" dir="ltr">{under[i].latin}</div>{/if}
+      {#if under[i]?.meaning}<div class="under meaning" dir="auto">{under[i].meaning}</div>{/if}
     </div>
   {/each}
 </div>
@@ -216,6 +221,23 @@
   .line:hover {
     opacity: 0.9 !important;
     filter: none !important;
+  }
+  .under {
+    margin-top: 0.15em;
+    font-size: 0.56em;
+    font-weight: 500;
+    line-height: 1.35;
+    letter-spacing: 0;
+    color: var(--lyric-dim);
+  }
+  .line.current .under {
+    color: var(--fg);
+  }
+  .line .under.meaning {
+    opacity: 0.8;
+  }
+  .rtl .under {
+    text-align: right;
   }
   .word {
     display: inline-block;
