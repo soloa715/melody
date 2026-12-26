@@ -779,6 +779,12 @@ export function installDemo() {
         return [...ytVideos, ...scTracks];
       case 'ytdlp_radio':
         return ytVideos;
+      case 'song_failed':
+        return {
+          playable: false,
+          why: 'Demo songs from the internet have no sound',
+          everything: false,
+        };
       case 'ytdlp_check':
         return null;
       case 'ytdlp_download':

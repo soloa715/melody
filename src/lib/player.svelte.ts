@@ -166,50 +166,66 @@ class Player {
   private wanted = false;
   /** Songs that failed one after the other. */
   private failures = 0;
-  private retried: string | null = null;
+  /** How often the current song was tried again. */
+  private tries = 0;
   /** Told when a song was skipped because it couldn't be played; set by the app. */
-  onSkipped: ((t: Track) => void) | null = null;
+  onSkipped: ((t: Track, why: string) => void) | null = null;
+  /** Whether a song plays without internet; set by the app. */
+  hasCopy: ((t: Track) => boolean) | null = null;
 
-  /** The current song's audio didn't load or broke off: try once more, then go on. */
-  private onFailed() {
+  /** The current song's audio didn't load or broke off: try another address, then another
+   *  recording, then go on to the next song. */
+  private async onFailed() {
+    // The same failure can be told twice: by the audio element and by its play().
+    if (this.handling === this.turn) return;
+    const turn = (this.handling = ++this.turn);
     const t = this.current;
     const at = this.position;
     this.buffering = false;
     this.playing = false;
     if (!t) return;
-    const still = () => this.current?.id === t.id && this.wanted && !this.playing;
-    if (this.wanted && this.retried !== t.id) {
-      this.retried = t.id;
-      this.buffering = true;
-      setTimeout(() => {
-        if (still()) this.load(true, at > 1 && !isLive(t) ? at : 0);
-      }, 800);
+    if (!this.wanted) {
+      this.error = `Can't play "${t.title}"`;
       return;
     }
-    this.error = `Can't play "${t.title}"`;
+    const still = () => turn === this.turn && this.current?.id === t.id && this.wanted;
+    const online = isYtdlp(t);
+    let everything = false;
+    if (this.tries < (online ? 2 : 1)) {
+      const again = this.tries++ > 0;
+      this.buffering = true;
+      const [got] = await Promise.all([
+        online ? api.songFailed(t.uri, again).catch(() => null) : null,
+        new Promise((r) => setTimeout(r, 800)),
+      ]);
+      if (!still()) return;
+      if (got?.why) this.lastWhy = got.why;
+      if (!got || got.playable) return this.load(true, at > 1 && !isLive(t) ? at : 0);
+      this.buffering = false;
+      everything = got.everything;
+    }
+    const why = this.lastWhy;
+    this.error = why ? `"${t.title}": ${why}` : `Can't play "${t.title}"`;
+    // Nothing from the internet plays now: only go on if the next song is on this device.
+    const next = this.queue[this.index + 1];
+    const go = !everything || (!!next && !!this.hasCopy?.(next));
     const more = this.hasNext || this.endless;
-    if (this.wanted && this.repeat !== 'one' && more && ++this.failures < MAX_FAILURES) {
-      setTimeout(() => {
-        if (!still()) return;
-        this.onSkipped?.(t);
-        this.next(true);
-      }, 1200);
+    if (go && this.repeat !== 'one' && more && ++this.failures < MAX_FAILURES) {
+      await new Promise((r) => setTimeout(r, 1200));
+      if (!still()) return;
+      this.onSkipped?.(t, why);
+      this.next(true);
       return;
     }
     this.failures = 0;
     this.wanted = false;
-    // Ask yt-dlp why, so the message says something useful.
-    if (!isYtdlp(t)) return;
-    api
-      .ytdlpCheck(t.uri)
-      .then(() => {
-        if (this.current?.id === t.id && !this.playing)
-          this.error = `${t.source === 'youtube' ? 'YouTube' : 'The site'} wouldn't send the audio for "${t.title}". Try again in a moment.`;
-      })
-      .catch((e) => {
-        if (this.current?.id === t.id && !this.playing) this.error = `"${t.title}": ${e}`;
-      });
   }
+
+  /** Goes up with every load and failure, so an old one stops mattering. */
+  private turn = 1;
+  /** The failure being dealt with, as its turn. */
+  private handling = 0;
+  private lastWhy = '';
 
   /** Restores the last session. Call once the media server address is known. */
   init() {
@@ -609,6 +625,9 @@ class Player {
     this.clearLoop();
     const t = this.current!;
     this.loadedId = t.id;
+    this.turn++;
+    this.tries = 0;
+    this.lastWhy = '';
     this.follow();
     this.duration = t.duration;
     this.position = 0;
@@ -685,7 +704,11 @@ class Player {
     this.counted = false;
     this.error = null;
     this.wanted = autoplay;
-    if (this.retried !== t.id) this.retried = null;
+    this.turn++;
+    if (this.loadedId !== t.id) {
+      this.tries = 0;
+      this.lastWhy = '';
+    }
     this.loadedId = t.id;
     if (autoplay) this.follow();
     if (isVideo(t) && this.video) {

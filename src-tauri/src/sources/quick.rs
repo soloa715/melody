@@ -202,7 +202,7 @@ async fn plays(s: &Stream) -> Result<()> {
 }
 
 /// The audio of a YouTube song, or nothing when yt-dlp should look for it.
-pub async fn resolve(uri: &str, page: &str) -> Option<Stream> {
+pub async fn resolve(uri: &str, page: &str, small: bool) -> Option<Stream> {
     let video = uri.strip_prefix("youtube:")?;
     {
         let mut t = trouble().lock().unwrap();
@@ -214,7 +214,7 @@ pub async fn resolve(uri: &str, page: &str) -> Option<Stream> {
     let (deno, script) = ytdlp::quick_tools().await?;
     let began = Instant::now();
     let got = async {
-        let v = ask(&deno, &script, video, ytdlp::saving_data()).await?;
+        let v = ask(&deno, &script, video, small).await?;
         let s = stream_of(&v, page)?;
         plays(&s).await?;
         Ok::<_, anyhow::Error>(s)

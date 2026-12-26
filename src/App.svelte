@@ -73,7 +73,9 @@
       await ytdlp.refresh();
       onEvent('ytdlp-changed', () => ytdlp.refresh());
       updates.start();
-      player.onSkipped = (t) => toast(`Skipped "${t.title}" because it couldn't be played`);
+      player.onSkipped = (t, why) =>
+        toast(`Skipped "${t.title}": ${why || "it couldn't be played"}`);
+      player.hasCopy = downloads.has;
       player.init();
       net.start();
       remote.init();

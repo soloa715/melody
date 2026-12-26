@@ -365,6 +365,7 @@ pub fn run() {
             commands::ytdlp_open,
             commands::ytdlp_radio,
             commands::ytdlp_check,
+            commands::song_failed,
             commands::ytdlp_prefetch,
             commands::catalog_search,
             commands::import_spotify_link,

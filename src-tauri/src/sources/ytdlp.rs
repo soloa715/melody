@@ -41,10 +41,30 @@ pub fn saving_data() -> bool {
 }
 
 pub fn set_saving_data(on: bool) {
-    if SAVE_DATA.swap(on, std::sync::atomic::Ordering::Relaxed) != on {
-        // Addresses found before are for the other quality.
-        streams().lock().unwrap().clear();
+    SAVE_DATA.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Songs whose small file didn't play, so they come in normal quality from now on.
+fn careful() -> &'static Mutex<std::collections::HashSet<String>> {
+    static C: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// After this many of them, small files are given up until Melody starts again.
+const SMALL_FAILURES: usize = 3;
+
+/// A song's audio didn't play: forgets its address and doesn't ask for a small file again.
+pub fn didnt_play(uri: &str) {
+    forget_stream(uri);
+    if saving_data() {
+        careful().lock().unwrap().insert(uri.to_string());
     }
+}
+
+/// Whether to ask for the small file of a song.
+pub fn wants_small(uri: &str) -> bool {
+    let c = careful().lock().unwrap();
+    saving_data() && c.len() < SMALL_FAILURES && !c.contains(uri)
 }
 
 /// yt-dlp releases older than this don't know the JavaScript runtime options.
@@ -876,14 +896,23 @@ pub fn stream_of(v: &Value, page: &str) -> Result<Stream> {
 
 type Slot = Arc<tokio::sync::OnceCell<std::result::Result<(Stream, Instant), String>>>;
 
-fn streams() -> &'static Mutex<HashMap<String, Slot>> {
-    static S: OnceLock<Mutex<HashMap<String, Slot>>> = OnceLock::new();
+/// By track URI and whether it's the small file.
+type Streams = HashMap<(String, bool), Slot>;
+
+fn streams() -> &'static Mutex<Streams> {
+    static S: OnceLock<Mutex<Streams>> = OnceLock::new();
     S.get_or_init(Default::default)
 }
 
 /// Finds the audio for a track URI. Answers are cached for a while, and requests for
 /// the same song at the same moment (preloading, seeking) share one yt-dlp run.
 pub async fn resolve(uri: &str) -> Result<Stream> {
+    resolve_as(uri, wants_small(uri)).await
+}
+
+/// The same for the `small` file or the normal one. A song that is playing has to stay
+/// with the one it began with.
+pub async fn resolve_as(uri: &str, small: bool) -> Result<Stream> {
     let page = page_url(uri).ok_or_else(|| anyhow!("not a yt-dlp song"))?;
     loop {
         let slot = {
@@ -893,23 +922,20 @@ pub async fn resolve(uri: &str) -> Result<Stream> {
                 Some(Err(_)) => false,
                 None => true,
             });
-            map.entry(uri.to_string()).or_default().clone()
+            map.entry((uri.to_string(), small)).or_default().clone()
         };
         let got = slot
             .get_or_init(|| async {
                 #[cfg(target_os = "android")]
                 {
-                    let v = android(
-                        "resolve",
-                        serde_json::json!({ "url": page, "low": saving_data() }),
-                    )
-                    .await
-                    .map_err(|e| e.to_string())?;
+                    let v = android("resolve", serde_json::json!({ "url": page, "low": small }))
+                        .await
+                        .map_err(|e| e.to_string())?;
                     let stream = stream_of(&v, &page).map_err(|e| e.to_string())?;
                     return Ok((stream, Instant::now()));
                 }
                 #[cfg(not(target_os = "android"))]
-                if let Some(stream) = super::quick::resolve(uri, &page).await {
+                if let Some(stream) = super::quick::resolve(uri, &page, small).await {
                     return Ok((stream, Instant::now()));
                 }
                 #[allow(unreachable_code)]
@@ -922,12 +948,7 @@ pub async fn resolve(uri: &str) -> Result<Stream> {
                         "--extractor-args".into(),
                         "youtube:skip=dash,translated_subs".into(),
                         "-f".into(),
-                        if saving_data() {
-                            SMALL_FORMAT
-                        } else {
-                            AUDIO_FORMAT
-                        }
-                        .into(),
+                        if small { SMALL_FORMAT } else { AUDIO_FORMAT }.into(),
                         "--".into(),
                         page.clone(),
                     ],
@@ -980,7 +1001,7 @@ fn friendly_android_error(e: &str) -> String {
 
 /// Drops a cached address (it expired or the server refused it).
 pub fn forget_stream(uri: &str) {
-    streams().lock().unwrap().remove(uri);
+    streams().lock().unwrap().retain(|(u, _), _| u != uri);
 }
 
 /// Streams a song that isn't a plain file (HLS, live) through yt-dlp itself.

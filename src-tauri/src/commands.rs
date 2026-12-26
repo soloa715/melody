@@ -2313,6 +2313,61 @@ pub async fn ytdlp_check(state: State<'_, AppState>, uri: String) -> Res<()> {
     ytdlp::resolve(&uri).await.map(|_| ()).map_err(err)
 }
 
+#[derive(Serialize)]
+pub struct SongTrouble {
+    /// Whether it's worth loading the song again.
+    playable: bool,
+    /// What went wrong, or "" when nobody knows.
+    why: String,
+    /// YouTube or the internet as a whole, so other songs won't play either.
+    everything: bool,
+}
+
+/// The player couldn't play a song from the internet: gets another address for it and,
+/// if that was tried before (`again`), another recording.
+#[tauri::command]
+pub async fn song_failed(state: State<'_, AppState>, uri: String, again: bool) -> Res<SongTrouble> {
+    use crate::sources::catalog;
+    let noted = crate::server::take_trouble(&uri).unwrap_or_default();
+    if crate::downloads::lookup(&uri).is_some() {
+        return Ok(SongTrouble {
+            playable: true,
+            why: noted,
+            everything: false,
+        });
+    }
+    let find = || async {
+        if catalog::is_find(&uri) {
+            catalog::source_for(&state.db, &uri).await
+        } else {
+            Ok(uri.clone())
+        }
+    };
+    let got = async {
+        let mut source = find().await?;
+        crate::audiocache::remove(&source);
+        ytdlp::didnt_play(&source);
+        if again && catalog::is_find(&uri) {
+            catalog::forget(&state.db, &uri, "its audio didn't play");
+            source = find().await?;
+        }
+        ytdlp::resolve(&source).await
+    }
+    .await;
+    Ok(match got {
+        Ok(_) => SongTrouble {
+            playable: true,
+            why: noted,
+            everything: false,
+        },
+        Err(e) => SongTrouble {
+            playable: false,
+            everything: ytdlp::is_general_trouble(&e.to_string()),
+            why: e.to_string(),
+        },
+    })
+}
+
 #[tauri::command]
 pub async fn get_download_dir(app: AppHandle, state: State<'_, AppState>) -> Res<String> {
     let dir = kv(&state, DOWNLOAD_DIR).await?;

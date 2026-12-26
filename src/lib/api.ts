@@ -50,6 +50,14 @@ export interface Translated {
   latin: string[];
 }
 
+/** Why a song didn't play, and whether to load it again. */
+export interface SongTrouble {
+  playable: boolean;
+  why: string;
+  /** Nothing from the internet plays right now. */
+  everything: boolean;
+}
+
 export interface BackgroundOptions {
   /** When closing the window leaves Melody playing in the tray. */
   close: 'playing' | 'always' | 'never';
@@ -398,13 +406,16 @@ export async function initServer() {
 const base = () => `http://127.0.0.1:${server.port}`;
 
 /** The URL the audio element should play for a track. */
+let loads = 0;
+
+/** The address the player gets a song from; new each time, so one load stays one file. */
 export function streamUrl(t: Track): string {
   if (!isTauri) return t.uri;
   const tok = `&t=${server.token}`;
   if (t.source === 'local') return `${base()}/file?path=${encodeURIComponent(t.uri)}${tok}`;
   // Plain web URLs go through the proxy (for CORS); logical ones (subsonic://…) get resolved.
   const route = /^https?:/.test(t.uri) ? 'proxy?url' : 'stream?uri';
-  return `${base()}/${route}=${encodeURIComponent(t.uri)}${tok}`;
+  return `${base()}/${route}=${encodeURIComponent(t.uri)}${tok}&n=${Date.now()}-${++loads}`;
 }
 
 export function artUrl(art: string | null | undefined): string | null {
@@ -558,6 +569,8 @@ export const api = {
   ytdlpSetPath: (path: string) => call<YtdlpStatus>('ytdlp_set_path', { path }),
   ytdlpOpen: (url: string) => call<Track[]>('ytdlp_open', { url }),
   ytdlpRadio: (uri: string) => call<Track[]>('ytdlp_radio', { uri }),
+  /** Gets another address for a song that didn't play; `again` also another recording. */
+  songFailed: (uri: string, again: boolean) => call<SongTrouble>('song_failed', { uri, again }),
   ytdlpCheck: (uri: string) => call<void>('ytdlp_check', { uri }),
   ytdlpPrefetch: (uris: string[]) => call<void>('ytdlp_prefetch', { uris }),
   catalogSearch: (query: string) => call<SearchResults>('catalog_search', { query }),
