@@ -361,6 +361,7 @@ export interface PhoneNowPlaying {
   playing: boolean;
   favorite?: boolean;
   shuffle?: boolean;
+  karaoke?: boolean;
   stop?: boolean;
   /** A cover address the phone can load (https or Melody's local server). */
   art?: string | null;

@@ -112,7 +112,7 @@ let phoneAt = 0;
 function phoneTick() {
   const t = player.current;
   const key = t
-    ? `${t.id}|${player.playing}|${Math.round(player.duration)}|${t.favorite}|${player.shuffle}`
+    ? `${t.id}|${player.playing}|${Math.round(player.duration)}|${t.favorite}|${player.shuffle}|${player.fx.karaoke > 0}`
     : 'off';
   // Also resend after a seek, so the lock screen's progress bar stays right.
   const expected = player.playing ? phonePos + (Date.now() - phoneAt) / 1000 : phonePos;
@@ -131,6 +131,7 @@ function phoneTick() {
       playing: player.playing,
       favorite: t.favorite,
       shuffle: player.shuffle,
+      karaoke: player.fx.karaoke > 0,
       art: artUrl(t.art),
       duration: isLive(t) ? 0 : player.duration || t.duration || 0,
       position: player.position,

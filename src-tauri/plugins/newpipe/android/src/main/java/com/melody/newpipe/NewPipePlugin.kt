@@ -70,6 +70,7 @@ class NowPlayingArgs {
   var playing: Boolean = false
   var favorite: Boolean = false
   var shuffle: Boolean = false
+  var karaoke: Boolean = false
   var stop: Boolean = false
   var art: String? = null
   var duration: Double = 0.0
@@ -306,6 +307,7 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
       .putExtra("playing", a.playing)
       .putExtra("favorite", a.favorite)
       .putExtra("shuffle", a.shuffle)
+      .putExtra("karaoke", a.karaoke)
       .putExtra("art", a.art)
       .putExtra("duration", (a.duration * 1000).toLong())
       .putExtra("position", (a.position * 1000).toLong())

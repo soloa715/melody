@@ -58,6 +58,7 @@ class PlaybackService : MediaBrowserService() {
   private val main by lazy { android.os.Handler(mainLooper) }
   private var favorite = false
   private var shuffle = false
+  private var karaoke = false
   private var title = ""
   private var artist = ""
   private var playing = false
@@ -167,6 +168,7 @@ class PlaybackService : MediaBrowserService() {
         playing = intent.getBooleanExtra("playing", false)
         favorite = intent.getBooleanExtra("favorite", false)
         shuffle = intent.getBooleanExtra("shuffle", false)
+        karaoke = intent.getBooleanExtra("karaoke", false)
         duration = intent.getLongExtra("duration", 0L)
         position = intent.getLongExtra("position", 0L)
         val url = intent.getStringExtra("art")
@@ -214,6 +216,11 @@ class PlaybackService : MediaBrowserService() {
         "favorite",
         if (favorite) "Remove from favorites" else "Add to favorites",
         if (favorite) R.drawable.melody_heart else R.drawable.melody_heart_empty,
+      )
+      .addCustomAction(
+        "karaoke",
+        if (karaoke) "Karaoke off" else "Karaoke: turn the singer down",
+        if (karaoke) R.drawable.melody_mic_on else R.drawable.melody_mic,
       )
       .addCustomAction(
         "shuffle",

@@ -83,6 +83,7 @@ export function sendToCar() {
 onEvent<string>('media-key', (key) => {
   const at = key.indexOf(':');
   if (key === 'shuffle') player.toggleShuffle();
+  else if (key === 'karaoke') player.setKaraoke(player.fx.karaoke > 0 ? 0 : 1);
   else if (key === 'favorite' && player.current)
     library.toggleFavorite(player.current).catch((e) => toast(String(e), 'error'));
   if (at < 0) return;
