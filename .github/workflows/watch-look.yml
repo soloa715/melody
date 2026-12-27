@@ -28,7 +28,9 @@ jobs:
           script: bash scripts/watch-look.sh
       - run: sudo apt-get install -y -q imagemagick
       - name: Show
+        if: always()
         run: |
+          set +e
           for f in player lists volume alone; do
             convert $f.png -resize 260x260 -quality 60 $f.jpg
             echo "::notice title=$f::$(base64 -w0 $f.jpg)"
