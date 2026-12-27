@@ -18,22 +18,23 @@ class SongFile(private val target: File, private val audio: () -> YouTube.Audio)
   private val part = File("${target.path}.${System.nanoTime()}.part")
   private val lock = Object()
   private var have = 0L
-  private var size = -1L
+  /** Not `size`: inside source() that would be the player's own getSize(). */
+  private var total = -1L
   private var closed = false
 
   /** Why it stopped. */
   var trouble: Exception? = null
     private set
 
-  val done get() = synchronized(lock) { size >= 0 && have >= size }
+  val done get() = synchronized(lock) { total >= 0 && have >= total }
 
   /** 0 to 1 */
-  val progress get() = synchronized(lock) { if (size > 0) have.toFloat() / size else 0f }
+  val progress get() = synchronized(lock) { if (total > 0) have.toFloat() / total else 0f }
 
   init {
     if (target.exists()) {
       have = target.length()
-      size = have
+      total = have
     } else {
       Thread(::fetch, "song").start()
     }
@@ -51,7 +52,7 @@ class SongFile(private val target: File, private val audio: () -> YouTube.Audio)
       synchronized(lock) {
         trouble?.let { throw it }
         if (closed) throw InterruptedIOException("Stopped")
-        if (size >= 0 && have >= size) return
+        if (total >= 0 && have >= total) return
         lock.wait(500)
       }
     }
@@ -107,11 +108,11 @@ class SongFile(private val target: File, private val audio: () -> YouTube.Audio)
       if (code == 403 || code == 410) return code
       if (code != 206 && code != 200) throw IOException("YouTube answered $code")
       if (code == 200 && have > 0) throw IOException("YouTube started over")
-      val total = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
+      val all = c.getHeaderField("Content-Range")?.substringAfter('/')?.toLongOrNull()
         ?: c.contentLengthLong
-      if (total <= 0) throw IOException("YouTube didn't say how long the song is")
+      if (all <= 0) throw IOException("YouTube didn't say how long the song is")
       synchronized(lock) {
-        size = total
+        total = all
         lock.notifyAll()
       }
       val buffer = ByteArray(32 * 1024)
@@ -140,7 +141,7 @@ class SongFile(private val target: File, private val audio: () -> YouTube.Audio)
 
     override fun getSize(): Long {
       waitFor(0)
-      return synchronized(lock) { size }
+      return synchronized(lock) { total }
     }
 
     override fun readAt(at: Long, buffer: ByteArray, offset: Int, count: Int): Int {
@@ -157,7 +158,7 @@ class SongFile(private val target: File, private val audio: () -> YouTube.Audio)
       while (true) {
         if (over || closed && have <= at) throw IOException("Stopped")
         if (have > at) return have - at
-        if (size >= 0 && at >= size) return 0
+        if (total >= 0 && at >= total) return 0
         trouble?.let { throw IOException(it) }
         lock.wait(1000)
       }
