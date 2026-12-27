@@ -42,6 +42,7 @@
   import { remote, setMini, theme, updateArtAccent } from './lib/extras.svelte';
   import { downloads } from './lib/downloads.svelte';
   import { sendToCar } from './lib/car.svelte';
+  import { libraryChanged as tellWatch } from './lib/watch.svelte';
   import { net } from './lib/net.svelte';
   import { imports } from './lib/imports.svelte';
   import { devices } from './lib/sync.svelte';
@@ -107,7 +108,11 @@
   $effect(() => {
     void library.version;
     void downloads.tracks;
-    if (ready) untrack(sendToCar);
+    if (ready)
+      untrack(() => {
+        sendToCar();
+        tellWatch();
+      });
   });
 
   // Get the next online songs ready while this one plays, so skipping is instant.

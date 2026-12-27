@@ -8,6 +8,7 @@ import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import java.io.ByteArrayOutputStream
+import java.util.zip.GZIPOutputStream
 
 /**
  * Tells the watch app (wear/) what plays and which lists there are. Google Play services
@@ -62,6 +63,13 @@ object Watch {
   fun lists(context: Context) {
     val json = CarLibrary.saved(context) ?: return
     put(context, "/melody/lists") { putAsset("json", Asset.createFromBytes(json)) }
+  }
+
+  /** The songs of the playlists, mixes and favorites, which the watch plays by itself. */
+  fun library(context: Context, json: String) {
+    val zipped = ByteArrayOutputStream()
+    GZIPOutputStream(zipped).use { it.write(json.toByteArray()) }
+    put(context, "/melody/library") { putAsset("json", Asset.createFromBytes(zipped.toByteArray())) }
   }
 
   /** Phones without Google Play services have no watch either, so failing is fine. */

@@ -26,6 +26,21 @@ export interface Track {
   album_gain?: number | null;
 }
 
+/** A song as the watch gets it: uri, title, artist, seconds and cover. */
+export interface WatchSong {
+  u: string;
+  t: string;
+  a: string;
+  d: number;
+  c: string | null;
+}
+
+export interface WatchLibrary {
+  mixes: { id: string; title: string; songs: WatchSong[] }[];
+  playlists: { id: string; title: string; songs: WatchSong[] }[];
+  favorites: WatchSong[];
+}
+
 /** Something that opens into more tracks: album, artist, playlist, podcast. */
 export interface Item {
   id: string;
@@ -529,6 +544,10 @@ export const api = {
   /** The player hears button presses from now on. */
   playerReady: () => call<void>('player_ready'),
   phoneCarLibrary: (json: string) => call<void>('phone_car_library', { json }),
+  /** The songs a watch can play by itself. */
+  phoneWatchLibrary: (library: WatchLibrary) => call<void>('phone_watch_library', { library }),
+  /** A song that was found on the watch, as a track that can be saved here. */
+  trackFromWatch: (song: WatchSong) => call<Track>('track_from_watch', { song }),
   /** Whether the car may open Melody; `ask` shows the phone's setting for it. */
   phoneCarStart: (ask: boolean) => call<boolean>('phone_car_start', { ask }),
   getFavorites: () => call<Track[]>('get_favorites'),

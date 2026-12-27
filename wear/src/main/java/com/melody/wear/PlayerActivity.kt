@@ -26,7 +26,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
-/** What plays on the phone, with its buttons. The crown or bezel turns the volume. */
+/** What plays, on the watch or the phone, with its buttons. The crown or bezel turns the volume. */
 class PlayerActivity : Activity() {
   private lateinit var cover: ImageView
   private lateinit var ring: Ring
@@ -37,6 +37,7 @@ class PlayerActivity : Activity() {
   private lateinit var favorite: ImageButton
   private lateinit var shuffle: ImageButton
   private lateinit var karaoke: ImageButton
+  private lateinit var download: ImageButton
   private lateinit var volume: View
   private lateinit var level: TextView
 
@@ -44,10 +45,11 @@ class PlayerActivity : Activity() {
   private val changed: () -> Unit = { show() }
   private val hideVolume = Runnable { showVolume(false) }
   private var turned = 0f
+  private val deck get() = Deck.current(this)
 
   private val tick = object : Runnable {
     override fun run() {
-      val now = Phone.now
+      val now = deck.now
       if (volume.visibility != View.VISIBLE) {
         ring.part = if (now.duration > 0) now.positionNow().toFloat() / now.duration else 0f
       }
@@ -72,23 +74,27 @@ class PlayerActivity : Activity() {
     }
     artist = words(13f, MUTED).apply { ellipsize = TextUtils.TruncateAt.END }
 
-    toggle = button(R.drawable.melody_play, "Play or pause", 60, 14) { Phone.press(this, "toggle") }
+    toggle = button(R.drawable.melody_play, "Play or pause", 60, 14) { deck.press(this, "toggle") }
     toggle.background = round(ACCENT)
     toggle.imageTintList = ColorStateList.valueOf(Color.BLACK)
     val controls = row(
-      button(R.drawable.melody_previous, "Previous song", 50, 11) { Phone.press(this, "previous") },
+      button(R.drawable.melody_previous, "Previous song", 50, 11) { deck.press(this, "previous") },
       toggle,
-      button(R.drawable.melody_next, "Next song", 50, 11) { Phone.press(this, "next") },
+      button(R.drawable.melody_next, "Next song", 50, 11) { deck.press(this, "next") },
     )
-    favorite = button(R.drawable.melody_heart_empty, "Favorite", 38, 9) { Phone.press(this, "favorite") }
-    shuffle = button(R.drawable.melody_shuffle, "Shuffle", 38, 9) { Phone.press(this, "shuffle") }
-    karaoke = button(R.drawable.melody_mic, "Karaoke", 38, 9) { Phone.press(this, "karaoke") }
+    favorite = button(R.drawable.melody_heart_empty, "Favorite", 38, 9) { deck.press(this, "favorite") }
+    shuffle = button(R.drawable.melody_shuffle, "Shuffle", 38, 9) { deck.press(this, "shuffle") }
+    karaoke = button(R.drawable.melody_mic, "Karaoke", 38, 9) { deck.press(this, "karaoke") }
+    download = button(R.drawable.melody_download, "Download", 38, 9) {
+      Player.song?.let { if (Downloads.has(it) || Downloads.coming(it)) Downloads.remove(it) else Downloads.add(listOf(it)) }
+    }
     val more = row(
-      favorite, shuffle, karaoke,
+      favorite, shuffle, karaoke, download,
       button(R.drawable.melody_volume, "Volume", 38, 9) { showVolume(true) },
     )
     val lists = button(R.drawable.melody_list, "Your music", 36, 7) {
-      startActivity(Intent(this, ListsActivity::class.java))
+      startActivity(Intent(this, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
+      finish()
     }
     val screen = resources.displayMetrics.widthPixels
     player = LinearLayout(this).apply {
@@ -122,11 +128,17 @@ class PlayerActivity : Activity() {
 
   override fun onResume() {
     super.onResume()
-    Phone.watch(this, changed)
+    Library.open(this)
+    Player.open(this)
+    Player.hearVolume(this)
+    Screens.add(changed)
+    Phone.watch(this)
+    show()
   }
 
   override fun onPause() {
-    Phone.unwatch(this, changed)
+    Screens.remove(changed)
+    Phone.unwatch(this)
     main.removeCallbacksAndMessages(null)
     volume.visibility = View.GONE
     player.visibility = View.VISIBLE
@@ -149,7 +161,7 @@ class PlayerActivity : Activity() {
 
   private fun turn(by: Int) {
     showVolume(true)
-    Phone.turn(this, by)
+    deck.turn(this, by)
   }
 
   private fun showVolume(on: Boolean) {
@@ -161,10 +173,12 @@ class PlayerActivity : Activity() {
   }
 
   private fun show() {
-    val now = Phone.now
+    val here = Deck.here(this)
+    val now = deck.now
+    val song = Player.song
     title.set(now.title.ifEmpty { "Melody" })
     // Something wrong needs the room more than the singer does.
-    val why = Phone.problem
+    val why = deck.problem
     artist.maxLines = if (why == null) 1 else 3
     artist.setTextColor(if (why == null) MUTED else ACCENT)
     artist.set(why ?: now.artist.ifEmpty { if (now.title.isEmpty()) "Pick something to play" else "" })
@@ -175,8 +189,14 @@ class PlayerActivity : Activity() {
       view.imageTintList = ColorStateList.valueOf(if (on) ACCENT else Color.WHITE)
       view.isSelected = on
     }
-    level.set(Phone.volume?.let { "$it" } ?: "–")
-    if (volume.visibility == View.VISIBLE) ring.part = (Phone.volume ?: 0) / 100f
+    karaoke.visibility = if (here) View.GONE else View.VISIBLE
+    download.visibility = if (here) View.VISIBLE else View.GONE
+    val kept = song != null && Downloads.has(song)
+    download.setImageResource(if (kept) R.drawable.melody_done else R.drawable.melody_download)
+    download.imageTintList =
+      ColorStateList.valueOf(if (song != null && (kept || Downloads.coming(song))) ACCENT else Color.WHITE)
+    level.set(deck.volume?.let { "$it" } ?: "–")
+    if (volume.visibility == View.VISIBLE) ring.part = (deck.volume ?: 0) / 100f
     main.removeCallbacks(tick)
     tick.run()
   }

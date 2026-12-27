@@ -2564,6 +2564,70 @@ pub async fn phone_car_library(json: String) -> Res<()> {
     Ok(())
 }
 
+/// Android: the songs a watch can play by itself, as JSON. Adds the YouTube videos that
+/// were found already, so the watch needn't look for them.
+#[tauri::command]
+pub async fn phone_watch_library(
+    state: State<'_, AppState>,
+    mut library: serde_json::Value,
+) -> Res<()> {
+    #[cfg(target_os = "android")]
+    {
+        fn fill(db: &sources::SharedDb, v: &mut serde_json::Value) {
+            match v {
+                serde_json::Value::Array(a) => a.iter_mut().for_each(|x| fill(db, x)),
+                serde_json::Value::Object(o) => {
+                    if let Some(uri) = o.get("u").and_then(|u| u.as_str()) {
+                        if let Some(id) = sources::catalog::known_video(db, uri) {
+                            o.insert("v".into(), id.into());
+                        }
+                    } else {
+                        o.values_mut().for_each(|x| fill(db, x));
+                    }
+                }
+                _ => {}
+            }
+        }
+        fill(&state.db, &mut library);
+        tauri_plugin_newpipe::call::<serde_json::Value>(
+            "watchLibrary",
+            serde_json::json!({ "json": library.to_string() }),
+        )
+        .await
+        .map(|_| ())?;
+    }
+    #[cfg(not(target_os = "android"))]
+    let _ = (state, &mut library);
+    Ok(())
+}
+
+/// A song as the watch app sends it: uri, title, artist, seconds and cover.
+#[derive(serde::Deserialize)]
+pub struct WatchSong {
+    u: String,
+    t: String,
+    a: String,
+    d: f64,
+    #[serde(default)]
+    c: Option<String>,
+}
+
+/// A song that was found on the watch, as a track that can be saved here.
+#[tauri::command]
+pub fn track_from_watch(song: WatchSong) -> Res<Track> {
+    if !ytdlp::from_youtube(&song.u) {
+        return Err("Not a song from YouTube".into());
+    }
+    let source = match sources::catalog::is_find(&song.u) {
+        true => sources::catalog::SOURCE,
+        false => "youtube",
+    };
+    let mut t = sources::new_track(source, song.u, song.t, song.a);
+    t.duration = song.d;
+    t.art = song.c.filter(|c| c.starts_with("https://"));
+    Ok(t)
+}
+
 /// Android: whether the car may open Melody. `ask` shows the phone's setting for it.
 #[tauri::command]
 pub async fn phone_car_start(ask: bool) -> Res<bool> {

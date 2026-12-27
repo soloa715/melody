@@ -14,15 +14,15 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.MessageClient
 import com.google.android.gms.wearable.Wearable
 import java.util.concurrent.Executors
+import java.util.zip.GZIPInputStream
 import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Melody on the phone, as the watch knows it: what plays there and the lists to pick from.
  * Presses go to the phone, where the music plays. The other half is Watch.kt and
  * WatchService.kt in src-tauri/plugins/newpipe.
  */
-object Phone {
+object Phone : Deck {
   data class Now(
     val title: String = "",
     val artist: String = "",
@@ -45,12 +45,12 @@ object Phone {
   class Entry(val id: String, val title: String, val subtitle: String)
   class Songs(val id: String, val title: String, val items: List<Entry>)
 
-  var now = Now()
+  override var now = Now()
   var lists: List<Songs> = emptyList()
 
   /** The phone's volume, 0 to 100, or null while unknown. */
-  var volume: Int? = null
-  var problem: String? = null
+  override var volume: Int? = null
+  override var problem: String? = null
 
   /** Shows made-up songs, without a phone (only the debug build turns it on). */
   var demo = false
@@ -60,18 +60,18 @@ object Phone {
 
   private val main = Handler(Looper.getMainLooper())
   private val work = Executors.newSingleThreadExecutor()
-  private val screens = mutableSetOf<() -> Unit>()
   private var answered = false
   private var steps = 0
 
   private var data: DataClient.OnDataChangedListener? = null
   private var messages: MessageClient.OnMessageReceivedListener? = null
 
-  /** Listens to the phone while a screen shows; `changed` runs on the main thread. */
-  fun watch(context: Context, changed: () -> Unit) {
-    screens += changed
-    changed()
-    if (demo || screens.size > 1) return
+  private var watching = 0
+
+  /** Listens to the phone while a screen shows. */
+  fun watch(context: Context) {
+    watching++
+    if (demo || watching > 1) return
     val app = context.applicationContext
     data = DataClient.OnDataChangedListener { events ->
       // The events are only good inside this call.
@@ -93,9 +93,9 @@ object Phone {
     main.postDelayed(silence, 6000)
   }
 
-  fun unwatch(context: Context, changed: () -> Unit) {
-    screens -= changed
-    if (screens.isNotEmpty()) return
+  fun unwatch(context: Context) {
+    watching--
+    if (demo || watching > 0) return
     val app = context.applicationContext
     main.removeCallbacks(silence)
     data?.let { Wearable.getDataClient(app).removeListener(it) }
@@ -108,7 +108,7 @@ object Phone {
     if (!answered && problem == null) failed("Melody on your phone doesn't answer. Is it the newest version?")
   }
 
-  private fun changed() = screens.toList().forEach { it() }
+  private fun changed() = Screens.changed()
 
   /** The press didn't work: says why, and shows what the phone said last. */
   private fun failed(why: String) {
@@ -123,6 +123,7 @@ object Phone {
       "/melody/hello" -> {
         answered = true
         problem = null
+        Library.tellPhone()
         // Melody was closed since it last said what plays.
         if (text == "false" && now.playing) now = now.copy(playing = false, position = now.positionNow())
       }
@@ -155,6 +156,11 @@ object Phone {
             changed()
           }
         }
+        "/melody/library" -> {
+          val zipped = bytes("json") ?: return@execute
+          val json = GZIPInputStream(zipped.inputStream()).use { String(it.readBytes()) }
+          main.post { Library.save(json) }
+        }
         "/melody/lists" -> {
           val read = parse(String(bytes("json") ?: return@execute))
           main.post {
@@ -174,10 +180,8 @@ object Phone {
     })
   }
 
-  private fun JSONArray.objects(): List<JSONObject> = (0 until length()).map { getJSONObject(it) }
-
   /** Presses a button of the player, and shows the result before the phone answers. */
-  fun press(context: Context, action: String) {
+  override fun press(context: Context, action: String) {
     problem = null
     now = when (action) {
       "toggle" -> now.copy(
@@ -193,7 +197,7 @@ object Phone {
   }
 
   /** Turns the phone's music up or down. A turn of the crown is many steps: sends them together. */
-  fun turn(context: Context, by: Int) {
+  override fun turn(context: Context, by: Int) {
     val app = context.applicationContext
     if (steps == 0) main.postDelayed({
       val all = steps
@@ -203,7 +207,8 @@ object Phone {
     steps += by
   }
 
-  fun send(context: Context, action: String) {
+  /** `quiet` when nobody pressed anything, so there is nothing to complain about. */
+  fun send(context: Context, action: String, quiet: Boolean = false) {
     if (demo) return
     val app = context.applicationContext
     work.execute {
@@ -211,13 +216,13 @@ object Phone {
         val phone = Tasks.await(Wearable.getNodeClient(app).connectedNodes)
           .let { nodes -> nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() }
         if (phone == null) {
-          main.post { failed("Your phone isn't connected") }
+          if (!quiet) main.post { failed("Your phone isn't connected") }
           return@execute
         }
         Tasks.await(Wearable.getMessageClient(app).sendMessage(phone.id, "/melody/do", action.toByteArray()))
       } catch (e: Exception) {
         android.util.Log.w("Melody", "to the phone: ${e.message}")
-        main.post { failed("Couldn't reach your phone") }
+        if (!quiet) main.post { failed("Couldn't reach your phone") }
       }
     }
   }

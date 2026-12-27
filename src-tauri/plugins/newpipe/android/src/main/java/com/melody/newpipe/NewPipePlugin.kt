@@ -269,6 +269,16 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** The songs a watch can play by itself. */
+  @Command
+  fun watchLibrary(invoke: Invoke) {
+    val a = invoke.parseArgs(CarLibraryArgs::class.java)
+    answer(invoke) {
+      Watch.library(activity.applicationContext, a.json)
+      ""
+    }
+  }
+
   /** Whether the car may open Melody; with `ask`, shows the phone's setting for it. */
   @Command
   fun carStart(invoke: Invoke) {

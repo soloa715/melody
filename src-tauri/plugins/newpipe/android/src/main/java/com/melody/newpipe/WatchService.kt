@@ -20,7 +20,10 @@ class WatchService : WearableListenerService() {
         Watch.lists(this)
         Watch.tell(this, node, "/melody/hello", "${PlaybackService.running}")
         Watch.tell(this, node, "/melody/volume", "${Watch.volume(this, 0)}")
+        offer("watch")
       }
+      // Hearts tapped on the watch. It sends them again until Melody has them.
+      action.startsWith("likes:") -> offer(action)
       action.startsWith("volume:") -> {
         val steps = action.substringAfter(':').toIntOrNull()?.coerceIn(-20, 20) ?: return
         Watch.tell(this, node, "/melody/volume", "${Watch.volume(this, steps)}")
@@ -32,6 +35,13 @@ class WatchService : WearableListenerService() {
         if (Actions.stuck) open(applicationContext, node)
       }
     }
+  }
+
+  /** Something for Melody if it is open; no reason to open it. */
+  private fun offer(action: String) {
+    Actions.push(action)
+    Thread.sleep(500)
+    if (Actions.stuck) Actions.drop()
   }
 
   /** The music plays in the app, so it has to be open: opens it if Android allows that. */

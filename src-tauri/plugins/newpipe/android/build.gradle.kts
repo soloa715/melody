@@ -14,6 +14,9 @@ android {
         consumerProguardFiles("consumer-rules.pro")
     }
 
+    // Shared with the watch app (wear/), which finds songs by itself.
+    sourceSets.getByName("main").java.srcDir("src/youtube/java")
+
     compileOptions {
         isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_11

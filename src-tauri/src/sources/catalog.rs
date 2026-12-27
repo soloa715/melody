@@ -975,6 +975,17 @@ pub async fn source_for(db: &SharedDb, uri: &str) -> Result<String> {
     got
 }
 
+/// The YouTube video of a song, if it is known already.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub fn known_video(db: &SharedDb, uri: &str) -> Option<String> {
+    if let Some(id) = uri.strip_prefix("youtube:") {
+        return Some(id.to_string());
+    }
+    let key = match_key(&wanted_for(db, uri)?);
+    let saved = db.lock().unwrap().kv_get(&key).ok().flatten()?;
+    saved.strip_prefix("youtube:").map(String::from)
+}
+
 async fn look_up(db: &SharedDb, uri: &str) -> Result<String> {
     let w = wanted_for(db, uri).ok_or_else(|| anyhow!("Melody doesn't know this song's name"))?;
     let key = match_key(&w);
@@ -1271,6 +1282,17 @@ mod tests {
         t.duration = 181.0;
         db.lock().unwrap().import_tracks(&[t]).unwrap();
         assert_eq!(wanted_for(&db, uri), Some(wanted("Tune", "Band", 181.0)));
+    }
+
+    #[test]
+    fn known_videos_go_to_the_watch() {
+        let db: SharedDb = std::sync::Arc::new(Mutex::new(crate::db::Db::memory().unwrap()));
+        assert_eq!(known_video(&db, "youtube:abc").as_deref(), Some("abc"));
+        let w = wanted("Hello", "Adele", 295.0);
+        let uri = find_uri(&w);
+        assert_eq!(known_video(&db, &uri), None);
+        remember(&db, match_key(&w), "youtube:xyz");
+        assert_eq!(known_video(&db, &uri).as_deref(), Some("xyz"));
     }
 
     #[test]
