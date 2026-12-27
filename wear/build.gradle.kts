@@ -35,8 +35,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Small enough as it is, and this way it is what was tried on the emulator.
+            isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }
     }
