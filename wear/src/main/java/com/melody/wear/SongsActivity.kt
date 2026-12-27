@@ -38,10 +38,10 @@ class SongsActivity : ListScreen() {
   private fun songs(list: Playlist): List<Row> {
     val out = mutableListOf<Row>()
     if (id == "downloads") {
-      Downloads.problem?.let { out += Row(it, "Tap to try again") { Downloads.add(emptyList()) } }
+      Downloads.problem?.let { out += Row("Try again", it) { Downloads.add(emptyList()) } }
       Downloads.now?.let { (song, part) -> out += Row(song.title, "${(part * 100).toInt()} %", R.drawable.melody_download) }
       val left = Downloads.waiting.size
-      if (left > 0) out += Row("Stop downloading", "$left on the way", R.drawable.melody_minus) { Downloads.stop() }
+      if (left > 0) out += Row("Stop", "$left on the way", R.drawable.melody_minus) { Downloads.stop() }
     }
     if (list.songs.size > 1) {
       out += Row("Shuffle", icon = R.drawable.melody_shuffle) { play(list.songs, 0, true) }

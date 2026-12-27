@@ -36,7 +36,7 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 
 ### On Android
 
-- ⌚ **Watch app** for Wear OS: see and control what plays on the phone, and pick mixes, playlists and songs from your wrist ([how to install it](#-watch-wear-os)).
+- ⌚ **Watch app** for Wear OS that works without the phone: search, play and download on the watch, with your playlists, mixes and favorites from the phone. It can also control what plays on the phone ([how to install it](#-watch-wear-os)).
 - 🧩 **Home screen widget** with the cover and buttons, and **Android Auto**: mixes, playlists, favourites and recent songs in the car. Melody has to be open on the phone, because the music plays there. Android Auto only shows apps from outside the Play Store after you turn on **Unknown sources** in its developer settings (tap its version number ten times to get them).
 - 📶 **Mobile data**: smaller songs away from Wi-Fi, and downloads that wait for it (Settings → Mobile data).
 - 📱 Bottom tabs, a small player you swipe to change songs, and a full-screen player: drag down to close, swipe the cover to skip, double-tap its sides to jump 10 seconds.
@@ -119,7 +119,11 @@ The installer already contains yt-dlp and Deno, so YouTube and the other yt-dlp 
 
 #### ⌚ Watch (Wear OS)
 
-`Melody_<version>_watch.apk` is the app for Wear OS watches (Wear OS 2 or newer; not for Apple, Fitbit or older Samsung watches with Tizen). The music keeps playing on the phone; the watch shows it over Bluetooth, and has play, skip, favorite, shuffle, karaoke, volume (also with the crown or bezel) and your mixes, playlists and songs. Use the watch and the phone app from the same release, because Android only lets them talk when both have the same signature.
+`Melody_<version>_watch.apk` is the app for Wear OS watches (Wear OS 2 or newer; not for Apple, Fitbit or older Samsung watches with Tizen). It searches YouTube Music, plays through Bluetooth headphones or the watch's speaker, and downloads songs and playlists to play without internet, over the watch's own Wi-Fi or mobile data or through the phone. Playlists you download get their new songs too. Hold a song for more choices.
+
+The phone app sends its playlists, mixes and favorites to the watch while it is open, and hearts tapped on the watch come back to it. Songs from your phone's own files or a music server only play on the phone. **Playing on this watch** at the bottom of the watch's home screen switches to the phone, where the watch then is a remote with karaoke and volume (also with the crown or bezel).
+
+Use the watch and the phone app from the same release, because Android only lets them talk when both have the same signature.
 
 Watches can't open an APK by themselves, so install it from a computer on the same Wi-Fi with [adb](https://developer.android.com/tools/releases/platform-tools):
 

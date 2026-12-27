@@ -1,6 +1,6 @@
 # Melody privacy policy
 
-_Last updated: 26 December 2026_
+_Last updated: 28 December 2026_
 
 Melody is a free, open-source music player. It has no accounts of its own, no ads and no analytics, and its developer runs no servers that receive your data. Your library, playlists, likes, play history and settings are stored on your own devices.
 
@@ -20,6 +20,10 @@ Melody's use of information received from Google APIs follows the [Google API Se
 ## Wi-Fi sync
 
 Melody announces its device name on your local network so your devices can find each other. Your library and controls are only shared with devices you pair using a code. This data goes directly between your devices.
+
+## Watch
+
+Melody's watch app gets your playlists, mixes and favorites from your phone through Google Play services, which encrypts them on the way. Both apps keep them on your own devices. On the watch, YouTube gets your searches and the songs you play.
 
 ## Other services
 
