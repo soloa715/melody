@@ -17,5 +17,6 @@ adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml > u.xml
 b=$(grep -o 'content-desc="Volume"[^>]*bounds="[^"]*"' u.xml | grep -o '\[[0-9,]*\]' | tr -d '[]' | tr '\n' ' ' | tr ',' ' ')
 set -- $b; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); sleep 1; s volume
 adb shell am force-stop com.melody.app
-adb shell am start -n com.melody.app/com.melody.wear.PlayerActivity; sleep 9; s alone
-adb logcat -d | grep -E "AndroidRuntime|Melody" > log.txt; echo "end" >> log.txt
+adb shell am start -W -n com.melody.app/com.melody.wear.PlayerActivity > log.txt
+sleep 20; s alone
+adb logcat -d | grep -E "AndroidRuntime: |FATAL|ANR|Displayed com.melody|[WEI] Melody" | cut -c1-200 | tail -20 >> log.txt; echo "end" >> log.txt

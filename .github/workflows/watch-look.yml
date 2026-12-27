@@ -26,13 +26,24 @@ jobs:
           profile: wearos_small_round
           disable-animations: true
           script: bash scripts/watch-look.sh
-      - run: sudo apt-get install -y -q imagemagick
-      - name: Show
+      - run: sudo apt-get install -y -q imagemagick webp
+      - name: Show player lists
         if: always()
         run: |
-          set +e
-          for f in player lists volume alone; do
-            convert $f.png -resize 260x260 -quality 60 $f.jpg
-            echo "::notice title=$f::$(base64 -w0 $f.jpg)"
+          for f in player lists; do
+            cwebp -quiet -q 45 $f.png -o $f.webp
+            base64 -w0 $f.webp | split -b 4000 - $f.part.
+            for p in $f.part.*; do echo "::notice title=$p::$(cat $p)"; done
           done
-          echo "::notice title=log::$(tail -40 log.txt | sed ':a;N;$!ba;s/\n/%0A/g')"
+      - name: Show volume alone
+        if: always()
+        run: |
+          for f in volume alone; do
+            cwebp -quiet -q 45 $f.png -o $f.webp
+            base64 -w0 $f.webp | split -b 4000 - $f.part.
+            for p in $f.part.*; do echo "::notice title=$p::$(cat $p)"; done
+          done
+      - name: Log
+        if: always()
+        run: |
+          echo "::notice title=log::$(sed ':a;N;$!ba;s/\n/%0A/g' log.txt)"
