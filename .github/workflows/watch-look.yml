@@ -21,6 +21,8 @@ jobs:
           sudo apt-get install -y -q webp ffmpeg
           # The same kind of file as YouTube's audio: AAC in short pieces, with an index in front.
           ffmpeg -loglevel error -f lavfi -i "sine=440:duration=60" -c:a aac -b:a 128k -movflags +dash+global_sidx -frag_duration 5000000 song.m4a
+          ffmpeg -loglevel error -f lavfi -i "sine=440:duration=60" -c:a aac -b:a 128k -movflags +faststart plain.m4a
+          ls -l song.m4a plain.m4a
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
