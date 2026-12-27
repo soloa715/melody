@@ -29,6 +29,10 @@ object Actions {
     }
   }
 
+  /** Forgets presses nobody took, so they don't surprise anyone later. */
+  @Synchronized
+  fun drop() = pending.clear()
+
   @Synchronized
   fun wait(then: (String) -> Unit) {
     val next = pending.removeFirstOrNull()

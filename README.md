@@ -36,6 +36,7 @@ A modern music client with custom letter-by-letter lyric rendering, built with *
 
 ### On Android
 
+- ⌚ **Watch app** for Wear OS: see and control what plays on the phone, and pick mixes, playlists and songs from your wrist ([how to install it](#-watch-wear-os)).
 - 🧩 **Home screen widget** with the cover and buttons, and **Android Auto**: mixes, playlists, favourites and recent songs in the car. Melody has to be open on the phone, because the music plays there. Android Auto only shows apps from outside the Play Store after you turn on **Unknown sources** in its developer settings (tap its version number ten times to get them).
 - 📶 **Mobile data**: smaller songs away from Wi-Fi, and downloads that wait for it (Settings → Mobile data).
 - 📱 Bottom tabs, a small player you swipe to change songs, and a full-screen player: drag down to close, swipe the cover to skip, double-tap its sides to jump 10 seconds.
@@ -116,7 +117,17 @@ The installer already contains yt-dlp and Deno, so YouTube and the other yt-dlp 
 
 `Melody_<version>_android.apk` is the Android app (64-bit phones, Android 7 or newer). Open it on the phone and allow installing from your browser when Android asks. yt-dlp can't run on Android, so the phone app finds and plays YouTube and YouTube Music songs with [NewPipeExtractor](https://github.com/TeamNewPipe/NewPipeExtractor), built into the app. Music keeps playing with the screen off, with controls in the notification, on the lock screen and on headsets. On first start Melody asks to read the phone's music and adds its Music and Download folders. When a new version is out, the update banner downloads the new APK for Android to install. Desktop-only parts (Discord status, the mini player, keyboard shortcuts, saving YouTube songs to files) are left out.
 
-Build it yourself with the Android SDK and NDK: `bash scripts/android-build.sh`.
+#### ⌚ Watch (Wear OS)
+
+`Melody_<version>_watch.apk` is the app for Wear OS watches (Wear OS 2 or newer; not for Apple, Fitbit or older Samsung watches with Tizen). The music keeps playing on the phone; the watch shows it over Bluetooth, and has play, skip, favorite, shuffle, karaoke, volume (also with the crown or bezel) and your mixes, playlists and songs. Use the watch and the phone app from the same release, because Android only lets them talk when both have the same signature.
+
+Watches can't open an APK by themselves, so install it from a computer on the same Wi-Fi with [adb](https://developer.android.com/tools/releases/platform-tools):
+
+1. On the watch, open Settings > System > About and tap the build number seven times. Then turn on Settings > Developer options > Wireless debugging.
+2. Tap **Pair new device** there and run `adb pair <address:port on the watch>` with the code it shows.
+3. Go back one screen and run `adb connect <address:port shown there>`, then `adb install Melody_<version>_watch.apk`.
+
+Build both apps yourself with the Android SDK and NDK: `bash scripts/android-build.sh`.
 
 Melody updates itself: it checks the latest GitHub release when it starts and every 12 hours, shows a banner when there's a new version, and **Install and restart** downloads it, checks it against the release's `SHA256SUMS`, installs it and starts the new version (Windows and AppImage; on macOS and .deb it opens the release page). Settings → Updates has **Check now**.
 

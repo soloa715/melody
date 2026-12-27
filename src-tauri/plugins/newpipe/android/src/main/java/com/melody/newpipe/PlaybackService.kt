@@ -97,7 +97,8 @@ class PlaybackService : MediaBrowserService() {
       isActive = true
     }
     sessionToken = session?.sessionToken
-    showState()
+    // Not sent to the watch: only looked at by a car, or the first update comes next.
+    showState(tellWatch = false)
   }
 
   /** The music plays in the app, so it has to be open: opens it if it isn't. */
@@ -204,7 +205,7 @@ class PlaybackService : MediaBrowserService() {
     }
   }
 
-  private fun showState() {
+  private fun showState(tellWatch: Boolean = true) {
     val state = PlaybackState.Builder()
       .setActions(CONTROLS)
       .setState(
@@ -237,6 +238,9 @@ class PlaybackService : MediaBrowserService() {
         .putBitmap(android.media.MediaMetadata.METADATA_KEY_ALBUM_ART, art)
         .build()
     )
+    if (!tellWatch) return
+    val now = Watch.Now(title, artist, playing, favorite, shuffle, karaoke, duration, position)
+    Watch.now(this, now, art)
   }
 
   private fun show() {
@@ -337,6 +341,10 @@ class PlaybackService : MediaBrowserService() {
     if (current === this) current = null
     keepWifi(false)
     PlayerWidget.show(this, title, artist, false)
+    if (playing) {
+      playing = false
+      showState()
+    }
     session?.release()
     session = null
     super.onDestroy()

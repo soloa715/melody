@@ -410,6 +410,24 @@
       </p>
     </SettingsGroup>
     <SettingsGroup
+      page="devices"
+      title="Watch"
+      icon="devices"
+      hint="Control Melody from a Wear OS watch"
+      words="wear os smartwatch wrist galaxy pixel"
+    >
+      <p class="muted small">
+        Melody's watch app shows what plays here, with buttons, the volume and your playlists.
+        Install Melody_watch.apk from the same release on your watch; Melody's page on GitHub
+        explains how.
+      </p>
+      <p class="muted small">
+        {carStart
+          ? 'The watch can also start Melody while it is closed.'
+          : 'To start Melody from the watch while it is closed, turn on "Start from the car" above. It does the same for the watch.'}
+      </p>
+    </SettingsGroup>
+    <SettingsGroup
       page="storage"
       title="Mobile data"
       icon="sliders"

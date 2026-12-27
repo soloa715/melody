@@ -31,6 +31,19 @@
             android:name="com.melody.newpipe.ShareService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- Presses on the watch. Only Google Play services can bind to it, and it only
+             passes on what an app with Melody's name and signature sent. -->
+        <service
+            android:name="com.melody.newpipe.WatchService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/melody/do"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
         <meta-data
             android:name="com.google.android.gms.car.application"
             android:resource="@xml/melody_car" />

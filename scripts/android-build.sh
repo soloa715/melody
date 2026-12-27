@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds Melody's Android app into dist-android/Melody_<version>_android.apk.
+# Builds Melody's Android app into dist-android/Melody_<version>_android.apk, and the
+# app for Wear OS watches (wear/) into dist-android/Melody_<version>_watch.apk.
 # Needs the Android SDK and NDK (NDK_HOME), Java 17+, Node and Rust with the
 # aarch64-linux-android target. The Android project is generated fresh each time
 # (src-tauri/gen/android isn't kept in git) and adjusted by android-patch.mjs.
@@ -31,9 +32,12 @@ npx tauri android init --ci
 npx tauri icon src-tauri/icons/icon.png
 node scripts/android-patch.mjs
 npx tauri android build --apk --ci --target aarch64
+# With the same key: otherwise the watch and the phone app can't talk to each other.
+src-tauri/gen/android/gradlew -p wear assembleRelease
 
 version=$(node -p "require('./src-tauri/tauri.conf.json').version")
 apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | grep -i release | head -1)
 mkdir -p dist-android
 cp "$apk" "dist-android/Melody_${version}_android.apk"
+cp wear/build/outputs/apk/release/*-release.apk "dist-android/Melody_${version}_watch.apk"
 ls -l dist-android

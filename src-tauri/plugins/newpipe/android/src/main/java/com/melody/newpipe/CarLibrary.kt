@@ -10,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * What Android Auto can browse: a few lists that Melody writes down whenever its library
+ * What Android Auto and the watch can browse: a few lists that Melody writes down whenever its library
  * changes, so they are there before the app itself is open.
  */
 object CarLibrary {
@@ -38,7 +38,12 @@ object CarLibrary {
 
   fun save(context: Context, json: String) {
     File(context.filesDir, FILE).writeText(json)
+    Watch.lists(context)
   }
+
+  /** The lists as they were written down, for the watch. */
+  fun saved(context: Context): ByteArray? =
+    File(context.filesDir, FILE).takeIf { it.exists() }?.readBytes()
 
   /** The lists themselves, or the entries of one. */
   fun children(context: Context, parent: String): MutableList<MediaItem> {

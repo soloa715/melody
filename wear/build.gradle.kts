@@ -1,0 +1,56 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    // The version Tauri's own Android project uses, so its Gradle wrapper builds this too.
+    id("com.android.application") version "9.5.2"
+}
+
+// The same version as the phone app.
+val melody = (JsonSlurper().parse(file("../src-tauri/tauri.conf.json")) as Map<*, *>)["version"] as String
+val keystore: String? = System.getenv("ANDROID_KEYSTORE_FILE")
+
+android {
+    namespace = "com.melody.wear"
+    compileSdk = 36
+
+    defaultConfig {
+        // Google Play services only lets a watch and a phone app talk when the id and the
+        // signing key of both are the same.
+        applicationId = "com.melody.app"
+        minSdk = 28
+        targetSdk = 35
+        versionName = melody
+        val (major, minor, patch) = melody.split('.').map { it.toInt() }
+        versionCode = major * 1_000_000 + minor * 1000 + patch
+    }
+
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = file(keystore)
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.findByName("release")
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        checkReleaseBuilds = false
+    }
+}
+
+dependencies {
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
+}
