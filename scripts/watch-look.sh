@@ -11,7 +11,7 @@ for i in $(seq 30); do
 done
 s player
 adb shell $D --es screen lists; sleep 5; s lists
-adb shell $D; sleep 4
+adb shell am force-stop com.melody.app; adb shell $D; sleep 8
 adb shell wm size
 adb shell uiautomator dump /sdcard/u.xml; adb shell cat /sdcard/u.xml > u.xml
 b=$(grep -o 'content-desc="Volume"[^>]*bounds="[^"]*"' u.xml | grep -o '\[[0-9,]*\]' | tr -d '[]' | tr '\n' ' ' | tr ',' ' ')

@@ -38,6 +38,7 @@ jobs:
       - name: Show volume alone
         if: always()
         run: |
+          set +e
           for f in volume alone; do
             cwebp -quiet -q 45 $f.png -o $f.webp
             base64 -w0 $f.webp | split -b 4000 - $f.part.

@@ -67,6 +67,8 @@ class PlayerActivity : Activity() {
       ellipsize = TextUtils.TruncateAt.MARQUEE
       marqueeRepeatLimit = -1
       isSelected = true
+      isHorizontalFadingEdgeEnabled = true
+      setFadingEdgeLength(dp(10))
     }
     artist = words(13f, MUTED).apply { ellipsize = TextUtils.TruncateAt.END }
 
@@ -94,7 +96,7 @@ class PlayerActivity : Activity() {
       gravity = Gravity.CENTER_HORIZONTAL
       // Near the top a round screen is narrow.
       setPadding(0, screen * 9 / 100, 0, 0)
-      addView(title, LinearLayout.LayoutParams(screen * 62 / 100, WRAP_CONTENT))
+      addView(title, LinearLayout.LayoutParams(screen * 54 / 100, WRAP_CONTENT))
       addView(artist, LinearLayout.LayoutParams(screen * 74 / 100, WRAP_CONTENT))
       addView(View(context), LinearLayout.LayoutParams(1, 0, 1f))
       addView(controls)
