@@ -32,7 +32,6 @@
   import Connect from './lib/views/Connect.svelte';
   import Spotify from './lib/views/Spotify.svelte';
   import VideoDock from './lib/components/VideoDock.svelte';
-  import SoundCloudTile from './lib/components/SoundCloudTile.svelte';
   import './lib/outside.svelte';
   import Import from './lib/views/Import.svelte';
   import SmartView from './lib/views/SmartView.svelte';
@@ -42,6 +41,9 @@
   import MiniPlayer from './lib/components/MiniPlayer.svelte';
   import { remote, setMini, theme, updateArtAccent } from './lib/extras.svelte';
   import { downloads } from './lib/downloads.svelte';
+  import { sendToCar } from './lib/car.svelte';
+  import { libraryChanged as tellWatch } from './lib/watch.svelte';
+  import { net } from './lib/net.svelte';
   import { imports } from './lib/imports.svelte';
   import { devices } from './lib/sync.svelte';
   import { ms, ui } from './lib/ui.svelte';
@@ -71,12 +73,17 @@
       await ytdlp.refresh();
       onEvent('ytdlp-changed', () => ytdlp.refresh());
       updates.start();
+      player.onSkipped = (t, why) =>
+        toast(`Skipped "${t.title}": ${why || "it couldn't be played"}`);
+      player.hasCopy = downloads.has;
       player.init();
+      net.start();
       remote.init();
       devices.refresh();
       imports.loadLinks();
       await library.refresh();
       await downloads.refresh();
+      downloads.restore();
       // Android, first start: ask to read the phone's music and add its Music folder.
       if (isPhone && !library.folders.length && !localStorage.getItem('phone-music-asked')) {
         localStorage.setItem('phone-music-asked', '1');
@@ -88,6 +95,25 @@
       toast(`Startup problem: ${e}`, 'error');
     }
     ready = true;
+    if (isTauri) api.playerReady();
+  });
+
+  // The data saver and downloads follow the kind of connection.
+  $effect(() => {
+    void settings.dataSaver;
+    untrack(() => net.check());
+  });
+  $effect(() => {
+    if (ready && !net.waits) untrack(() => downloads.resume());
+  });
+  $effect(() => {
+    void library.version;
+    void downloads.tracks;
+    if (ready)
+      untrack(() => {
+        sendToCar();
+        tellWatch();
+      });
   });
 
   // Get the next online songs ready while this one plays, so skipping is instant.
@@ -319,7 +345,6 @@
   {/if}
 {/if}
 <VideoDock />
-<SoundCloudTile />
 <Overlays />
 {#if nav.devicesOpen}<DevicesSheet />{/if}
 <TagEditor />

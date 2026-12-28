@@ -1,5 +1,5 @@
-//! yt-dlp: one engine for YouTube, YouTube Music, SoundCloud, Bandcamp, Mixcloud and the
-//! other sites yt-dlp understands.
+//! yt-dlp: one engine for YouTube, YouTube Music, Bandcamp, Mixcloud and the other
+//! sites yt-dlp understands.
 //!
 //! yt-dlp runs as a separate program. Melody asks it for search results and playlist
 //! contents (`--flat-playlist -J`), and, when a song is played, for the address of the
@@ -28,6 +28,44 @@ use tokio::process::Command;
 /// Prefer progressive (seekable) audio. m4a plays in every webview Melody runs in.
 pub const AUDIO_FORMAT: &str = "bestaudio[protocol^=http][ext=m4a]/bestaudio[protocol^=http]/\
 bestaudio/best[protocol^=http]/best";
+
+/// The same with the smallest file, to save mobile data.
+pub const SMALL_FORMAT: &str = "worstaudio[protocol^=http][ext=m4a]/worstaudio[protocol^=http]/\
+worstaudio/bestaudio/best";
+
+static SAVE_DATA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether songs should come in lower quality now (mobile data with the data saver on).
+pub fn saving_data() -> bool {
+    SAVE_DATA.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+pub fn set_saving_data(on: bool) {
+    SAVE_DATA.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Songs whose small file didn't play, so they come in normal quality from now on.
+fn careful() -> &'static Mutex<std::collections::HashSet<String>> {
+    static C: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// After this many of them, small files are given up until Melody starts again.
+const SMALL_FAILURES: usize = 3;
+
+/// A song's audio didn't play: forgets its address and doesn't ask for a small file again.
+pub fn didnt_play(uri: &str) {
+    forget_stream(uri);
+    if saving_data() {
+        careful().lock().unwrap().insert(uri.to_string());
+    }
+}
+
+/// Whether to ask for the small file of a song.
+pub fn wants_small(uri: &str) -> bool {
+    let c = careful().lock().unwrap();
+    saving_data() && c.len() < SMALL_FAILURES && !c.contains(uri)
+}
 
 /// yt-dlp releases older than this don't know the JavaScript runtime options.
 const EJS_VERSION: &str = "2025.11.12";
@@ -98,7 +136,7 @@ fn which(name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-fn command(program: &Path) -> Command {
+pub(super) fn command(program: &Path) -> Command {
     let mut c = Command::new(program);
     c.stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -511,10 +549,23 @@ pub fn is_general_trouble(e: &str) -> bool {
         "getaddrinfo",
         "name resolution",
         "timed out",
+        "timeout",
+        "unreachable",
+        "failed to connect",
+        "error sending request",
+        "temporarily blocked",
+        "needs to be reloaded",
         "connection",
     ]
     .iter()
     .any(|t| e.contains(t))
+}
+
+/// Whether an error says that YouTube answered, but doesn't have this song for us.
+pub fn is_song_trouble(e: &str) -> bool {
+    ["Couldn't find \"", "age-restricted", "isn't available"]
+        .iter()
+        .any(|t| e.contains(t))
 }
 
 async fn run_json(args: &[String], limit: Duration) -> Result<Value> {
@@ -548,7 +599,6 @@ pub fn site_name(key: &str) -> String {
     let lower = base.to_ascii_lowercase();
     const KNOWN: &[(&str, &str)] = &[
         ("youtube", "YouTube"),
-        ("soundcloud", "SoundCloud"),
         ("bandcamp", "Bandcamp"),
         ("mixcloud", "Mixcloud"),
         ("vimeo", "Vimeo"),
@@ -694,7 +744,7 @@ pub fn tracks_of(v: &Value) -> Vec<Track> {
 
 // ---------- search, links, radio ----------
 
-/// Search sites: "youtube", "music" (YouTube Music songs) or "soundcloud".
+/// Search sites: "youtube" or "music" (YouTube Music songs).
 pub async fn search(site: &str, query: &str) -> Result<Vec<Track>> {
     let q = query.trim();
     if q.is_empty() {
@@ -711,7 +761,6 @@ pub async fn search(site: &str, query: &str) -> Result<Vec<Track>> {
             "https://music.youtube.com/search?q={}#songs",
             url::form_urlencoded::byte_serialize(q.as_bytes()).collect::<String>()
         ),
-        "soundcloud" => format!("scsearch30:{q}"),
         _ => format!("ytsearch30:{q}"),
     };
     let v = run_json(
@@ -739,6 +788,7 @@ async fn open_max(url: &str, max: usize) -> Result<Vec<Track>> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         bail!("Paste a web address that starts with http:// or https://");
     }
+    not_soundcloud(url)?;
     #[cfg(target_os = "android")]
     {
         let v = android("open", serde_json::json!({ "url": url, "max": max })).await?;
@@ -789,7 +839,33 @@ pub fn page_url(uri: &str) -> Option<String> {
     }
     uri.strip_prefix("ytdlp://")
         .filter(|u| u.starts_with("http://") || u.starts_with("https://"))
+        .filter(|u| !on_soundcloud(u))
         .map(String::from)
+}
+
+/// Whether an address is on SoundCloud, which Melody no longer uses.
+fn on_soundcloud(url: &str) -> bool {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_ascii_lowercase))
+        .is_some_and(|h| h == "soundcloud.com" || h.ends_with(".soundcloud.com"))
+}
+
+pub fn not_soundcloud(url: &str) -> Result<()> {
+    if on_soundcloud(url.trim()) {
+        bail!("Melody doesn't play SoundCloud links. Search for the song instead");
+    }
+    Ok(())
+}
+
+/// A song saved from SoundCloud by an older version. Its YouTube recording plays instead.
+pub fn was_soundcloud(uri: &str) -> bool {
+    uri.strip_prefix("ytdlp://").is_some_and(on_soundcloud)
+}
+
+/// Whether a song's audio comes from YouTube; only those can be downloaded.
+pub fn from_youtube(uri: &str) -> bool {
+    uri.starts_with("youtube:") || super::catalog::is_find(uri)
 }
 
 pub fn handles(uri: &str) -> bool {
@@ -813,6 +889,8 @@ pub struct Stream {
     pub ext: String,
     /// Seconds, 0 when unknown; used to check that a found song is the right one.
     pub duration: f64,
+    /// Found by the quick way (see quick.rs), which yt-dlp can still do over.
+    pub quick: bool,
 }
 
 pub fn mime_for(ext: &str) -> &'static str {
@@ -850,19 +928,29 @@ pub fn stream_of(v: &Value, page: &str) -> Result<Stream> {
         page: page.to_string(),
         ext: s(v, "ext").unwrap_or("bin").to_string(),
         duration: v.get("duration").and_then(Value::as_f64).unwrap_or(0.0),
+        quick: false,
     })
 }
 
 type Slot = Arc<tokio::sync::OnceCell<std::result::Result<(Stream, Instant), String>>>;
 
-fn streams() -> &'static Mutex<HashMap<String, Slot>> {
-    static S: OnceLock<Mutex<HashMap<String, Slot>>> = OnceLock::new();
+/// By track URI and whether it's the small file.
+type Streams = HashMap<(String, bool), Slot>;
+
+fn streams() -> &'static Mutex<Streams> {
+    static S: OnceLock<Mutex<Streams>> = OnceLock::new();
     S.get_or_init(Default::default)
 }
 
 /// Finds the audio for a track URI. Answers are cached for a while, and requests for
 /// the same song at the same moment (preloading, seeking) share one yt-dlp run.
 pub async fn resolve(uri: &str) -> Result<Stream> {
+    resolve_as(uri, wants_small(uri)).await
+}
+
+/// The same for the `small` file or the normal one. A song that is playing has to stay
+/// with the one it began with.
+pub async fn resolve_as(uri: &str, small: bool) -> Result<Stream> {
     let page = page_url(uri).ok_or_else(|| anyhow!("not a yt-dlp song"))?;
     loop {
         let slot = {
@@ -872,16 +960,20 @@ pub async fn resolve(uri: &str) -> Result<Stream> {
                 Some(Err(_)) => false,
                 None => true,
             });
-            map.entry(uri.to_string()).or_default().clone()
+            map.entry((uri.to_string(), small)).or_default().clone()
         };
         let got = slot
             .get_or_init(|| async {
                 #[cfg(target_os = "android")]
                 {
-                    let v = android("resolve", serde_json::json!({ "url": page }))
+                    let v = android("resolve", serde_json::json!({ "url": page, "low": small }))
                         .await
                         .map_err(|e| e.to_string())?;
                     let stream = stream_of(&v, &page).map_err(|e| e.to_string())?;
+                    return Ok((stream, Instant::now()));
+                }
+                #[cfg(not(target_os = "android"))]
+                if let Some(stream) = super::quick::resolve(uri, &page, small).await {
                     return Ok((stream, Instant::now()));
                 }
                 #[allow(unreachable_code)]
@@ -894,7 +986,7 @@ pub async fn resolve(uri: &str) -> Result<Stream> {
                         "--extractor-args".into(),
                         "youtube:skip=dash,translated_subs".into(),
                         "-f".into(),
-                        AUDIO_FORMAT.into(),
+                        if small { SMALL_FORMAT } else { AUDIO_FORMAT }.into(),
                         "--".into(),
                         page.clone(),
                     ],
@@ -947,7 +1039,7 @@ fn friendly_android_error(e: &str) -> String {
 
 /// Drops a cached address (it expired or the server refused it).
 pub fn forget_stream(uri: &str) {
-    streams().lock().unwrap().remove(uri);
+    streams().lock().unwrap().retain(|(u, _), _| u != uri);
 }
 
 /// Streams a song that isn't a plain file (HLS, live) through yt-dlp itself.
@@ -1115,6 +1207,21 @@ fn unzip_one(zip: &[u8], name: &str) -> Result<Vec<u8>> {
 
 fn no_assets() -> anyhow::Error {
     anyhow!("Automatic install isn't available on this system. Install yt-dlp yourself and pick it in Settings.")
+}
+
+/// The Deno that runs Melody's YouTube script, and the script itself, which came inside
+/// the installer.
+#[cfg(not(target_os = "android"))]
+pub async fn quick_tools() -> Option<(PathBuf, PathBuf)> {
+    let deno = tools().await.deno?;
+    let c = config().lock().unwrap();
+    let script = c
+        .bundled
+        .iter()
+        .chain([&c.dir])
+        .map(|d| d.join("youtube.js"))
+        .find(|p| p.is_file())?;
+    Some((deno, script))
 }
 
 fn own_dir() -> Result<PathBuf> {
@@ -1316,8 +1423,21 @@ mod tests {
         assert!(age.contains("age-restricted"));
         let gone = friendly_error("ERROR: [youtube] x: Video unavailable");
         assert!(!is_general_trouble(&age) && !is_general_trouble(&gone));
+        assert!(is_song_trouble(&age) && is_song_trouble(&gone));
         let bot = friendly_error("ERROR: [youtube] x: Sign in to confirm you’re not a bot.");
         assert!(is_general_trouble(&bot));
+        for e in [
+            "Sign in to confirm that you're not a bot",
+            "reCaptcha Challenge requested",
+            "Unable to resolve host \"www.youtube.com\"",
+            "failed to connect to www.youtube.com/1.2.3.4",
+            "timeout",
+        ] {
+            assert!(is_general_trouble(&friendly_android_error(e)), "{e}");
+        }
+        assert!(!is_general_trouble(&friendly_android_error(
+            "This video is private"
+        )));
         assert!(is_general_trouble("yt-dlp took too long to answer"));
     }
 
@@ -1354,20 +1474,38 @@ mod tests {
 
     #[test]
     fn other_sites_get_ytdlp_uris() {
-        let v = json!({"entries":[{"ie_key":"Soundcloud","id":"123","url":"https://api.soundcloud.com/tracks/123",
-            "webpage_url":"https://soundcloud.com/artist/tune","title":"Tune","uploader":"artist",
+        let v = json!({"entries":[{"ie_key":"Bandcamp","id":"123","url":"https://artist.bandcamp.com/track/tune?id=123",
+            "webpage_url":"https://artist.bandcamp.com/track/tune","title":"Tune","uploader":"artist",
             "duration":181.5,"thumbnails":[{"url":"https://i1.sndcdn.com/small.jpg"},{"url":"https://i1.sndcdn.com/big.jpg"}],
             "upload_date":"20190102"}]});
         let t = tracks_of(&v).remove(0);
-        assert_eq!(t.uri, "ytdlp://https://soundcloud.com/artist/tune");
-        assert_eq!(t.source, "soundcloud");
-        assert_eq!(t.album, "SoundCloud");
+        assert_eq!(t.uri, "ytdlp://https://artist.bandcamp.com/track/tune");
+        assert_eq!(t.source, "bandcamp");
+        assert_eq!(t.album, "Bandcamp");
         assert_eq!(t.art.as_deref(), Some("https://i1.sndcdn.com/big.jpg"));
         assert_eq!(t.year, Some(2019));
         assert_eq!(
             page_url(&t.uri).as_deref(),
-            Some("https://soundcloud.com/artist/tune")
+            Some("https://artist.bandcamp.com/track/tune")
         );
+    }
+
+    #[test]
+    fn soundcloud_is_gone() {
+        for link in [
+            "https://soundcloud.com/artist/tune",
+            "https://on.soundcloud.com/x",
+        ] {
+            assert!(not_soundcloud(link).is_err());
+            let old = format!("ytdlp://{link}");
+            assert!(!handles(&old) && was_soundcloud(&old) && from_youtube(&old));
+        }
+        assert!(not_soundcloud("https://example.com/soundcloud.com/").is_ok());
+        assert!(from_youtube("youtube:dQw4w9WgXcQ") && from_youtube("find:t=x"));
+        assert!(!from_youtube(
+            "ytdlp://https://artist.bandcamp.com/track/tune"
+        ));
+        assert!(!from_youtube("https://example.com/episode.mp3"));
     }
 
     #[test]
@@ -1436,11 +1574,10 @@ mod tests {
 
     #[test]
     fn site_names() {
-        assert_eq!(site_name("Soundcloud"), "SoundCloud");
         assert_eq!(site_name("BandcampAlbum"), "Bandcamp");
         assert_eq!(site_name("youtube:tab"), "YouTube");
         assert_eq!(site_name("Generic"), "Web");
-        assert_eq!(source_key("SoundCloud"), "soundcloud");
+        assert_eq!(source_key("YouTube"), "youtube");
     }
 }
 

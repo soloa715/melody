@@ -1,8 +1,8 @@
-// yt-dlp: the engine behind YouTube, YouTube Music, SoundCloud and pasted links from
+// yt-dlp: the engine behind YouTube, YouTube Music and pasted links from
 // other sites. The backend runs yt-dlp; this keeps its status for the UI and holds the
 // song actions that use it (song radio, saving to the library).
 
-import { api, isYtdlp, type Track, type YtdlpStatus } from './api';
+import { api, fromYoutube, isYtdlp, type Track, type YtdlpStatus } from './api';
 import { player } from './player.svelte';
 import { library, toast, type MenuItem } from './state.svelte';
 
@@ -123,7 +123,7 @@ export async function startRadio(t: Track) {
 
 /** Saves songs as audio files in the download folder and adds them to the library. */
 export async function saveToLibrary(tracks: Track[]) {
-  const todo = tracks.filter((t) => isYtdlp(t) && !ytdlp.saving.includes(t.uri));
+  const todo = tracks.filter((t) => fromYoutube(t) && !ytdlp.saving.includes(t.uri));
   if (!todo.length) return;
   ytdlp.saving = [...ytdlp.saving, ...todo.map((t) => t.uri)];
   toast(todo.length > 1 ? `Saving ${todo.length} songs…` : `Saving "${todo[0].title}"…`);
@@ -153,9 +153,11 @@ export function ytdlpMenu(tracks: Track[]): MenuItem[] {
   if (one && one.uri.startsWith('youtube:')) {
     items.push({ label: 'Start song radio', action: () => startRadio(one) });
   }
-  items.push({
-    label: online.length > 1 ? `Save ${online.length} songs as files` : 'Save as a file',
-    action: () => saveToLibrary(online),
-  });
+  const files = online.filter(fromYoutube);
+  if (files.length)
+    items.push({
+      label: files.length > 1 ? `Save ${files.length} songs as files` : 'Save as a file',
+      action: () => saveToLibrary(files),
+    });
   return items;
 }

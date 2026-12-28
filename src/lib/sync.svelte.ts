@@ -107,6 +107,23 @@ class Devices {
     this.targetId = peerId;
   }
 
+  /** Makes this the main device, whose songs the paired ones may play. */
+  async share(on: boolean) {
+    await api.syncShare(on).catch((e) => toast(String(e), 'error'));
+    this.refresh();
+  }
+
+  /** Plays everything from a paired device, or by itself again. */
+  async playFrom(peer: SyncPeer | null) {
+    try {
+      await api.syncMain(peer?.id ?? null);
+      if (peer) toast(`Songs now come from ${peer.name}`);
+    } catch (e) {
+      toast(String(e), 'error');
+    }
+    this.refresh();
+  }
+
   /** Polls often while a devices screen is open. Returns a function that stops it. */
   watch(): () => void {
     this.watchers++;
@@ -356,6 +373,17 @@ if (isTauri) {
     phoneVolume();
     setInterval(() => devices.online.length && phoneVolume(), 1500);
   }
+  // The main phone's notification only lasts as long as the app: bring it back.
+  if (isPhone)
+    api
+      .syncStatus()
+      .then(async (s) => {
+        if (s.lan.sharing) await api.syncShare(true);
+      })
+      .catch((e) => console.warn('sharing', e));
+  onEvent<string>('media-key', (k) => {
+    if (k === 'unshare') devices.share(false);
+  });
   onEvent('sync-now', () => devices.refresh());
   onEvent<SyncControl>('remote-command', onCommand);
   onEvent<{ from: string; now: SyncNow }>('sync-play', ({ from, now }) => {

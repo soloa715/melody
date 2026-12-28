@@ -21,8 +21,8 @@
   <body>
     <div id="p"></div>
     <script>
-      // Hosts YouTube's and SoundCloud's official embedded players for Melody.
-      // It is served from Melody's local http server so the players get a normal web
+      // Hosts YouTube's official embedded player for Melody.
+      // It is served from Melody's local http server so the player gets a normal web
       // origin (YouTube refuses embeds without one: "error 153"), and it reports
       // play/pause/end to the app window with postMessage.
       const q = new URLSearchParams(location.search);
@@ -88,32 +88,6 @@
         script('https://www.youtube.com/iframe_api').catch(() =>
           send({ type: 'error', code: 'offline' }),
         );
-      } else if (kind === 'sc') {
-        const url = q.get('url') || '';
-        const f = document.createElement('iframe');
-        f.allow = 'autoplay';
-        f.src =
-          'https://w.soundcloud.com/player/?visual=true&auto_play=true&show_teaser=false&url=' +
-          encodeURIComponent(url);
-        document.getElementById('p').appendChild(f);
-        script('https://w.soundcloud.com/player/api.js')
-          .then(() => {
-            const w = SC.Widget(f);
-            const E = SC.Widget.Events;
-            w.bind(E.READY, () => send({ type: 'ready' }));
-            w.bind(E.PLAY, () => send({ type: 'play' }));
-            w.bind(E.PAUSE, () => send({ type: 'pause' }));
-            w.bind(E.FINISH, () => send({ type: 'ended' }));
-            w.bind(E.ERROR, () => send({ type: 'error', code: 'soundcloud' }));
-            control = {
-              play: () => w.play(),
-              pause: () => w.pause(),
-              load: (u) => w.load(u, { auto_play: true, visual: true }),
-              seek: (s) => w.seekTo(s * 1000),
-              volume: (v) => w.setVolume(Math.round(v * 100)),
-            };
-          })
-          .catch(() => send({ type: 'error', code: 'offline' }));
       }
 
       addEventListener('message', (e) => {

@@ -8,6 +8,8 @@
   import Empty from './Empty.svelte';
 
   type Sort = 'artist' | 'title' | 'album' | 'added' | 'plays';
+  // Much faster than localeCompare for thousands of songs.
+  const order = new Intl.Collator();
   let sort = $state<Sort>('artist');
   let filter = $state('');
 
@@ -21,7 +23,7 @@
       (a: (typeof list)[0], b: (typeof list)[0]) => {
         const x = k(a);
         const y = k(b);
-        return typeof x === 'number' ? (y as number) - x : x.localeCompare(y as string);
+        return typeof x === 'number' ? (y as number) - x : order.compare(x, y as string);
       };
     if (sort === 'title') list.sort(by((t) => t.title));
     else if (sort === 'album') list.sort(by((t) => t.album));

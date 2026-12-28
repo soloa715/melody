@@ -26,6 +26,21 @@ export interface Track {
   album_gain?: number | null;
 }
 
+/** A song as the watch gets it: uri, title, artist, seconds and cover. */
+export interface WatchSong {
+  u: string;
+  t: string;
+  a: string;
+  d: number;
+  c: string | null;
+}
+
+export interface WatchLibrary {
+  mixes: { id: string; title: string; songs: WatchSong[] }[];
+  playlists: { id: string; title: string; songs: WatchSong[] }[];
+  favorites: WatchSong[];
+}
+
 /** Something that opens into more tracks: album, artist, playlist, podcast. */
 export interface Item {
   id: string;
@@ -41,6 +56,27 @@ export interface Page {
   tracks: Track[];
   items: Item[];
   description: string | null;
+}
+
+/** Lyrics in another language and in Latin letters, line by line. */
+export interface Translated {
+  from: string;
+  lines: string[];
+  latin: string[];
+}
+
+/** Why a song didn't play, and whether to load it again. */
+export interface SongTrouble {
+  playable: boolean;
+  why: string;
+  /** Nothing from the internet plays right now. */
+  everything: boolean;
+}
+
+export interface BackgroundOptions {
+  /** When closing the window leaves Melody playing in the tray. */
+  close: 'playing' | 'always' | 'never';
+  autostart: boolean;
 }
 
 export interface SearchResults {
@@ -143,6 +179,8 @@ export interface SyncPeer {
   last_sync: number | null;
   error: string | null;
   now: SyncNow | null;
+  /** It's a main device: others may play its songs. */
+  shares: boolean;
 }
 
 export interface SyncStatus {
@@ -150,6 +188,10 @@ export interface SyncStatus {
     enabled: boolean;
     id: string;
     name: string;
+    /** This is the main device, whose songs the paired ones may play. */
+    sharing: boolean;
+    /** The paired device this one plays from. */
+    main: string | null;
     code: string | null;
     code_seconds: number;
     peers: SyncPeer[];
@@ -338,6 +380,9 @@ export interface PhoneNowPlaying {
   title: string;
   artist: string;
   playing: boolean;
+  favorite?: boolean;
+  shuffle?: boolean;
+  karaoke?: boolean;
   stop?: boolean;
   /** A cover address the phone can load (https or Melody's local server). */
   art?: string | null;
@@ -385,13 +430,16 @@ export async function initServer() {
 const base = () => `http://127.0.0.1:${server.port}`;
 
 /** The URL the audio element should play for a track. */
+let loads = 0;
+
+/** The address the player gets a song from; new each time, so one load stays one file. */
 export function streamUrl(t: Track): string {
   if (!isTauri) return t.uri;
   const tok = `&t=${server.token}`;
   if (t.source === 'local') return `${base()}/file?path=${encodeURIComponent(t.uri)}${tok}`;
   // Plain web URLs go through the proxy (for CORS); logical ones (subsonic://…) get resolved.
   const route = /^https?:/.test(t.uri) ? 'proxy?url' : 'stream?uri';
-  return `${base()}/${route}=${encodeURIComponent(t.uri)}${tok}`;
+  return `${base()}/${route}=${encodeURIComponent(t.uri)}${tok}&n=${Date.now()}-${++loads}`;
 }
 
 export function artUrl(art: string | null | undefined): string | null {
@@ -407,10 +455,15 @@ export function artUrl(art: string | null | undefined): string | null {
 export const isLive = (t: Track | null | undefined) =>
   t?.source === 'radio' || (t?.extra === 'live' && isYtdlp(t));
 
-/** Songs that yt-dlp finds the audio for: YouTube, YouTube Music, SoundCloud, Bandcamp… */
+/** Songs that yt-dlp finds the audio for: YouTube, YouTube Music, Bandcamp… */
 export const isYtdlp = (t: Track | null | undefined) =>
   !!t &&
   (t.uri.startsWith('youtube:') || t.uri.startsWith('ytdlp://') || t.uri.startsWith('find:'));
+
+/** Songs whose audio comes from YouTube, the only ones that can be downloaded. Those once
+ *  saved from SoundCloud are looked up there too. */
+export const fromYoutube = (t: Track) =>
+  /^(youtube:|find:|ytdlp:\/\/https?:\/\/([a-z0-9-]+\.)*soundcloud\.com\/)/i.test(t.uri);
 
 /** A song from the search catalogue; the best recording is found when it's played. */
 export const isCatalog = (t: Track | null | undefined) => !!t && t.uri.startsWith('find:');
@@ -476,6 +529,27 @@ export const api = {
   getArtists: () => call<Artist[]>('get_artists'),
   getArtistTracks: (artist: string) => call<Track[]>('get_artist_tracks', { artist }),
   getHome: () => call<Home>('get_home'),
+  newReleases: () => call<Item[]>('new_releases'),
+  /** How playlists look, as [playlist id, JSON]. */
+  getLooks: () => call<[string, string][]>('get_looks'),
+  setLook: (id: string, look: string) => call<void>('set_look', { id, look }),
+  translateLyrics: (lines: string[], to: string) =>
+    call<Translated>('translate_lyrics', { lines, to }),
+  /** Answers whether the phone is on mobile data. */
+  setDataSaver: (on: boolean) => call<boolean>('set_data_saver', { on }),
+  traySong: (song: string, playing: boolean) => call<void>('tray_song', { song, playing }),
+  backgroundOptions: () => call<BackgroundOptions>('background_options'),
+  setBackgroundOptions: (options: BackgroundOptions) =>
+    call<void>('set_background_options', { options }),
+  /** The player hears button presses from now on. */
+  playerReady: () => call<void>('player_ready'),
+  phoneCarLibrary: (json: string) => call<void>('phone_car_library', { json }),
+  /** The songs a watch can play by itself. */
+  phoneWatchLibrary: (library: WatchLibrary) => call<void>('phone_watch_library', { library }),
+  /** A song that was found on the watch, as a track that can be saved here. */
+  trackFromWatch: (song: WatchSong) => call<Track>('track_from_watch', { song }),
+  /** Whether the car may open Melody; `ask` shows the phone's setting for it. */
+  phoneCarStart: (ask: boolean) => call<boolean>('phone_car_start', { ask }),
   getFavorites: () => call<Track[]>('get_favorites'),
   setFavorite: (id: string, favorite: boolean) => call<void>('set_favorite', { id, favorite }),
   recordPlay: (track: Track) => call<void>('record_track_play', { track }),
@@ -530,6 +604,8 @@ export const api = {
   ytdlpSetPath: (path: string) => call<YtdlpStatus>('ytdlp_set_path', { path }),
   ytdlpOpen: (url: string) => call<Track[]>('ytdlp_open', { url }),
   ytdlpRadio: (uri: string) => call<Track[]>('ytdlp_radio', { uri }),
+  /** Gets another address for a song that didn't play; `again` also another recording. */
+  songFailed: (uri: string, again: boolean) => call<SongTrouble>('song_failed', { uri, again }),
   ytdlpCheck: (uri: string) => call<void>('ytdlp_check', { uri }),
   ytdlpPrefetch: (uris: string[]) => call<void>('ytdlp_prefetch', { uris }),
   catalogSearch: (query: string) => call<SearchResults>('catalog_search', { query }),
@@ -546,6 +622,7 @@ export const api = {
   downloads: () => call<{ tracks: Track[]; bytes: number }>('downloads'),
   /** Answers when the song is there; 'song-download' events tell how far it is. */
   downloadSong: (track: Track) => call<void>('download_song', { track }),
+  downloadsLeft: (left: number) => call<void>('downloads_left', { left }),
   stopDownload: (uri: string) => call<void>('stop_download', { uri }),
   removeDownloads: (uris: string[]) => call<void>('remove_downloads', { uris }),
   ytdlpDownload: (track: Track) => call<Track>('ytdlp_download', { track }),
@@ -608,6 +685,8 @@ export const api = {
     call<FoundLyrics>('choose_lyrics', { trackId, id }),
   syncStatus: () => call<SyncStatus>('sync_status'),
   syncSetLan: (on: boolean) => call<void>('sync_set_lan', { on }),
+  syncShare: (on: boolean) => call<void>('sync_share', { on }),
+  syncMain: (peerId: string | null) => call<void>('sync_main', { peerId }),
   syncSetName: (name: string) => call<void>('sync_set_name', { name }),
   syncSetNow: (now: SyncNow | null) => call<void>('sync_set_now', { now }),
   syncPairCode: () => call<string>('sync_pair_code'),

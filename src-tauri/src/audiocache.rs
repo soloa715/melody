@@ -78,6 +78,13 @@ pub fn lookup(uri: &str) -> Option<PathBuf> {
     None
 }
 
+/// Drops the copy of a song that didn't play.
+pub fn remove(uri: &str) {
+    if let Some(p) = lookup(uri) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
 /// Saves a song in the background, once, unless it's already cached.
 pub fn fill(
     http: reqwest::Client,
@@ -117,6 +124,8 @@ pub fn fill(
 
 /// Writes what an address serves to `target` and returns its type. `progress` gets the
 /// bytes so far and, if known, in all.
+const QUIET: std::time::Duration = std::time::Duration::from_secs(45);
+
 pub async fn download(
     http: &reqwest::Client,
     url: &str,
@@ -135,7 +144,13 @@ pub async fn download(
         for (k, v) in headers {
             req = req.header(k.as_str(), v.as_str());
         }
-        let r = req.send().await?.error_for_status()?;
+        // A connection that says nothing any more would hold up the other songs.
+        let quiet = |_| anyhow!("The connection timed out");
+        let r = tokio::time::timeout(QUIET, req.send())
+            .await
+            .map_err(quiet)??
+            .error_for_status()
+            .map_err(|e| anyhow!("The server refused the song ({e})", e = e.without_url()))?;
         let total = r
             .headers()
             .get("content-range")
@@ -152,7 +167,10 @@ pub async fn download(
         let total = total.or(r.content_length().map(|l| at + l));
         let from = at;
         let mut body = r.bytes_stream();
-        while let Some(bytes) = body.next().await {
+        while let Some(bytes) = tokio::time::timeout(QUIET, body.next())
+            .await
+            .map_err(quiet)?
+        {
             let bytes = bytes?;
             out.write_all(&bytes).await?;
             at += bytes.len() as u64;

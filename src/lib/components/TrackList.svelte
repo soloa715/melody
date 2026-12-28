@@ -11,6 +11,7 @@
   import Icon from './Icon.svelte';
   import { canDownload, downloads } from '../downloads.svelte';
   import { prefetch } from '../ytdlp.svelte';
+  import { RowWindow } from '../rows.svelte';
 
   let {
     tracks,
@@ -19,6 +20,7 @@
     numbered = false,
     alone = false,
     extraMenu,
+    onplay,
   }: {
     tracks: Track[];
     showAlbum?: boolean;
@@ -27,9 +29,17 @@
     /** The list is no playlist (search results): a song is followed by songs like it. */
     alone?: boolean;
     extraMenu?: (t: Track[], index: number) => MenuItem[];
+    /** The list was started. */
+    onplay?: () => void;
   } = $props();
 
-  let online = $derived(tracks.some(canDownload));
+  // Row heights as in the styles below.
+  const rows = new RowWindow(
+    () => tracks.length,
+    () => (ui.compact ? 64 : 56),
+  );
+
+  let online = $derived(tracks.some((t) => canDownload(t) || downloads.has(t)));
 
   let selected = $state(new Set<number>());
   let anchor = -1;
@@ -44,6 +54,7 @@
   }
 
   function play(i: number) {
+    onplay?.();
     if (alone) player.playSong(tracks, i);
     else player.playTracks(tracks, i);
   }
@@ -106,8 +117,17 @@
   }
 </script>
 
-<div class="list stagger" role="listbox" aria-multiselectable="true">
-  {#each tracks as t, i (t.id + ':' + i)}
+<div
+  class="list"
+  class:stagger={rows.start === 0}
+  role="listbox"
+  aria-multiselectable="true"
+  use:rows.attach
+  style:padding-top="{rows.before}px"
+  style:padding-bottom="{rows.after}px"
+>
+  {#each tracks.slice(rows.start, rows.end) as t, n (t.id + ':' + (rows.start + n))}
+    {@const i = rows.start + n}
     {@const active = deck.current?.id === t.id}
     {@const dx = swipe?.i === i ? swipe.dx : 0}
     <div class="slot">
@@ -172,7 +192,10 @@
         {/if}
         {#if online}
           <div class="dl" class:on={downloads.has(t) || downloads.busy.has(t.uri)}>
-            {#if canDownload(t)}<DownloadButton track={t} size={ui.compact ? 18 : 16} />{/if}
+            {#if canDownload(t) || downloads.has(t)}<DownloadButton
+                track={t}
+                size={ui.compact ? 18 : 16}
+              />{/if}
           </div>
         {/if}
         <div class="fav" class:on={t.favorite}><Heart track={t} size={ui.compact ? 19 : 16} /></div>
@@ -203,8 +226,6 @@
     border-radius: 8px;
     cursor: default;
     user-select: none;
-    content-visibility: auto;
-    contain-intrinsic-size: auto 56px;
     outline: none;
   }
   .slot {
@@ -383,7 +404,6 @@
       height: 64px;
       padding: 0;
       gap: 13px;
-      contain-intrinsic-size: auto 64px;
       background: var(--bg);
     }
     .row:hover,

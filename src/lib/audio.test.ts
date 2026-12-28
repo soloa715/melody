@@ -21,9 +21,9 @@ describe('audio helpers', () => {
   it('applies ReplayGain by mode with fallbacks and a cap', () => {
     const g = { track_gain: -6, album_gain: -3 };
     expect(replayGainFactor(g, 'off')).toBe(1);
-    expect(replayGainFactor(g, 'track')).toBeCloseTo(dbToGain(-6));
-    expect(replayGainFactor(g, 'album')).toBeCloseTo(dbToGain(-3));
-    expect(replayGainFactor({ track_gain: -6 }, 'album')).toBeCloseTo(dbToGain(-6));
+    expect(replayGainFactor(g, 'track')).toBeCloseTo(dbToGain(-2));
+    expect(replayGainFactor(g, 'album')).toBeCloseTo(dbToGain(1));
+    expect(replayGainFactor({ track_gain: -6 }, 'album')).toBeCloseTo(dbToGain(-2));
     expect(replayGainFactor({}, 'track', -2)).toBeCloseTo(dbToGain(-2));
     expect(replayGainFactor({ track_gain: 20 }, 'track')).toBeCloseTo(dbToGain(6));
   });

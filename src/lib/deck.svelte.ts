@@ -161,10 +161,12 @@ class Deck {
     );
   }
 
-  clearUpcoming() {
+  /** Returns the songs taken out here, to bring them back; none for another device. */
+  clearUpcoming(): Track[] {
     const n = this.now;
     if (!n) return player.clearUpcoming();
     this.send({ c: 'clear' }, { queue: n.queue.slice(0, n.index + 1) });
+    return [];
   }
 }
 

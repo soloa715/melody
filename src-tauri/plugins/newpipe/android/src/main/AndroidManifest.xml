@@ -8,15 +8,55 @@
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
+    <!-- Lets the car open Melody while the phone is in a pocket. Only on if the person
+         allows it in the phone's settings; Melody never draws over other apps. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application>
         <service
             android:name="com.melody.newpipe.PlaybackService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <!-- Android Auto; CarLibrary.allows decides who may connect. -->
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="com.melody.newpipe.ShareService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+        <!-- Presses on the watch. Only Google Play services can bind to it, and it only
+             passes on what an app with Melody's name and signature sent. -->
+        <service
+            android:name="com.melody.newpipe.WatchService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.MESSAGE_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/melody/do"
+                    android:scheme="wear" />
+            </intent-filter>
+        </service>
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/melody_car" />
+        <receiver
+            android:name="com.melody.newpipe.PlayerWidget"
+            android:exported="false"
+            android:label="Melody">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/melody_widget" />
+        </receiver>
     </application>
 </manifest>

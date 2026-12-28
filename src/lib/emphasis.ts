@@ -2,48 +2,19 @@
 //
 // A word earns points for being in the title, carrying a feeling or an image ("love",
 // "fire", "قلب"), coming back in several lines, being shouted, or being held long by the
-// singer. The best word of a line stands out if it scores high enough (two in long
-// lines); most words stay plain, or nothing would stand out.
+// singer. The best words of a line stand out if they score high enough (one in short
+// lines, up to three in long ones); most words stay plain, or nothing would stand out.
+// The words themselves, with their colours and effects, are in lyricWords.ts.
 
 import type { Lyrics } from './lyrics';
-
-export type Mood = 'love' | 'fire' | 'night' | 'light' | 'sad' | 'move' | 'water' | 'loud' | 'sky';
+import { GROUPS, type Effect, type WordGroup } from './lyricWords';
 
 export interface Emphasis {
-  /** What the word is about, or null when it stands out for another reason. */
-  mood: Mood | null;
+  /** The colour of what the word is about, or null when it stands out for another reason. */
+  color: string | null;
+  effect: Effect;
   strong: boolean;
 }
-
-// English, Spanish, French and Arabic. Words are compared without accents, vowel marks
-// and the Arabic article.
-const MOODS: Record<Mood, string> = {
-  love: `love loves loved loving lover lovers heart hearts kiss kisses kissing baby darling honey
-    forever together beautiful adore passion desire amor amore amar corazon beso besos carino
-    querida amour coeur aimer baiser cheri cherie bebe حب احب بحبك احبك حبيبي حبيبتي حبيب حبيبه
-    قلب قلبي عشق غرام هوي روحي عمري حياتي بوسه`,
-  fire: `fire fires burn burns burning burned flame flames hot heat blaze blazing ignite smoke
-    explode dynamite fuego quemar ardiente llama feu bruler flamme نار ناري لهيب حريق جمر`,
-  night: `night nights midnight dark darkness shadow shadows moon moonlight dream dreams dreaming
-    sleep noche noches luna sombra sueno suenos nuit lune ombre reve reves ليل ليله ليالي قمر ظلام
-    حلم احلام`,
-  light: `light lights shine shining sun sunshine sunlight gold golden star stars diamond diamonds
-    bright glow glowing lightning lucky sol luz oro estrella estrellas brillar soleil lumiere
-    etoile etoiles briller شمس نور ضوء نجم نجوم نجمه ذهب`,
-  sad: `cry crying cries tears tear pain hurt hurts broken alone lonely sorry goodbye lost miss
-    missing sad regret die dying dead llorar lagrimas dolor solo sola triste adios perdido
-    pleurer larmes douleur seul seule perdu دموع دمعه دمع وجع الم حزن حزين فراق وداع وحيد جرح موت`,
-  move: `dance dances dancing dancer jump jumping run running move moving party shake groove bounce
-    spin rhythm beat bailar baila bailando bailamos fiesta saltar danser danse danser sauter bouger رقص ارقص
-    نرقص يلا`,
-  water: `water ocean sea waves wave river rain raining storm flood swim drown agua mar ola olas
-    lluvia rio mer vague vagues pluie بحر موج امواج مطر ماء نهر`,
-  loud: `scream screaming shout shouting loud thunder break breaking crash bang boom fight war
-    crazy wild gritar grito guerra loco loca crier cri fou folle guerre صراخ حرب جنون مجنون رعد`,
-  sky: `sky skies fly flying high higher heaven heavens angel angels wings rise rising free freedom
-    paradise cielo volar alto angel alas libre libertad ciel voler ange ailes liberte سماء طير اطير
-    ملاك جنه حريه`,
-};
 
 const PLAIN = new Set(
   `the and you your yours for are was were with that this these those have has had not but what
@@ -74,10 +45,51 @@ export function normWord(word: string): string {
   return w.length > 4 && w.startsWith('ال') ? w.slice(2) : w;
 }
 
-const MOOD_OF = new Map<string, Mood>();
-for (const [mood, words] of Object.entries(MOODS))
-  for (const w of words.split(/\s+/)) MOOD_OF.set(normWord(w), mood as Mood);
+const GROUP_OF = new Map<string, WordGroup>();
+for (const g of GROUPS)
+  for (const w of g.words.split(/\s+/)) {
+    const n = normWord(w);
+    if (!GROUP_OF.has(n)) GROUP_OF.set(n, g);
+  }
 const PLAIN_NORM = new Set([...PLAIN].map(normWord));
+
+/** The spellings a word may be listed under, most exact first. */
+function forms(n: string): string[] {
+  const out = [n];
+  if (/^[a-z]+$/.test(n)) {
+    const add = (stem: string) => {
+      if (stem.length < 3) return;
+      out.push(stem, stem + 'e');
+      // "running" → "run", "tried" → "try".
+      if (/(.)\1$/.test(stem)) out.push(stem.slice(0, -1));
+      if (stem.endsWith('i')) out.push(stem.slice(0, -1) + 'y');
+    };
+    if (n.endsWith('ing')) add(n.slice(0, -3));
+    // "burnin'"
+    else if (n.endsWith('in')) add(n.slice(0, -2));
+    else if (n.endsWith('ed')) add(n.slice(0, -2));
+    else if (n.endsWith('es')) add(n.slice(0, -2));
+    if (n.endsWith('s') && n.length > 3) out.push(n.slice(0, -1));
+  } else if (/^[\u0600-\u06ff]+$/.test(n)) {
+    // "and", "in the", "for the"… are written onto the word, and so is whose it is.
+    const bare = n.replace(/^[وف]?(?:[بكف]?ال|لل)/, '');
+    const starts = [n, bare, n.replace(/^[وف]/, '')].filter((w) => [...w].length >= 3);
+    out.push(...starts);
+    for (const w of starts) {
+      const stem = w.replace(/(?:ها|نا|كم|هم|ي|ك|ه)$/, '');
+      if (stem.length >= 3) out.push(stem, stem.replace(/ت$/, 'ه'));
+    }
+  }
+  return out;
+}
+
+function groupOf(n: string): WordGroup | null {
+  for (const f of forms(n)) {
+    const g = GROUP_OF.get(f);
+    if (g) return g;
+  }
+  return null;
+}
 
 const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
 
@@ -110,25 +122,35 @@ export function findEmphasis(lyrics: Lyrics, title = ''): (Emphasis | null)[][] 
     const scored = line.words
       .map((w, i) => {
         const n = normWord(w.text);
-        const mood = MOOD_OF.get(n) ?? null;
+        const plain = PLAIN_NORM.has(n);
+        const group = plain ? null : groupOf(n);
         const inTitle = titleWords.has(n);
         let score = 0;
-        const tooShort = [...n].length < 3 && !mood && !inTitle;
-        if (tooShort || PLAIN_NORM.has(n) || CJK.test(n)) return { i, score, mood };
+        // Without a meaning to act out, the effect shows why the word stands out.
+        let effect: Effect = group?.effect ?? 'land';
+        const tooShort = [...n].length < 3 && !group && !inTitle;
+        if (tooShort || plain || CJK.test(n)) return { i, score, group, effect };
         if (inTitle) score += 3;
-        if (mood) score += 2.5;
+        if (group) score += 2.5;
         if ((lineCount.get(n) ?? 0) >= 3) score += 1;
-        if (/\p{Lu}{3}/u.test(w.text) && w.text === w.text.toUpperCase() && !lineShouts) score += 2;
+        if (/\p{Lu}{3}/u.test(w.text) && w.text === w.text.toUpperCase() && !lineShouts) {
+          score += 2;
+          if (!group) effect = 'rattle';
+        }
         if (w.text.includes('!')) score += 1;
         if ([...n].length >= 8) score += 0.75;
-        if (line.timed && usual > 0 && w.end - w.start > Math.max(0.7, usual * 2.2)) score += 2;
+        if (line.timed && usual > 0 && w.end - w.start > Math.max(0.7, usual * 2.2)) {
+          score += 2;
+          if (!group) effect = 'stretch';
+        }
         if (i === line.words.length - 1) score += 0.5;
-        return { i, score, mood };
+        return { i, score, group, effect };
       })
       .filter((s) => s.score >= 2.2)
       .sort((a, b) => b.score - a.score || b.i - a.i);
-    for (const s of scored.slice(0, line.words.length > 6 ? 2 : 1))
-      out[s.i] = { mood: s.mood, strong: s.score >= 4 };
+    const n = line.words.length;
+    for (const s of scored.slice(0, n > 8 ? 3 : n > 4 ? 2 : 1))
+      out[s.i] = { color: s.group?.color ?? null, effect: s.effect, strong: s.score >= 4 };
     return out;
   });
 }

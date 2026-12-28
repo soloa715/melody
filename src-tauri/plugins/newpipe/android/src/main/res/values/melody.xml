@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="melody_widget_about">The song that is playing, with buttons to control it</string>
+    <string name="melody_previous">Previous</string>
+    <string name="melody_play">Play or pause</string>
+    <string name="melody_next">Next</string>
+</resources>

@@ -3,11 +3,13 @@
   import type { Snippet } from 'svelte';
   import type { Track } from '../api';
   import { downloads } from '../downloads.svelte';
-  import { menu, type MenuItem } from '../state.svelte';
+  import { recents } from '../recents.svelte';
+  import { menu, nav, type MenuItem } from '../state.svelte';
   import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
   import { formatTotal, plural } from '../format';
   import Cover from '../components/Cover.svelte';
+  import DownloadStatus from '../components/DownloadStatus.svelte';
   import Icon from '../components/Icon.svelte';
   import TrackList from '../components/TrackList.svelte';
 
@@ -26,6 +28,8 @@
     empty = 'Nothing here yet.',
     unit = 'song',
     keepId,
+    onCover,
+    allDownloads = false,
   }: {
     kind: string;
     title: string;
@@ -42,7 +46,18 @@
     unit?: string;
     /** A playlist that can stay downloaded, with the songs it gets later. */
     keepId?: string;
+    /** Lets the user choose the cover. */
+    onCover?: () => void;
+    /** Tells how all downloads are going, not only the ones of these songs. */
+    allDownloads?: boolean;
   } = $props();
+
+  // Home offers to go on with it.
+  const played = () => {
+    const route = $state.snapshot(nav.route);
+    if (['playlist', 'smart', 'album', 'artist', 'item'].includes(route.name))
+      recents.add({ route, title, kind: kind.split(' · ')[0], art, round });
+  };
 
   let total = $derived(tracks.reduce((s, t) => s + t.duration, 0));
 
@@ -92,7 +107,14 @@
 
 <div class="page">
   <header class="hero">
-    <div class="hero-art"><Cover {art} {seed} {round} radius="10px" /></div>
+    {#if onCover}
+      <button class="hero-art" title="Choose a cover" aria-label="Choose a cover" onclick={onCover}>
+        <Cover {art} {seed} {round} radius="10px" />
+        <span class="change"><Icon name="edit" size={18} /></span>
+      </button>
+    {:else}
+      <div class="hero-art"><Cover {art} {seed} {round} radius="10px" /></div>
+    {/if}
     <div class="hero-info">
       <span class="kind">{kind}</span>
       <h1>{title}</h1>
@@ -103,7 +125,7 @@
         <button
           class="btn primary"
           disabled={!tracks.length}
-          onclick={() => player.playTracks(tracks)}
+          onclick={() => (played(), player.playTracks(tracks))}
         >
           <Icon name="play" size={16} /> Play
         </button>
@@ -111,6 +133,7 @@
           class="btn"
           disabled={!tracks.length}
           onclick={() => {
+            played();
             if (!deck.shuffle) deck.toggleShuffle();
             player.playTracks(tracks, Math.floor(Math.random() * tracks.length));
           }}
@@ -135,7 +158,7 @@
               size={16}
             />
             {down.busy
-              ? `Downloading ${down.done + 1} of ${down.done + down.busy}`
+              ? `Downloading ${down.done + down.files + 1} of ${down.all + down.files}`
               : down.done === down.all
                 ? 'Downloaded'
                 : down.done
@@ -147,6 +170,7 @@
       </div>
     </div>
   </header>
+  <DownloadStatus tracks={allDownloads ? null : tracks} />
   {#if tracks.length}
     {#if tracks.length > 9}
       <div class="find">
@@ -170,6 +194,7 @@
         {showAlbum}
         showArt={!numbered}
         extraMenu={menuFor}
+        onplay={played}
       />
     {:else}
       <p class="muted pad">No song here matches “{filter}”.</p>
@@ -189,6 +214,30 @@
   .hero-art {
     width: 200px;
     flex-shrink: 0;
+  }
+  .hero-art {
+    position: relative;
+  }
+  .change {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    display: grid;
+    padding: 7px;
+    border-radius: 50%;
+    color: #fff;
+    background: rgb(0 0 0 / 0.6);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  button.hero-art:hover .change,
+  button.hero-art:focus-visible .change {
+    opacity: 1;
+  }
+  @media (pointer: coarse) {
+    .change {
+      opacity: 0.85;
+    }
   }
   .hero-info {
     min-width: 0;

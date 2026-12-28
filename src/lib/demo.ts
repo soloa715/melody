@@ -86,7 +86,7 @@ export function installDemo() {
     [0, 4, 7, 11, 12, 7, 4, 2],
   ];
   let id = 0;
-  const tracks: Track[] = albums.flatMap((a, ai) =>
+  const few: Track[] = albums.flatMap((a, ai) =>
     titles[ai].map((title, ti) => ({
       id: `d${++id}`,
       source: 'local',
@@ -117,7 +117,16 @@ export function installDemo() {
       favorite: id === 1,
       extra: null,
     })),
-  );
+  ); // ?songs=5000 fills the library, to see how long lists behave.
+  const many = Number(new URLSearchParams(location.search).get('songs')) || 0;
+  const tracks: Track[] = many
+    ? Array.from({ length: many }, (_, i) => ({
+        ...few[i % few.length],
+        id: `m${i}`,
+        title: `Song ${i + 1}`,
+        artist: `Artist ${(i % 300) + 1}`,
+      }))
+    : few;
 
   // The paired phone; with ?remote it is playing.
   let remote: SyncNow = {
@@ -225,13 +234,6 @@ export function installDemo() {
     duration: duration as number,
     art: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
   }));
-  const scTracks = tracks.slice(0, 6).map((t, i) => ({
-    ...t,
-    id: `sc-${i}`,
-    source: 'soundcloud',
-    uri: `ytdlp://https://soundcloud.com/demo/track-${i}`,
-    album: 'SoundCloud',
-  }));
   const spTracks = tracks.slice(0, 8).map((t, i) => ({
     ...t,
     id: `sp-${i}`,
@@ -256,15 +258,27 @@ export function installDemo() {
     source: 'sub-demo',
   }));
 
+  const looks = new Map<string, string>();
+  let background = { close: 'playing', autostart: false };
+
+  let demoRole: { sharing: boolean; main: string | null } = { sharing: false, main: null };
   setMock((cmd, args) => {
     const a = args as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
     switch (cmd) {
+      case 'sync_share':
+        demoRole = { sharing: a.on, main: null };
+        return null;
+      case 'sync_main':
+        demoRole = { sharing: false, main: a.peerId };
+        return null;
       case 'sync_status':
         return {
           lan: {
             enabled: true,
             id: 'demo',
             name: 'Living room PC',
+            sharing: demoRole.sharing,
+            main: demoRole.main,
             code: '482913',
             code_seconds: 240,
             peers: [
@@ -275,6 +289,7 @@ export function installDemo() {
                 last_sync: Math.floor(Date.now() / 1000) - 20,
                 error: null,
                 now: peerNow(),
+                shares: true,
               },
             ],
             nearby: [{ id: 'laptop', name: 'Work laptop' }],
@@ -465,6 +480,35 @@ export function installDemo() {
           tracks: tracks.slice(0, 3).map((t, i) => online(a.source, i, t.title, t.artist)),
         };
       }
+      case 'new_releases':
+        return serverAlbums.slice(0, 5).map((x, i) => ({
+          ...x,
+          id: `new-${i}`,
+          subtitle: `${x.subtitle} · ${['Album', 'Single', 'EP'][i % 3]}`,
+          source: 'catalog',
+        }));
+      case 'get_looks':
+        return [...looks];
+      case 'set_look':
+        looks.set(a.id, a.look);
+        return null;
+      case 'translate_lyrics':
+        return {
+          from: 'en',
+          lines: a.lines.map((l: string) => (l.trim() ? `(${a.to}) ${l}` : '')),
+          latin: a.lines.map((l: string) => (l.trim() ? 'ya habibi allayl tawil' : '')),
+        };
+      case 'set_data_saver':
+        return false;
+      case 'background_options':
+        return background;
+      case 'set_background_options':
+        background = a.options;
+        return null;
+      case 'phone_car_library':
+      case 'player_ready':
+      case 'tray_song':
+        return null;
       case 'import_tracks':
         imported.push(...a.tracks);
         return null;
@@ -714,6 +758,7 @@ export function installDemo() {
             1,
           );
         return null;
+      case 'downloads_left':
       case 'stop_download':
         return null;
       case 'get_discord_app_id':
@@ -733,11 +778,17 @@ export function installDemo() {
       case 'ytdlp_update':
         return 'yt-dlp is up to date (2026.12.12)';
       case 'ytdlp_search':
-        return a.site === 'soundcloud' ? scTracks : ytVideos;
+        return ytVideos;
       case 'ytdlp_open':
-        return [...ytVideos, ...scTracks];
+        return ytVideos;
       case 'ytdlp_radio':
         return ytVideos;
+      case 'song_failed':
+        return {
+          playable: false,
+          why: 'Demo songs from the internet have no sound',
+          everything: false,
+        };
       case 'ytdlp_check':
         return null;
       case 'ytdlp_download':

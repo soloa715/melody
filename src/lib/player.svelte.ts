@@ -1,10 +1,13 @@
 // The audio player. Playback happens in the webview with two <audio> "decks", so the next
 // song can start before the current one ends (crossfade and gapless playback). Each deck
 // has its own ReplayGain and fade gain; both feed one Web Audio chain:
-//   deck → ReplayGain → fade → preamp → 10 EQ bands → analyser (visualizer) → speakers.
+//   deck → ReplayGain → fade → karaoke → preamp → 10 EQ bands → analyser (visualizer) →
+//   speakers.
+// A side branch before ReplayGain measures each song's loudness (see loudness.ts).
 // Audio comes from the local media server (see api.streamUrl).
 
 import { api, artUrl, isExternal, isLive, isYtdlp, onEvent, streamUrl, type Track } from './api';
+import { measured, Meter, power } from './loudness';
 import { ytdlp } from './ytdlp.svelte';
 import {
   EQ_FREQUENCIES,
@@ -25,9 +28,18 @@ interface Deck {
   audio: HTMLAudioElement;
   rg: GainNode | null;
   fade: GainNode | null;
+  /** Hears the song before any gain, to measure its loudness. */
+  ear: AnalyserNode | null;
 }
 
 const STORAGE_KEY = 'melody.player';
+/** Where the song is, saved often; the queue is large and saved only when it changes. */
+const PLACE_KEY = 'melody.player.place';
+/** Songs of a long queue that are remembered, from a little before the current one. */
+const SAVED_QUEUE = 1500;
+const SAVED_BEFORE = 200;
+/** Songs in a row that may fail before Melody stops trying (no internet, for example). */
+const MAX_FAILURES = 5;
 
 function shuffled<T>(arr: T[]): T[] {
   const a = arr.slice();
@@ -127,26 +139,14 @@ class Player {
       on('durationchange', () => {
         this.duration = isFinite(a.duration) ? a.duration : (this.current?.duration ?? 0);
       });
-      on('timeupdate', () => this.onTime());
-      on('ended', () => this.onEnded());
-      on('error', () => {
-        this.buffering = false;
-        this.playing = false;
-        const t = this.current;
-        this.error = `Can't play "${t?.title ?? 'track'}"`;
-        // Ask yt-dlp why, so the message says something useful.
-        if (t && isYtdlp(t))
-          api
-            .ytdlpCheck(t.uri)
-            .then(() => {
-              if (this.current?.id === t.id)
-                this.error = `${t.source === 'youtube' ? 'YouTube' : 'The site'} wouldn't send the audio for "${t.title}". Try again in a moment.`;
-            })
-            .catch((e) => {
-              if (this.current?.id === t.id) this.error = `"${t.title}": ${e}`;
-            });
+      on('timeupdate', () => {
+        // Really playing again: earlier trouble is over.
+        if (a.currentTime > 2 && this.playing) this.failures = 0;
+        this.onTime();
       });
-      return { audio: a, rg: null, fade: null };
+      on('ended', () => this.onEnded());
+      on('error', () => this.onFailed());
+      return { audio: a, rg: null, fade: null, ear: null };
     };
     this.decks = [make(), make()];
     setInterval(() => this.tick(), 100);
@@ -159,6 +159,73 @@ class Player {
       else if (k === 'stop') this.pause();
     });
   }
+
+  // ---------- songs that don't load ----------
+
+  /** The user wants music now, even if the current song isn't playing yet. */
+  private wanted = false;
+  /** Songs that failed one after the other. */
+  private failures = 0;
+  /** How often the current song was tried again. */
+  private tries = 0;
+  /** Told when a song was skipped because it couldn't be played; set by the app. */
+  onSkipped: ((t: Track, why: string) => void) | null = null;
+  /** Whether a song plays without internet; set by the app. */
+  hasCopy: ((t: Track) => boolean) | null = null;
+
+  /** The current song's audio didn't load or broke off: try another address, then another
+   *  recording, then go on to the next song. */
+  private async onFailed() {
+    // The same failure can be told twice: by the audio element and by its play().
+    if (this.handling === this.turn) return;
+    const turn = (this.handling = ++this.turn);
+    const t = this.current;
+    const at = this.position;
+    this.buffering = false;
+    this.playing = false;
+    if (!t) return;
+    if (!this.wanted) {
+      this.error = `Can't play "${t.title}"`;
+      return;
+    }
+    const still = () => turn === this.turn && this.current?.id === t.id && this.wanted;
+    const online = isYtdlp(t) || t.source === 'main';
+    let everything = false;
+    if (this.tries < (online ? 2 : 1)) {
+      const again = this.tries++ > 0;
+      this.buffering = true;
+      const [got] = await Promise.all([
+        online ? api.songFailed(t.uri, again).catch(() => null) : null,
+        new Promise((r) => setTimeout(r, 800)),
+      ]);
+      if (!still()) return;
+      if (got?.why) this.lastWhy = got.why;
+      if (!got || got.playable) return this.load(true, at > 1 && !isLive(t) ? at : 0);
+      this.buffering = false;
+      everything = got.everything;
+    }
+    const why = this.lastWhy;
+    this.error = why ? `"${t.title}": ${why}` : `Can't play "${t.title}"`;
+    // Nothing from the internet plays now: only go on if the next song is on this device.
+    const next = this.queue[this.index + 1];
+    const go = !everything || (!!next && !!this.hasCopy?.(next));
+    const more = this.hasNext || this.endless;
+    if (go && this.repeat !== 'one' && more && ++this.failures < MAX_FAILURES) {
+      await new Promise((r) => setTimeout(r, 1200));
+      if (!still()) return;
+      this.onSkipped?.(t, why);
+      this.next(true);
+      return;
+    }
+    this.failures = 0;
+    this.wanted = false;
+  }
+
+  /** Goes up with every load and failure, so an old one stops mattering. */
+  private turn = 1;
+  /** The failure being dealt with, as its turn. */
+  private handling = 0;
+  private lastWhy = '';
 
   /** Restores the last session. Call once the media server address is known. */
   init() {
@@ -191,13 +258,26 @@ class Player {
       this.analyser = ctx.createAnalyser();
       this.analyser.fftSize = 2048;
       this.analyser.smoothingTimeConstant = 0.75;
+      const voice = this.karaokeStage(ctx, this.preamp);
       for (const d of this.decks) {
         const src = ctx.createMediaElementSource(d.audio);
         d.rg = ctx.createGain();
         d.fade = ctx.createGain();
         src.connect(d.rg);
         d.rg.connect(d.fade);
-        d.fade.connect(this.preamp);
+        d.fade.connect(voice);
+        // The K-weighting of BS.1770: less bass, more presence, like an ear.
+        const low = ctx.createBiquadFilter();
+        low.type = 'highpass';
+        low.frequency.value = 38;
+        low.Q.value = -6;
+        const high = ctx.createBiquadFilter();
+        high.type = 'highshelf';
+        high.frequency.value = 1500;
+        high.gain.value = 4;
+        d.ear = ctx.createAnalyser();
+        d.ear.fftSize = 4096;
+        src.connect(low).connect(high).connect(d.ear);
       }
       let node: AudioNode = this.preamp;
       for (const b of this.eq) {
@@ -213,6 +293,66 @@ class Player {
       // Playback still works without the graph, just without EQ, crossfade and visualizer.
       console.warn('Web Audio unavailable', e);
     }
+  }
+
+  private dry: GainNode | null = null;
+  private wet: GainNode | null = null;
+
+  /** Lowers the voice: singers are usually in the middle of the stereo image, so what is
+   *  the same left and right goes, except the bass and the very highs. */
+  private karaokeStage(ctx: AudioContext, out: AudioNode): AudioNode {
+    const input = ctx.createGain();
+    // Mono songs become two equal channels, so the splitter always has both.
+    input.channelCount = 2;
+    input.channelCountMode = 'explicit';
+    this.dry = ctx.createGain();
+    this.wet = ctx.createGain();
+    input.connect(this.dry).connect(out);
+
+    const split = ctx.createChannelSplitter(2);
+    const merge = ctx.createChannelMerger(2);
+    input.connect(split);
+    const gain = (v: number) => {
+      const g = ctx.createGain();
+      g.gain.value = v;
+      return g;
+    };
+    const side = gain(1);
+    const minus = gain(-1);
+    split.connect(side, 0);
+    split.connect(minus, 1);
+    minus.connect(side);
+    const mid = gain(0.5);
+    split.connect(mid, 0);
+    split.connect(mid, 1);
+    const bass = ctx.createBiquadFilter();
+    bass.type = 'lowpass';
+    bass.frequency.value = 160;
+    const air = ctx.createBiquadFilter();
+    air.type = 'highpass';
+    air.frequency.value = 9000;
+    mid.connect(bass);
+    mid.connect(air);
+    for (const n of [side, bass, air]) {
+      n.connect(merge, 0, 0);
+      n.connect(merge, 0, 1);
+    }
+    merge.connect(this.wet).connect(out);
+    this.applyKaraoke();
+    return input;
+  }
+
+  private applyKaraoke() {
+    const k = this.fx.karaoke;
+    if (this.dry) this.dry.gain.value = 1 - k;
+    if (this.wet) this.wet.gain.value = k;
+  }
+
+  /** Takes the voice out: 0 is off, 1 as much as possible. */
+  setKaraoke(amount: number) {
+    this.fx.karaoke = Math.max(0, Math.min(1, amount));
+    this.applyKaraoke();
+    this.saveFx();
   }
 
   // ---------- effects ----------
@@ -259,7 +399,47 @@ class Player {
 
   private applyReplayGain(d: Deck, t: Track | null) {
     if (!d.rg) return;
-    d.rg.gain.value = t ? replayGainFactor(t, this.fx.replayGain, this.fx.rgPreamp) : 1;
+    d.rg.gain.cancelScheduledValues(0);
+    d.rg.gain.value = t ? this.levelOf(t) : 1;
+  }
+
+  /** The volume factor that levels a song. */
+  private levelOf(t: Track): number {
+    const tagged = t.track_gain ?? t.album_gain ?? null;
+    const gains = tagged === null ? { track_gain: measured.get(t.id) } : t;
+    return replayGainFactor(gains, this.fx.replayGain, this.fx.rgPreamp);
+  }
+
+  private meter: { id: string; heard: Meter; saved: number } | null = null;
+  private samples = new Float32Array(4096);
+
+  /** Listens to a song without a known loudness (ten times a second). While it plays for
+   *  the first time it can only be turned down, slowly, so the volume doesn't pump. */
+  private measure(t: Track) {
+    const d = this.decks[this.active];
+    if (!d.ear || !d.rg || (t.track_gain ?? t.album_gain ?? null) !== null) return;
+    if (this.meter?.id !== t.id) {
+      if (measured.get(t.id) !== null) return;
+      this.meter = { id: t.id, heard: new Meter(), saved: 0 };
+    }
+    const m = this.meter!;
+    d.ear.getFloatTimeDomainData(this.samples);
+    m.heard.add(power(this.samples), d.audio.volume);
+    const s = m.heard.seconds;
+    if (s < 4 || s - m.saved < 2) return;
+    m.saved = s;
+    const gain = m.heard.gain();
+    if (gain === null) return;
+    if (this.fx.replayGain !== 'off') {
+      const to = replayGainFactor({ track_gain: gain }, this.fx.replayGain, this.fx.rgPreamp);
+      const most = replayGainFactor({}, this.fx.replayGain, this.fx.rgPreamp);
+      d.rg.gain.setTargetAtTime(Math.min(to, most), this.ctx!.currentTime, 2.5);
+    }
+    // Half a song (or two minutes) says enough about all of it.
+    // Timers run slowly while the window is hidden, so near the end less will do.
+    const length = this.duration || t.duration || 240;
+    if (s >= Math.min(120, length / 2) || (s > 15 && this.position > length * 0.85))
+      measured.set(t.id, gain);
   }
 
   setReplayGain(mode: AudioSettings['replayGain'], preamp = this.fx.rgPreamp) {
@@ -404,6 +584,7 @@ class Player {
       }
     }
     if (!this.playing || a.paused || this.usingVideo) return;
+    if (this.current && !isLive(this.current)) this.measure(this.current);
     if (this.loopA !== null && this.loopB !== null && a.currentTime >= this.loopB) {
       a.currentTime = this.loopA;
       return;
@@ -444,6 +625,9 @@ class Player {
     this.clearLoop();
     const t = this.current!;
     this.loadedId = t.id;
+    this.turn++;
+    this.tries = 0;
+    this.lastWhy = '';
     this.follow();
     this.duration = t.duration;
     this.position = 0;
@@ -464,7 +648,10 @@ class Player {
       now.fade.gain.value = 1;
     }
     // Gapless: the old deck plays its last fraction of a second and stops by itself.
-    now.audio.play().catch(() => {});
+    now.audio.play().catch(() => {
+      // It failed while it was only being prepared, when nobody was listening for it.
+      if (now.audio.error && now === this.decks[this.active]) this.onFailed();
+    });
     this.announce(t);
     this.playing = true;
     this.updateMediaSession();
@@ -516,6 +703,12 @@ class Player {
     }
     this.counted = false;
     this.error = null;
+    this.wanted = autoplay;
+    this.turn++;
+    if (this.loadedId !== t.id) {
+      this.tries = 0;
+      this.lastWhy = '';
+    }
     this.loadedId = t.id;
     if (autoplay) this.follow();
     if (isVideo(t) && this.video) {
@@ -563,7 +756,10 @@ class Player {
 
   async play() {
     if (!this.current) return;
-    if (this.loadedId !== this.current.id) return this.load(true);
+    this.wanted = true;
+    // Pressing play on a song that failed tries it again.
+    if (this.loadedId !== this.current.id || (this.audio.error && !this.usingVideo))
+      return this.load(true, this.position);
     if (this.usingVideo) return this.video!.play();
     this.ensureGraph();
     try {
@@ -578,12 +774,14 @@ class Player {
   }
 
   pause() {
+    this.wanted = false;
     if (this.usingVideo) this.video!.pause();
     else this.audio.pause();
   }
 
   toggle() {
-    if (this.playing) this.pause();
+    // While a song is still loading or being tried again, this stops it too.
+    if (this.playing || (this.wanted && this.buffering)) this.pause();
     else this.play();
   }
 
@@ -837,8 +1035,15 @@ class Player {
     this.save();
   }
 
-  clearUpcoming() {
-    this.queue.splice(this.index + 1);
+  clearUpcoming(): Track[] {
+    const gone = this.queue.splice(this.index + 1);
+    this.save();
+    return gone;
+  }
+
+  /** Takes "Clear upcoming" back. Songs queued since then come after. */
+  restoreUpcoming(tracks: Track[]) {
+    this.queue.splice(this.index + 1, 0, ...tracks);
     this.save();
   }
 
@@ -962,18 +1167,29 @@ class Player {
     if (this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
-      this.save();
+      this.savePlace();
     }, 5000);
+  }
+
+  private savePlace() {
+    try {
+      localStorage.setItem(
+        PLACE_KEY,
+        JSON.stringify({ id: this.current?.id ?? null, position: this.pos }),
+      );
+    } catch {
+      /* storage full or unavailable */
+    }
   }
 
   private save() {
     try {
+      const from = Math.max(0, this.index - SAVED_BEFORE);
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({
-          queue: $state.snapshot(this.queue),
-          index: this.index,
-          position: this.pos,
+          queue: $state.snapshot(this.queue.slice(from, from + SAVED_QUEUE)),
+          index: this.index - from,
           volume: this.volume,
           shuffle: this.shuffle,
           repeat: this.repeat,
@@ -984,6 +1200,7 @@ class Player {
     } catch {
       /* storage full or unavailable */
     }
+    this.savePlace();
   }
 
   private restore() {
@@ -998,7 +1215,9 @@ class Player {
       this.alone = s.alone ?? null;
       this.added = new Set(Array.isArray(s.added) ? s.added : []);
       this.applyVolume();
-      if (this.current) this.load(false, s.position ?? 0);
+      const place = JSON.parse(localStorage.getItem(PLACE_KEY) ?? 'null');
+      const at = place?.id === this.current?.id ? place?.position : s.position;
+      if (this.current) this.load(false, at ?? 0);
     } catch {
       this.applyVolume();
     }

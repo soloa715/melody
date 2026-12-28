@@ -3,7 +3,8 @@
   import { ask, library, nav, toast } from '../state.svelte';
   import Collection from './Collection.svelte';
   import { imports } from '../imports.svelte';
-  import { deletePlaylist } from '../playlistActions';
+  import { looks } from '../looks.svelte';
+  import { deletePlaylist, ownCover } from '../playlistActions';
   import { ago, plural } from '../format';
   import Icon from '../components/Icon.svelte';
 
@@ -76,7 +77,8 @@
   <Collection
     kind="Playlist"
     title={playlist.name}
-    art={tracks.find((t) => t.art)?.art ?? null}
+    art={looks.of(id).cover ?? tracks.find((t) => t.art)?.art ?? null}
+    onCover={() => ownCover(id)}
     seed={playlist.name}
     {tracks}
     {extraMenu}

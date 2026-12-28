@@ -30,6 +30,9 @@
     download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"/>',
     downloaded:
       '<circle cx="12" cy="12" r="9.5" fill="currentColor" stroke="none"/><path d="M12 7v8.5M8.5 12.2l3.5 3.5 3.5-3.5" stroke="var(--bg)" stroke-width="2.2"/>',
+    pin: '<path d="M9 3h6l-1 6 4 4v2H6v-2l4-4z" /><path d="M12 15v6"/>',
+    translate:
+      '<path d="M3 5h10M8 3v2M11 5c0 4-3.5 8-8 9.500M5.5 9c1.5 2.5 4 4.5 6.5 5.5"/><path d="M11.5 21l4.5-10 4.5 10M13 18h6"/>',
     timing: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2M9 2h6"/>',
     lyrics: '<path d="M4 5h16M4 10h10M4 15h12M4 20h7"/>',
     home: '<path d="M3 10.5L12 3l9 7.5V20a1 1 0 01-1 1h-5v-6H9v6H4a1 1 0 01-1-1z"/>',
@@ -70,6 +73,7 @@
     devices:
       '<rect x="2" y="4" width="14" height="10" rx="1.5"/><path d="M5 18h8"/><rect x="17" y="8" width="5" height="12" rx="1.2"/>',
     grip: '<path d="M5 9h14M5 15h14"/>',
+    mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0013 0M12 17.5V21M8.5 21h7"/>',
     edit: '<path d="M12 20h9M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/>',
   };
 </script>

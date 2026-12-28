@@ -2,7 +2,7 @@
   // Context menu, text prompt and toasts.
   import { fade, fly, scale } from 'svelte/transition';
   import { flip } from 'svelte/animate';
-  import { asker, dismiss, menu, nav, toasts, type MenuItem } from '../state.svelte';
+  import { asker, chooser, dismiss, menu, nav, toasts, type MenuItem } from '../state.svelte';
   import { ms, ui } from '../ui.svelte';
   import Cover from './Cover.svelte';
   import Icon from './Icon.svelte';
@@ -39,7 +39,9 @@
 
 <svelte:window
   onclick={() => menu.close()}
-  onkeydown={(e) => e.key === 'Escape' && (menu.close(), asker.open && asker.finish(false))}
+  onkeydown={(e) =>
+    e.key === 'Escape' &&
+    (menu.close(), asker.open && asker.finish(false), chooser.open && chooser.finish(-1))}
   onblur={() => menu.close()}
   onresize={() => menu.close()}
 />
@@ -147,6 +149,42 @@
   </div>
 {/if}
 
+{#if chooser.open}
+  <div
+    class="scrim"
+    role="presentation"
+    transition:fade={{ duration: ms(160) }}
+    onclick={() => chooser.finish(-1)}
+  >
+    <div
+      class="dialog-wrap"
+      role="alertdialog"
+      aria-label={chooser.title}
+      tabindex="-1"
+      in:scale={{ start: 0.92, duration: ms(200) }}
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={() => {}}
+    >
+      <div class="dialog">
+        <h3>{chooser.title}</h3>
+        <p dir="auto">{chooser.text}</p>
+        <div class="row">
+          {#each chooser.answers as _, n}
+            {@const i = chooser.answers.length - 1 - n}
+            <!-- svelte-ignore a11y_autofocus -->
+            <button
+              class="btn"
+              class:primary={i === 0}
+              autofocus={i === 0}
+              onclick={() => chooser.finish(i)}>{chooser.answers[i]}</button
+            >
+          {/each}
+        </div>
+      </div>
+    </div>
+  </div>
+{/if}
+
 <div class="toasts" class:high={ui.compact && nav.nowPlaying} aria-live="polite">
   {#each toasts as t (t.id)}
     <div
@@ -240,6 +278,11 @@
   }
   .dialog h3 {
     margin: 0;
+  }
+  .dialog p {
+    margin: 0;
+    color: var(--muted);
+    overflow-wrap: anywhere;
   }
   .dialog input {
     background: var(--bg);

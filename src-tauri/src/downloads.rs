@@ -192,7 +192,7 @@ async fn fetch(
         return Ok(ext_for(&mime, &url));
     }
     let mut last = anyhow!("This song couldn't be downloaded");
-    for _ in 0..2 {
+    for turn in 0..3 {
         // A catalogue song: find a recording of it first.
         let source = match catalog::is_find(uri) {
             true => catalog::source_for(db, uri).await?,
@@ -218,10 +218,21 @@ async fn fetch(
         if s.direct {
             match crate::audiocache::download(http, &s.url, &s.headers, part, told).await {
                 Ok(_) => return Ok(s.ext),
-                Err(e) => log::info!("{uri}: {e}; letting yt-dlp download it"),
+                Err(e) => {
+                    log::info!("{uri}: {e}");
+                    last = e;
+                }
             }
             // The address may have run out; the next time gets a new one.
             ytdlp::forget_stream(&source);
+            #[cfg(not(target_os = "android"))]
+            if s.quick {
+                crate::sources::quick::refused(&source);
+            }
+            // Android has no yt-dlp to take over.
+            if turn == 0 || cfg!(target_os = "android") {
+                continue;
+            }
         }
         let mut child = ytdlp::pipe(&s).await?;
         let mut out = child.stdout.take().ok_or_else(|| anyhow!("no output"))?;

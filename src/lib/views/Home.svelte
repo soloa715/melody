@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { api, type Home } from '../api';
+  import { api, type Home, type Item } from '../api';
+  import { looks } from '../looks.svelte';
+  import { recents, type Recent } from '../recents.svelte';
   import { deck } from '../deck.svelte';
   import { player } from '../player.svelte';
   import { library, menu, nav, trackMenu } from '../state.svelte';
@@ -7,6 +9,7 @@
   import { buildMixes, type Mix } from '../mixes';
   import Cover from '../components/Cover.svelte';
   import Icon from '../components/Icon.svelte';
+  import { onMount } from 'svelte';
   import Empty from './Empty.svelte';
 
   let home = $state<Home | null>(null);
@@ -25,10 +28,23 @@
           ? 'Good afternoon'
           : 'Good evening';
 
-  let quick = $derived(home?.recently_played.slice(0, 6) ?? []);
+  // Playlists and albums to go on with; songs fill the places that are left.
+  const gone = (r: Recent) =>
+    (r.route.name === 'playlist' && !library.playlists.some((p) => p.id === idOf(r))) ||
+    (r.route.name === 'smart' && !library.smart.some((p) => p.id === idOf(r)));
+  const idOf = (r: Recent) => ('id' in r.route ? r.route.id : '');
+  const nameOf = (r: Recent) =>
+    library.playlists.find((p) => r.route.name === 'playlist' && p.id === idOf(r))?.name ?? r.title;
+  let goOn = $derived(recents.list.filter((r) => !gone(r)).slice(0, 6));
+  let played = $derived(home?.recently_played ?? []);
+  let quick = $derived(played.slice(0, 6 - goOn.length));
+
+  let fresh = $state<Item[]>([]);
+  onMount(async () => (fresh = await api.newReleases().catch(() => [])));
   let shelves = $derived(
     home
       ? [
+          { label: 'Recently played', tracks: goOn.length ? played : [] },
           { label: 'Recently added', tracks: home.recently_added },
           { label: 'Your most played', tracks: home.most_played.filter((t) => t.play_count) },
         ].filter((s) => s.tracks.length)
@@ -59,8 +75,24 @@
       {#each { length: 6 } as _}<i class="skeleton" style:height="56px"></i>{/each}
     </div>
   {:else}
-    {#if quick.length}
+    {#if quick.length || goOn.length}
+      <h2 class="first">Continue listening</h2>
       <div class="quick stagger">
+        {#each goOn as r (JSON.stringify(r.route))}
+          <button onclick={() => nav.go(r.route)}>
+            <Cover
+              art={looks.of(idOf(r)).cover ?? r.art}
+              seed={r.title}
+              size="56px"
+              radius="0"
+              round={r.round}
+            />
+            <span class="what">
+              <b dir="auto">{nameOf(r)}</b>
+              <span class="muted">{r.kind}</span>
+            </span>
+          </button>
+        {/each}
         {#each quick as t, i (t.id)}
           <button
             class:now={deck.current?.id === t.id}
@@ -88,6 +120,23 @@
             </span>
             <span class="card-title" dir="auto">{m.title}</span>
             <span class="card-sub">{m.subtitle}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    {#if fresh.length}
+      <h2>New releases</h2>
+      <div class="shelf stagger">
+        {#each fresh as i (i.id)}
+          <button
+            class="card"
+            onclick={() =>
+              nav.go({ name: 'item', source: i.source, kind: i.kind, id: i.id, title: i.title })}
+          >
+            <Cover art={i.art} seed={i.title} radius="12px" />
+            <span class="card-title" dir="auto">{i.title}</span>
+            <span class="card-sub" dir="auto">{i.subtitle}</span>
           </button>
         {/each}
       </div>
@@ -154,6 +203,21 @@
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+  .first {
+    margin-top: 0;
+  }
+  .what {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .what b {
+    line-clamp: 1;
+    -webkit-line-clamp: 1;
+  }
+  .what .muted {
+    font-size: 12px;
   }
   .quick .now b {
     color: var(--accent-text);

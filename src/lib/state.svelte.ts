@@ -2,6 +2,7 @@
 
 import {
   api,
+  isLive,
   isPhone,
   onEvent,
   type Album,
@@ -15,6 +16,8 @@ import {
 } from './api';
 import { player } from './player.svelte';
 import { downloads } from './downloads.svelte';
+import { alreadyIn, mainArtist, pickAlbum, pickArtist } from './find';
+import { arrange, looks } from './looks.svelte';
 import { ytdlpMenu } from './ytdlp.svelte';
 
 // ---------- library ----------
@@ -44,6 +47,7 @@ class Library {
         api.getServers(),
         api.podcastSubscriptions(),
         api.getSmartPlaylists(),
+        looks.refresh(),
       ]);
     this.smart = smart;
     this.servers = servers;
@@ -195,6 +199,7 @@ class Nav {
   private overlays(): (() => void)[] {
     const all: [boolean, () => void][] = [
       [asker.open, () => asker.finish(false)],
+      [chooser.open, () => chooser.finish(-1)],
       [menu.open, () => menu.close()],
       [tagEditor.tracks.length > 0, () => tagEditor.close()],
       [this.devicesOpen, () => (this.devicesOpen = false)],
@@ -281,6 +286,14 @@ export interface Settings {
   speechAuto: boolean;
   /** Built-in models run on the graphics card when there is one. */
   speechGpu: boolean;
+  /** Language of the translation under the lyrics, or '' for none. */
+  lyricLanguage: string;
+  /** Show Arabic, Japanese… lyrics in Latin letters too. */
+  lyricLatin: boolean;
+  /** Phones: smaller songs on mobile data. */
+  dataSaver: boolean;
+  /** Phones: downloads wait for Wi-Fi. */
+  wifiDownloads: boolean;
 }
 
 const DEFAULTS: Settings = {
@@ -303,6 +316,10 @@ const DEFAULTS: Settings = {
   speechLanguage: '',
   speechAuto: false,
   speechGpu: true,
+  lyricLanguage: '',
+  lyricLatin: false,
+  dataSaver: true,
+  wifiDownloads: true,
 };
 
 function loadSettings(): Settings {
@@ -376,6 +393,33 @@ export const asker = new Ask();
 export const ask = (title: string, placeholder = '', value = '') =>
   asker.ask(title, placeholder, value);
 
+// ---------- a question with a few answers ----------
+
+class Chooser {
+  open = $state(false);
+  title = $state('');
+  text = $state('');
+  answers = $state<string[]>([]);
+  private resolve: ((i: number) => void) | null = null;
+
+  ask(title: string, text: string, answers: string[]): Promise<number> {
+    this.resolve?.(-1);
+    Object.assign(this, { title, text, answers, open: true });
+    return new Promise((r) => (this.resolve = r));
+  }
+
+  finish(i: number) {
+    this.open = false;
+    this.resolve?.(i);
+    this.resolve = null;
+  }
+}
+
+export const chooser = new Chooser();
+/** Answers the number of the picked answer, or -1. The first one is the suggested one. */
+export const choose = (title: string, text: string, ...answers: string[]) =>
+  chooser.ask(title, text, answers);
+
 // ---------- context menu ----------
 
 export interface MenuItem {
@@ -411,6 +455,97 @@ class Menu {
 
 export const menu = new Menu();
 
+/** Playlists as the sidebar lists them. */
+function inOrder(list: Playlist[]): Playlist[] {
+  const { pinned, folders, rest } = arrange(list, looks.of);
+  return [...pinned, ...folders.flatMap((f) => f.items), ...rest];
+}
+
+/** Adds songs to a playlist, and asks first when it already has some of them. */
+export async function addToPlaylist(id: string, name: string, tracks: Track[]) {
+  try {
+    const before = await api.getPlaylistTracks(id);
+    const twice = alreadyIn(before, tracks);
+    let adding = tracks;
+    if (twice.length) {
+      const rest = tracks.filter((t) => !twice.includes(t));
+      const what =
+        tracks.length === 1
+          ? `"${twice[0].title}" is already in ${name}.`
+          : rest.length
+            ? `${twice.length} of these ${tracks.length} songs are already in ${name}.`
+            : `All ${tracks.length} songs are already in ${name}.`;
+      const only = rest.length ? [`Add the other ${rest.length}`] : ["Don't add"];
+      const pick = await choose('Already in the playlist', what, ...only, 'Add anyway');
+      if (pick < 0 || (pick === 0 && !rest.length)) return;
+      if (pick === 0) adding = rest;
+    }
+    await saveOnline(adding);
+    await api.addToPlaylist(
+      id,
+      adding.map((t) => t.id),
+    );
+    await library.refreshPlaylists();
+    toast(`Added to ${name}`, 'info', async () => {
+      await api.setPlaylistTracks(
+        id,
+        before.map((t) => t.id),
+      );
+      await library.refreshPlaylists();
+    });
+  } catch (e) {
+    toast(String(e), 'error');
+  }
+}
+
+const open = (i: Item) =>
+  nav.go({ name: 'item', source: i.source, kind: i.kind, id: i.id, title: i.title });
+
+/** Opens the artist's page: the library's for own files, else the catalogue's. */
+export async function goToArtist(t: Track) {
+  const inLibrary = () => nav.go({ name: 'artist', artist: t.artist });
+  if (t.source === 'local' || t.source === 'main') return inLibrary();
+  const from = nav.route;
+  try {
+    const { items } = await api.catalogSearch(mainArtist(t.artist));
+    // They went on to something else while this was looking.
+    if (nav.route !== from) return;
+    const found = pickArtist(items, t.artist);
+    if (found) return open(found);
+  } catch {
+    // No internet: the songs in the library are still there.
+  }
+  if (library.artists.some((a) => a.name.toLowerCase() === t.artist.toLowerCase())) inLibrary();
+  else toast(`Couldn't find a page for ${t.artist}`);
+}
+
+export async function goToAlbum(t: Track) {
+  const artist = t.album_artist ?? t.artist;
+  if (t.source === 'local' || t.source === 'main')
+    return nav.go({ name: 'album', album: t.album, artist });
+  const from = nav.route;
+  try {
+    const who = mainArtist(artist);
+    let album = hasAlbum(t) ? t.album : '';
+    if (!album) {
+      // Songs from YouTube don't say which album they're on, but the catalogue does.
+      const { tracks } = await api.catalogSearch(`${who} ${t.title}`);
+      album = alreadyIn([t], tracks)[0]?.album ?? '';
+    }
+    const { items } = album ? await api.catalogSearch(`${who} ${album}`) : { items: [] };
+    if (nav.route !== from) return;
+    const found = pickAlbum(items, album, artist);
+    if (found) return open(found);
+  } catch (e) {
+    return toast(String(e), 'error');
+  }
+  toast(`Couldn't find the album of "${t.title}"`);
+}
+
+/** Songs from sites often carry the site's name as their album. */
+export const hasAlbum = (t: Track) =>
+  !!t.album && !/^(youtube( music)?|soundcloud|bandcamp)$/i.test(t.album);
+
 /** Standard actions for one or more tracks. */
 export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
   const one = tracks.length === 1 ? tracks[0] : null;
@@ -435,17 +570,9 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
             toast(`Added to ${name}`);
           },
         },
-        ...library.playlists.map((p) => ({
+        ...inOrder(library.playlists).map((p) => ({
           label: p.name,
-          action: async () => {
-            await saveOnline(tracks);
-            await api.addToPlaylist(
-              p.id,
-              tracks.map((t) => t.id),
-            );
-            await library.refreshPlaylists();
-            toast(`Added to ${p.name}`);
-          },
+          action: () => addToPlaylist(p.id, p.name, tracks),
         })),
       ],
     },
@@ -463,16 +590,11 @@ export function trackMenu(tracks: Track[], extra: MenuItem[] = []): MenuItem[] {
       action: () => tagEditor.open(local),
     });
   }
-  if (one && one.source === 'local') {
-    items.push(
-      { separator: true, label: '' },
-      {
-        label: 'Go to album',
-        action: () =>
-          nav.go({ name: 'album', album: one.album, artist: one.album_artist ?? one.artist }),
-      },
-      { label: 'Go to artist', action: () => nav.go({ name: 'artist', artist: one.artist }) },
-    );
+  if (one && !['radio', 'podcast'].includes(one.source) && !isLive(one)) {
+    items.push({ separator: true, label: '' });
+    if (one.source !== 'local' || one.album)
+      items.push({ label: 'Go to album', action: () => goToAlbum(one) });
+    if (one.artist) items.push({ label: 'Go to artist', action: () => goToArtist(one) });
   }
   const online = [...downloads.menu(tracks), ...ytdlpMenu(tracks)];
   if (online.length) items.push({ separator: true, label: '' }, ...online);

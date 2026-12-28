@@ -60,3 +60,8 @@ src-tauri/.cargo/*
 src-tauri/plugins/newpipe/Cargo.lock
 src-tauri/plugins/newpipe/android/.tauri/
 dist-android/
+# The watch app's build output
+wear/.gradle/
+wear/.kotlin/
+wear/build/
+wear/local.properties
