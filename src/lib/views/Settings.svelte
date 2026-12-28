@@ -212,6 +212,12 @@
       <input type="checkbox" bind:checked={settings.motion} />
       <span>Animations (pages, lists, buttons)</span>
     </label>
+    {#if ui.reduced && settings.motion}
+      <p class="muted small">
+        Off right now, because animations are off in your system settings (on Windows:
+        Accessibility, Visual effects).
+      </p>
+    {/if}
     {#if isPhone}
       <label class="field check">
         <input type="checkbox" bind:checked={settings.haptics} />
@@ -335,6 +341,12 @@
       <input type="checkbox" bind:checked={settings.lyricAnimations} />
       <span>Word animations (glow, bounce, wave…)</span>
     </label>
+    {#if ui.reduced && settings.motion}
+      <p class="muted small">
+        Animations are off in your system settings. The words of the lyrics still move; turn this
+        off to stop them.
+      </p>
+    {/if}
     <label class="field">
       <span>Make key words stand out</span>
       <select bind:value={settings.lyricHighlights}>

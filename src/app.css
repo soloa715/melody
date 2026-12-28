@@ -503,9 +503,10 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Settings → Appearance → Animations, or the system's "remove animations". */
-[data-motion='off'] *:not(.spin),
-[data-motion='off'] *:not(.spin)::after {
+/* Settings → Appearance → Animations, or the system's "remove animations". Lyrics have their
+   own switch (`moves`, see LyricView). */
+[data-motion='off'] *:not(.spin, .moves *),
+[data-motion='off'] *:not(.spin, .moves *)::after {
   animation-duration: 1ms !important;
   animation-delay: 0s !important;
   animation-iteration-count: 1 !important;
