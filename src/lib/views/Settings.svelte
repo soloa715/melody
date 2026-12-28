@@ -22,24 +22,72 @@
   import { formatSize, plural } from '../format';
   import { settingsPage } from '../settingsPage.svelte';
   import { ui } from '../ui.svelte';
+  import SettingsPart from '../components/SettingsPart.svelte';
+  import { onMount, tick } from 'svelte';
   import { remote } from '../extras.svelte';
 
   let { page }: { page?: string } = $props();
 
-  // Computers show one page at a time next to a list of them; phones list the groups.
-  const PAGES = [
-    { id: 'look', label: 'Appearance', icon: 'sparkle' },
+  // Computers show everything below each other, with a list that jumps to each part; phones
+  // list the groups.
+  // `own`: its first group has the same name, so the part needs no title.
+  const PAGES: { id: string; label: string; icon: string; own?: boolean }[] = [
+    { id: 'look', label: 'Appearance', icon: 'sparkle', own: true },
     { id: 'music', label: 'Music library', icon: 'music' },
-    { id: 'lyrics', label: 'Lyrics', icon: 'lyrics' },
+    { id: 'lyrics', label: 'Lyrics', icon: 'lyrics', own: true },
     { id: 'storage', label: 'Downloads & storage', icon: 'download' },
     { id: 'devices', label: 'Devices', icon: 'devices' },
     { id: 'accounts', label: 'Accounts & sharing', icon: 'link' },
-    ...(isPhone ? [] : [{ id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'sliders' }]),
+    ...(isPhone
+      ? []
+      : [{ id: 'shortcuts', label: 'Keyboard shortcuts', icon: 'sliders', own: true }]),
     { id: 'about', label: 'Updates & playback', icon: 'refresh' },
   ];
   // svelte-ignore state_referenced_locally
-  settingsPage.open = PAGES.some((p) => p.id === page) ? page! : settingsPage.open;
+  settingsPage.open = PAGES.some((p) => p.id === page) ? page! : 'look';
   settingsPage.find = '';
+
+  let root: HTMLElement | undefined = $state();
+  const parts = () => [...(root?.querySelectorAll<HTMLElement>('[data-part]') ?? [])];
+  /** Until when scrolling is our own, so the list keeps showing the part that was picked. */
+  let jumping = 0;
+  function jump(id: string, smooth = ui.motion) {
+    settingsPage.open = id;
+    jumping = Date.now() + (smooth ? 900 : 200);
+    const behavior = smooth ? 'smooth' : 'auto';
+    // The first part starts at the top of the page, with the title above it.
+    if (id === PAGES[0].id) root?.closest('main')?.scrollTo({ top: 0, behavior });
+    else
+      parts()
+        .find((p) => p.dataset.part === id)
+        ?.scrollIntoView({ behavior, block: 'start' });
+  }
+  async function pick(id: string) {
+    settingsPage.find = '';
+    await tick();
+    jump(id);
+  }
+  onMount(() => {
+    const box = root?.closest('main');
+    if (!box || ui.compact) return;
+    // Opened at a part: go there after the page has been put at its top.
+    const first = settingsPage.open;
+    if (first !== PAGES[0].id) {
+      jumping = Date.now() + 500;
+      requestAnimationFrame(() => requestAnimationFrame(() => jump(first, false)));
+    }
+    const follow = () => {
+      if (Date.now() < jumping || settingsPage.find.trim()) return;
+      const all = parts().filter((p) => p.offsetHeight);
+      const top = box.getBoundingClientRect().top + 120;
+      const ended = box.scrollTop + box.clientHeight >= box.scrollHeight - 4;
+      const above = all.filter((p) => p.getBoundingClientRect().top <= top);
+      const now = ended ? all[all.length - 1] : above[above.length - 1];
+      settingsPage.open = now?.dataset.part ?? 'look';
+    };
+    box.addEventListener('scroll', follow, { passive: true });
+    return () => box.removeEventListener('scroll', follow);
+  });
 
   const ACCENTS = [
     '#f0b44c',
@@ -169,7 +217,7 @@
 
 <svelte:document onvisibilitychange={checkCar} />
 
-{#snippet groups()}
+{#snippet groups(part?: string)}
   <SettingsGroup
     page="look"
     words="dark light theme accent color blur art animations motion vibrate"
@@ -536,7 +584,7 @@
     {/if}
   </SettingsGroup>
 
-  <DevicesSettings />
+  {#if !part || part === 'devices'}<DevicesSettings />{/if}
 
   {#if !isPhone}<SettingsGroup
       page="devices"
@@ -726,13 +774,17 @@
     </SettingsGroup>{/if}
 {/snippet}
 
-<div class="page settings">
-  <header class="page-head">
-    <h1>Settings</h1>
+<div class="page settings" bind:this={root}>
+  {#snippet search()}
     <label class="searchbox">
       <Icon name="search" size={16} />
       <input type="search" placeholder="Find a setting" bind:value={settingsPage.find} />
     </label>
+  {/snippet}
+
+  <header class="page-head">
+    <h1>Settings</h1>
+    {#if ui.compact}{@render search()}{/if}
   </header>
 
   {#if ui.compact}
@@ -740,18 +792,26 @@
   {:else}
     <div class="split">
       <nav aria-label="Settings pages">
+        {@render search()}
         {#each PAGES as p (p.id)}
           <button
             class:active={!settingsPage.find.trim() && settingsPage.open === p.id}
-            onclick={() => ((settingsPage.open = p.id), (settingsPage.find = ''))}
+            onclick={() => pick(p.id)}
           >
             <Icon name={p.icon} size={18} />
             {p.label}
           </button>
         {/each}
       </nav>
-      <div class="groups">
-        {@render groups()}
+      <div class="all">
+        {#each PAGES as p (p.id)}
+          <div class="part" data-part={p.id}>
+            {#if !p.own}<h2>{p.label}</h2>{/if}
+            <SettingsPart id={p.id}>
+              {@render groups(p.id)}
+            </SettingsPart>
+          </div>
+        {/each}
         <p class="none muted">No setting matches “{settingsPage.find}”.</p>
       </div>
     </div>
@@ -766,7 +826,7 @@
   }
   .split {
     display: grid;
-    grid-template-columns: 210px minmax(0, 720px);
+    grid-template-columns: 220px minmax(0, 1fr);
     gap: 32px;
     align-items: start;
   }
@@ -798,8 +858,25 @@
   .none {
     display: none;
   }
-  .none:first-child {
+  .all:not(:has(section)) .none {
     display: block;
+  }
+  .part {
+    scroll-margin-top: 16px;
+    margin-bottom: 14px;
+  }
+  .part:not(:has(section)) {
+    display: none;
+  }
+  .part h2 {
+    margin: 0 0 10px;
+  }
+  nav .searchbox {
+    margin-bottom: 10px;
+  }
+  nav .searchbox input {
+    width: 100%;
+    min-width: 0;
   }
   .ytdlp-row {
     margin-top: 6px;
@@ -885,6 +962,12 @@
     display: grid;
     grid-template-columns: max-content 1fr;
     gap: 6px 20px;
+    margin: 0;
+  }
+  @media (min-width: 1100px) {
+    .keys {
+      grid-template-columns: max-content 1fr max-content 1fr;
+    }
   }
   dt {
     font-family: ui-monospace, monospace;

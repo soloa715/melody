@@ -368,6 +368,13 @@
   .app > :global(.queue) {
     grid-area: queue;
   }
+  /* Small windows: the panel lies over the page. Its own column is empty then, and it would
+     have no width there. */
+  @media (max-width: 1000px) {
+    .app > :global(.queue) {
+      grid-area: content;
+    }
+  }
   .content {
     grid-area: content;
     position: relative;

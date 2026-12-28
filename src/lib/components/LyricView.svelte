@@ -173,7 +173,7 @@
     padding: 0 24px;
     scrollbar-width: none;
     mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
-    font-size: calc(clamp(22px, 3.4vw, 40px) * var(--size, 1));
+    font-size: calc(clamp(22px, 3vw, 50px) * var(--size, 1));
     font-weight: 700;
     line-height: 1.35;
   }

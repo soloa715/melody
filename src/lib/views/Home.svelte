@@ -9,6 +9,8 @@
   import { buildMixes, type Mix } from '../mixes';
   import Cover from '../components/Cover.svelte';
   import Icon from '../components/Icon.svelte';
+  import Shelf from '../components/Shelf.svelte';
+  import { ui } from '../ui.svelte';
   import { onMount } from 'svelte';
   import Empty from './Empty.svelte';
 
@@ -67,6 +69,11 @@
         </p>
       {/if}
     </div>
+    {#if !ui.compact && home?.stats.total_plays}
+      <button class="btn" onclick={() => nav.go({ name: 'recap' })}>
+        <Icon name="sparkle" size={16} /> Your recap
+      </button>
+    {/if}
   </header>
   {#if !library.tracks.length}
     <Empty />
@@ -107,8 +114,7 @@
     {/if}
 
     {#if mixes.length}
-      <h2>Made for you</h2>
-      <div class="shelf stagger">
+      <Shelf label="Made for you" count={mixes.length}>
         {#each mixes as m (m.id)}
           {@const four = covers(m)}
           <button class="card" onclick={() => player.playTracks(m.tracks)}>
@@ -118,16 +124,15 @@
               {/each}
               <span class="go"><Icon name="play" size={18} /></span>
             </span>
-            <span class="card-title" dir="auto">{m.title}</span>
+            <span class="card-title" dir="auto" title={m.title}>{m.title}</span>
             <span class="card-sub">{m.subtitle}</span>
           </button>
         {/each}
-      </div>
+      </Shelf>
     {/if}
 
     {#if fresh.length}
-      <h2>New releases</h2>
-      <div class="shelf stagger">
+      <Shelf label="New releases" count={fresh.length}>
         {#each fresh as i (i.id)}
           <button
             class="card"
@@ -135,16 +140,15 @@
               nav.go({ name: 'item', source: i.source, kind: i.kind, id: i.id, title: i.title })}
           >
             <Cover art={i.art} seed={i.title} radius="12px" />
-            <span class="card-title" dir="auto">{i.title}</span>
+            <span class="card-title" dir="auto" title={i.title}>{i.title}</span>
             <span class="card-sub" dir="auto">{i.subtitle}</span>
           </button>
         {/each}
-      </div>
+      </Shelf>
     {/if}
 
     {#each shelves as s (s.label)}
-      <h2>{s.label}</h2>
-      <div class="shelf stagger">
+      <Shelf label={s.label} count={s.tracks.length}>
         {#each s.tracks as t, i (t.id)}
           <button
             class="card"
@@ -152,14 +156,14 @@
             oncontextmenu={(e) => menu.show(e, trackMenu([t]), t)}
           >
             <Cover art={t.art} seed={t.album || t.title} radius="12px" />
-            <span class="card-title" dir="auto">{t.title}</span>
+            <span class="card-title" dir="auto" title={t.title}>{t.title}</span>
             <span class="card-sub" dir="auto">{t.artist}</span>
           </button>
         {/each}
-      </div>
+      </Shelf>
     {/each}
 
-    {#if home.stats.total_plays}
+    {#if ui.compact && home.stats.total_plays}
       <button class="recap" onclick={() => nav.go({ name: 'recap' })}>
         <Icon name="sparkle" size={22} />
         <span>
@@ -176,7 +180,7 @@
 <style>
   .quick {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
     gap: 10px;
   }
   .quick button {
@@ -221,27 +225,6 @@
   }
   .quick .now b {
     color: var(--accent-text);
-  }
-  .shelf {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: 160px;
-    justify-content: start;
-    gap: 16px;
-    /* Room for the cards' hover background, which the scroll box would cut off. */
-    padding: 10px;
-    margin: -10px;
-    overflow: auto hidden;
-    scroll-snap-type: x proximity;
-    scroll-padding: 10px;
-    scrollbar-width: none;
-  }
-  .shelf::-webkit-scrollbar {
-    display: none;
-  }
-  .shelf .card {
-    scroll-snap-align: start;
-    content-visibility: visible;
   }
   .collage {
     position: relative;
@@ -293,13 +276,6 @@
   @media (max-width: 700px) {
     .quick {
       grid-template-columns: 1fr 1fr;
-    }
-    .shelf {
-      grid-auto-columns: 144px;
-      gap: 14px;
-      padding: 10px 16px;
-      margin: -10px -16px;
-      scroll-padding: 16px;
     }
   }
 </style>

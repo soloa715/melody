@@ -39,6 +39,9 @@
     () => (ui.compact ? 64 : 56),
   );
 
+  let dated = $derived(!ui.compact && tracks.some((t) => t.date_added > 0));
+  const dates = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+
   let online = $derived(tracks.some((t) => canDownload(t) || downloads.has(t)));
 
   let selected = $state(new Set<number>());
@@ -117,102 +120,149 @@
   }
 </script>
 
-<div
-  class="list"
-  class:stagger={rows.start === 0}
-  role="listbox"
-  aria-multiselectable="true"
-  use:rows.attach
-  style:padding-top="{rows.before}px"
-  style:padding-bottom="{rows.after}px"
->
-  {#each tracks.slice(rows.start, rows.end) as t, n (t.id + ':' + (rows.start + n))}
-    {@const i = rows.start + n}
-    {@const active = deck.current?.id === t.id}
-    {@const dx = swipe?.i === i ? swipe.dx : 0}
-    <div class="slot">
-      {#if dx}
-        <div class="under" class:left={dx < 0} class:ready={Math.abs(dx) > SWIPE}>
-          <Icon name={dx > 0 ? 'queue' : t.favorite ? 'heart' : 'heart-fill'} size={20} />
-        </div>
-      {/if}
-      <div
-        class="row"
-        class:held={dx !== 0}
-        style:transform={dx ? `translateX(${dx}px)` : null}
-        use:drag={{
-          axis: 'x',
-          disabled: !ui.compact,
-          move: (d) => swipeMove(d, i),
-          end: (d, done) => swipeEnd(d, done, i),
-        }}
-        class:selected={selected.has(i)}
-        class:active
-        role="option"
-        aria-selected={selected.has(i)}
-        tabindex="0"
-        onclick={(e) => click(e, i)}
-        ondblclick={() => play(i)}
-        oncontextmenu={(e) => context(e, i)}
-        onkeydown={(e) => key(e, i)}
-        onmouseenter={() => hover(t)}
-        onmouseleave={() => clearTimeout(hoverTimer)}
-      >
-        <div class="num">
-          {#if active && deck.playing}
-            <span class="bars"><i></i><i></i><i></i></span>
-          {:else}
-            <span class="n">{numbered ? (t.track_number ?? i + 1) : i + 1}</span>
+<div class="tracks">
+  {#if !ui.compact && tracks.length}
+    <div class="row head" aria-hidden="true">
+      <div class="num">#</div>
+      {#if showArt}<div class="pic"></div>{/if}
+      <div class="main">Title</div>
+      {#if showAlbum}<div class="album">Album</div>{/if}
+      {#if dated}<div class="added">Added</div>{/if}
+      {#if online}<div class="dl"></div>{/if}
+      <div class="fav"></div>
+      <div class="dur">Time</div>
+      <div class="more"></div>
+    </div>
+  {/if}
+  <div
+    class="list"
+    class:stagger={rows.start === 0}
+    role="listbox"
+    aria-multiselectable="true"
+    use:rows.attach
+    style:padding-top="{rows.before}px"
+    style:padding-bottom="{rows.after}px"
+  >
+    {#each tracks.slice(rows.start, rows.end) as t, n (t.id + ':' + (rows.start + n))}
+      {@const i = rows.start + n}
+      {@const active = deck.current?.id === t.id}
+      {@const dx = swipe?.i === i ? swipe.dx : 0}
+      <div class="slot">
+        {#if dx}
+          <div class="under" class:left={dx < 0} class:ready={Math.abs(dx) > SWIPE}>
+            <Icon name={dx > 0 ? 'queue' : t.favorite ? 'heart' : 'heart-fill'} size={20} />
+          </div>
+        {/if}
+        <div
+          class="row"
+          class:held={dx !== 0}
+          style:transform={dx ? `translateX(${dx}px)` : null}
+          use:drag={{
+            axis: 'x',
+            disabled: !ui.compact,
+            move: (d) => swipeMove(d, i),
+            end: (d, done) => swipeEnd(d, done, i),
+          }}
+          class:selected={selected.has(i)}
+          class:active
+          role="option"
+          aria-selected={selected.has(i)}
+          tabindex="0"
+          onclick={(e) => click(e, i)}
+          ondblclick={() => play(i)}
+          oncontextmenu={(e) => context(e, i)}
+          onkeydown={(e) => key(e, i)}
+          onmouseenter={() => hover(t)}
+          onmouseleave={() => clearTimeout(hoverTimer)}
+        >
+          <div class="num">
+            {#if active && deck.playing}
+              <span class="bars"><i></i><i></i><i></i></span>
+            {:else}
+              <span class="n">{numbered ? (t.track_number ?? i + 1) : i + 1}</span>
+            {/if}
+            <button
+              class="playbtn"
+              aria-label="Play"
+              onclick={(e) => (e.stopPropagation(), play(i))}
+            >
+              <Icon name="play" size={16} />
+            </button>
+          </div>
+          {#if showArt}
+            <div class="pic">
+              <Cover
+                art={t.art}
+                seed={t.album || t.title}
+                size={ui.compact ? '48px' : '40px'}
+                radius={ui.compact ? '9px' : '4px'}
+              />
+              {#if ui.compact && active}
+                <span class="over"
+                  ><span class="bars" class:still={!deck.playing}><i></i><i></i><i></i></span></span
+                >
+              {/if}
+            </div>
           {/if}
-          <button class="playbtn" aria-label="Play" onclick={(e) => (e.stopPropagation(), play(i))}>
-            <Icon name="play" size={16} />
+          <div class="main">
+            <div class="title" dir="auto">{t.title}</div>
+            <div class="sub" dir="auto">{t.artist}</div>
+          </div>
+          {#if showAlbum}
+            <div class="album">{t.album}</div>
+          {/if}
+          {#if dated}
+            <div class="added">
+              {t.date_added > 0 ? dates.format(t.date_added * 1000) : ''}
+            </div>
+          {/if}
+          {#if online}
+            <div class="dl" class:on={downloads.has(t) || downloads.busy.has(t.uri)}>
+              {#if canDownload(t) || downloads.has(t)}<DownloadButton
+                  track={t}
+                  size={ui.compact ? 18 : 16}
+                />{/if}
+            </div>
+          {/if}
+          <div class="fav" class:on={t.favorite}>
+            <Heart track={t} size={ui.compact ? 19 : 16} />
+          </div>
+          <div class="dur">
+            {#if t.source === 'radio'}<span class="live">LIVE</span
+              >{:else if t.duration}{formatTime(t.duration)}{/if}
+          </div>
+          <button class="more" aria-label="More" onclick={(e) => context(e, i)}>
+            <Icon name="more" size={18} />
           </button>
         </div>
-        {#if showArt}
-          <div class="pic">
-            <Cover
-              art={t.art}
-              seed={t.album || t.title}
-              size={ui.compact ? '48px' : '40px'}
-              radius={ui.compact ? '9px' : '4px'}
-            />
-            {#if ui.compact && active}
-              <span class="over"
-                ><span class="bars" class:still={!deck.playing}><i></i><i></i><i></i></span></span
-              >
-            {/if}
-          </div>
-        {/if}
-        <div class="main">
-          <div class="title" dir="auto">{t.title}</div>
-          <div class="sub" dir="auto">{t.artist}</div>
-        </div>
-        {#if showAlbum}
-          <div class="album">{t.album}</div>
-        {/if}
-        {#if online}
-          <div class="dl" class:on={downloads.has(t) || downloads.busy.has(t.uri)}>
-            {#if canDownload(t) || downloads.has(t)}<DownloadButton
-                track={t}
-                size={ui.compact ? 18 : 16}
-              />{/if}
-          </div>
-        {/if}
-        <div class="fav" class:on={t.favorite}><Heart track={t} size={ui.compact ? 19 : 16} /></div>
-        <div class="dur">
-          {#if t.source === 'radio'}<span class="live">LIVE</span>{:else if t.duration}{formatTime(
-              t.duration,
-            )}{/if}
-        </div>
-        <button class="more" aria-label="More" onclick={(e) => context(e, i)}>
-          <Icon name="more" size={18} />
-        </button>
       </div>
-    </div>
-  {/each}
+    {/each}
+  </div>
 </div>
 
 <style>
+  .tracks {
+    container-type: inline-size;
+  }
+  .row.head {
+    height: 32px;
+    margin-bottom: 4px;
+    font-size: 0.82em;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+  }
+  .head.row:hover {
+    background: none;
+  }
+  .head .pic {
+    width: 40px;
+  }
+  .head .album,
+  .head .added,
+  .head .dur {
+    font-size: inherit;
+  }
   .list {
     display: flex;
     flex-direction: column;
@@ -314,6 +364,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* Arabic and Hebrew titles stay next to their cover. */
+  .title,
+  .sub {
+    text-align: left;
+  }
   .title {
     font-weight: 500;
   }
@@ -321,6 +376,18 @@
   .album {
     color: var(--muted);
     font-size: 0.86em;
+  }
+  .added {
+    width: 110px;
+    flex: none;
+    color: var(--muted);
+    font-size: 0.86em;
+    white-space: nowrap;
+  }
+  @container (max-width: 860px) {
+    .added {
+      display: none;
+    }
   }
   .album {
     flex: 1.3;
@@ -349,10 +416,20 @@
   .fav,
   .more {
     color: var(--muted);
-    opacity: 0;
+    opacity: 0.45;
   }
   .more {
     padding: 6px;
+  }
+  @media (min-width: 701px) {
+    /* The same widths as in the row of titles above the list. */
+    .fav,
+    .more {
+      width: 30px;
+      flex: none;
+      display: grid;
+      place-items: center;
+    }
   }
   .dl.on,
   .fav.on {

@@ -5,17 +5,33 @@
   import Icon from './Icon.svelte';
   import { imports } from '../imports.svelte';
   import Cover from './Cover.svelte';
+  import { plural } from '../format';
+  import { untrack } from 'svelte';
 
   interface Entry {
     id: string;
     name: string;
+    art: string | null;
+    note: string;
     smart: boolean;
   }
   let lists = $derived(
     arrange<Entry>(
       [
-        ...library.playlists.map((p) => ({ id: p.id, name: p.name, smart: false })),
-        ...library.smart.map((p) => ({ id: p.id, name: p.name, smart: true })),
+        ...library.playlists.map((p) => ({
+          id: p.id,
+          name: p.name,
+          art: p.art,
+          note: plural(p.track_count, 'song'),
+          smart: false,
+        })),
+        ...library.smart.map((p) => ({
+          id: p.id,
+          name: p.name,
+          art: null,
+          note: 'Smart playlist',
+          smart: true,
+        })),
       ],
       looks.of,
     ),
@@ -28,9 +44,26 @@
     clearTimeout(timer);
     timer = setTimeout(() => {
       const q = query.trim();
-      if (q) nav.go({ name: 'search', query: q });
+      if (!q) return;
+      if (nav.route.name !== 'search') nav.go({ name: 'search', query: q });
+      else if (nav.route.query !== q) nav.replace({ name: 'search', query: q });
     }, 200);
   }
+  function clear() {
+    clearTimeout(timer);
+    query = '';
+    input?.focus();
+  }
+
+  // The box shows what the search page shows, and is empty on every other page.
+  let input: HTMLInputElement | undefined = $state();
+  $effect(() => {
+    const r = nav.route;
+    untrack(() => {
+      if (r.name !== 'search') query = '';
+      else if (document.activeElement !== input) query = r.query;
+    });
+  });
 
   // The same places as the phone's tabs; everything else is on the Library page.
   const items: { route: Route; label: string; icon: string }[] = [
@@ -52,21 +85,23 @@
 </script>
 
 {#snippet entry(p: Entry, pinned = false)}
-  {@const cover = looks.of(p.id).cover}
+  {@const cover = looks.of(p.id).cover ?? p.art}
   {@const to = p.smart ? 'smart' : 'playlist'}
   <li>
     <button
+      class="list"
+      title={p.name}
       class:active={nav.route.name === to && nav.route.id === p.id}
       onclick={() => nav.go({ name: to, id: p.id } as Route)}
       oncontextmenu={(e) =>
         p.smart ? menu.show(e, lookMenu(p.id)) : playlistMenu(e, p.id, p.name)}
     >
       {#if cover}
-        <Cover art={cover} seed={p.name} size="22px" radius="5px" />
+        <Cover art={cover} seed={p.name} size="40px" radius="7px" />
       {:else}
-        <Icon name={p.smart ? 'sparkle' : 'playlist'} size={16} />
+        <span class="ic"><Icon name={p.smart ? 'sparkle' : 'playlist'} size={18} /></span>
       {/if}
-      <span class="name">{p.name}</span>
+      <span class="name"><b dir="auto">{p.name}</b><small>{p.note}</small></span>
       {#if pinned}<span class="pin" title="Pinned"><Icon name="pin" size={12} /></span>{/if}
     </button>
   </li>
@@ -87,11 +122,17 @@
     <Icon name="search" size={16} />
     <input
       type="search"
+      bind:this={input}
       placeholder="Search or paste a link"
       bind:value={query}
       oninput={onSearch}
       onfocus={onSearch}
     />
+    {#if query}
+      <button class="icon small" aria-label="Clear the search" onclick={clear}>
+        <Icon name="close" size={14} />
+      </button>
+    {/if}
   </label>
 
   <ul class="main">
@@ -194,7 +235,7 @@
 
 <style>
   .side {
-    width: 220px;
+    width: 240px;
     background: var(--side);
     border-right: 1px solid var(--border);
     display: flex;
@@ -276,6 +317,40 @@
   }
   .name {
     flex: 1;
+    min-width: 0;
+  }
+  .list {
+    padding: 5px 8px;
+  }
+  .list b,
+  .list small {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-align: left;
+  }
+  .list b {
+    font-weight: 500;
+    color: var(--fg);
+  }
+  .list.active b {
+    font-weight: 600;
+    color: var(--accent-text);
+  }
+  .list small {
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--muted);
+  }
+  .list .ic {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+    background: var(--raised);
   }
   .pin,
   .chev {

@@ -67,6 +67,9 @@ pub struct Playlist {
     pub created_at: i64,
     pub updated_at: i64,
     pub track_count: i64,
+    /// The cover of its first song that has one.
+    #[serde(default)]
+    pub art: Option<String>,
 }
 
 /// A name with a play count, for recap charts.
@@ -509,7 +512,10 @@ impl Db {
     pub fn playlists(&self) -> Result<Vec<Playlist>> {
         let mut st = self.conn.prepare(
             "SELECT p.id, p.name, p.created_at, p.updated_at,
-                    (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id)
+                    (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id),
+                    (SELECT t.art FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id
+                     WHERE pt.playlist_id = p.id AND t.art IS NOT NULL AND t.art != ''
+                     ORDER BY pt.position LIMIT 1)
              FROM playlists p ORDER BY p.name COLLATE NOCASE",
         )?;
         let rows = st.query_map([], |r| {
@@ -519,6 +525,7 @@ impl Db {
                 created_at: r.get(2)?,
                 updated_at: r.get(3)?,
                 track_count: r.get(4)?,
+                art: r.get(5)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -541,6 +548,7 @@ impl Db {
             created_at: ts,
             updated_at: ts,
             track_count: 0,
+            art: None,
         })
     }
 
@@ -969,7 +977,9 @@ mod tests {
     #[test]
     fn library_and_playlists() {
         let mut db = Db::memory().unwrap();
-        db.upsert_track(&track("a", "/m/a.mp3", "X"), 1, 1).unwrap();
+        let mut a = track("a", "/m/a.mp3", "X");
+        a.art = Some("cover-a".into());
+        db.upsert_track(&a, 1, 1).unwrap();
         db.upsert_track(&track("b", "/m/b.mp3", "X"), 1, 1).unwrap();
         db.upsert_track(&track("c", "/m/c.mp3", "Y"), 1, 1).unwrap();
         assert_eq!(db.tracks().unwrap().len(), 3);
@@ -987,6 +997,8 @@ mod tests {
             .map(|t| t.id)
             .collect();
         assert_eq!(ids, vec!["c", "a"]);
+        // The first song has no cover, so the second one's stands for the playlist.
+        assert_eq!(db.playlists().unwrap()[0].art.as_deref(), Some("cover-a"));
 
         db.record_play("a").unwrap();
         assert_eq!(db.most_played(10).unwrap()[0].id, "a");

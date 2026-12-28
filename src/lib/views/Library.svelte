@@ -13,6 +13,7 @@
     id: string;
     name: string;
     note: string;
+    art: string | null;
     smart: boolean;
   }
   let lists = $derived(
@@ -22,12 +23,14 @@
           id: p.id,
           name: p.name,
           note: plural(p.track_count, 'song'),
+          art: p.art,
           smart: false,
         })),
         ...library.smart.map((p) => ({
           id: p.id,
           name: p.name,
           note: 'Smart playlist',
+          art: null,
           smart: true,
         })),
       ],
@@ -81,7 +84,7 @@
 </script>
 
 {#snippet entry(p: Entry, pinned = false)}
-  {@const cover = looks.of(p.id).cover}
+  {@const cover = looks.of(p.id).cover ?? p.art}
   <button
     onclick={() => nav.go({ name: p.smart ? 'smart' : 'playlist', id: p.id } as Route)}
     oncontextmenu={(e) => (p.smart ? menu.show(e, lookMenu(p.id)) : playlistMenu(e, p.id, p.name))}
@@ -159,7 +162,7 @@
   {/if}
 
   <h2>More</h2>
-  <div class="rows">
+  <div class="rows more">
     {#each more as m}
       <button onclick={() => nav.go(m.route)}>
         <span class="ic"><Icon name={m.icon} size={20} /></span>
@@ -185,18 +188,22 @@
   }
   @media (min-width: 701px) {
     .tiles {
-      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
     }
-    .rows {
+    .page .rows {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap: 2px 16px;
+      gap: 10px;
     }
-    .rows button:hover {
-      background: var(--hover);
+    .page .rows.more {
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     }
-    .rows button {
+    .page .rows button {
       padding: 8px;
+      background: var(--card);
+    }
+    .page .rows button:hover {
+      background: var(--hover);
     }
   }
   .tiles button {
