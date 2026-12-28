@@ -15,8 +15,8 @@ import android.os.IBinder
 import android.os.PowerManager
 
 /**
- * Keeps Melody awake while this is the main phone, so another phone can play from it with
- * the screen off and nothing playing here.
+ * Keeps Melody awake with the screen off and nothing playing: while this is the main phone,
+ * so another phone can play from it, and while songs are downloaded.
  */
 class ShareService : Service() {
   companion object {
@@ -24,14 +24,37 @@ class ShareService : Service() {
     private const val CHANNEL = "sharing"
     private const val ID = 2
 
+    private var sharing = false
+    private var left = 0
+
+    /** The service once Android sees it in the foreground; stopping it before is a crash. */
+    private var running: ShareService? = null
+
     fun start(context: Context) {
+      sharing = true
+      show(context)
+    }
+
+    fun downloads(context: Context, songs: Int) {
+      left = songs
+      if (songs == 0) quit() else show(context)
+    }
+
+    private fun show(context: Context) {
+      running?.let { return it.tell() }
       val i = Intent(context, ShareService::class.java)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) context.startForegroundService(i)
       else context.startService(i)
     }
 
-    fun stop(context: Context) {
-      context.stopService(Intent(context, ShareService::class.java))
+    fun stop() {
+      sharing = false
+      quit()
+    }
+
+    private fun quit() {
+      val service = running ?: return
+      if (sharing || left > 0) service.tell() else service.stopSelf()
     }
   }
 
@@ -43,8 +66,7 @@ class ShareService : Service() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (intent?.action == STOP) {
       Actions.push("unshare")
-      stopSelf()
-      return START_NOT_STICKY
+      sharing = false
     }
     try {
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -52,12 +74,18 @@ class ShareService : Service() {
       } else {
         startForeground(ID, notification())
       }
+      running = this
       stayAwake()
+      quit()
     } catch (e: Exception) {
       android.util.Log.w("Melody", "sharing: ${e.message}")
       stopSelf()
     }
     return START_NOT_STICKY
+  }
+
+  private fun tell() {
+    (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(ID, notification())
   }
 
   private fun stayAwake() {
@@ -77,7 +105,7 @@ class ShareService : Service() {
 
   private fun notification(): Notification {
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val ch = NotificationChannel(CHANNEL, "Main phone", NotificationManager.IMPORTANCE_LOW)
+      val ch = NotificationChannel(CHANNEL, "Main phone and downloads", NotificationManager.IMPORTANCE_LOW)
       ch.setShowBadge(false)
       (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(ch)
       Notification.Builder(this, CHANNEL)
@@ -92,17 +120,15 @@ class ShareService : Service() {
     )
     @Suppress("DEPRECATION")
     val button = Notification.Action.Builder(R.drawable.melody_pause, "Stop sharing", stop).build()
-    return builder
-      .setSmallIcon(applicationInfo.icon)
-      .setContentTitle("This is the main phone")
-      .setContentText("Your paired devices can play its songs")
-      .setContentIntent(open)
-      .setOngoing(true)
-      .addAction(button)
-      .build()
+    builder.setSmallIcon(applicationInfo.icon).setContentIntent(open).setOngoing(true)
+    if (left > 0) builder.setContentTitle(if (left == 1) "Downloading a song" else "Downloading $left songs")
+    else builder.setContentTitle("This is the main phone")
+    if (sharing) builder.setContentText("Your paired devices can play its songs").addAction(button)
+    return builder.build()
   }
 
   override fun onDestroy() {
+    running = null
     wake?.release()
     wifi?.release()
     super.onDestroy()

@@ -384,6 +384,7 @@ pub fn run() {
             commands::clear_cache,
             commands::downloads,
             commands::download_song,
+            commands::downloads_left,
             commands::stop_download,
             commands::remove_downloads,
             commands::ytdlp_download,

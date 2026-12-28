@@ -59,6 +59,11 @@ class ShareArgs {
 }
 
 @InvokeArg
+class DownloadingArgs {
+  var left: Int = 0
+}
+
+@InvokeArg
 class KeepAwakeArgs {
   var on: Boolean = false
 }
@@ -306,10 +311,22 @@ class NewPipePlugin(private val activity: Activity) : Plugin(activity) {
     val a = invoke.parseArgs(ShareArgs::class.java)
     try {
       val ctx = activity.applicationContext
-      if (a.on) ShareService.start(ctx) else ShareService.stop(ctx)
+      if (a.on) ShareService.start(ctx) else ShareService.stop()
       invoke.resolve()
     } catch (e: Exception) {
       invoke.reject(e.message ?: "sharing")
+    }
+  }
+
+  /** Keeps Melody awake while songs are downloaded, also with the screen off. */
+  @Command
+  fun downloading(invoke: Invoke) {
+    val a = invoke.parseArgs(DownloadingArgs::class.java)
+    try {
+      ShareService.downloads(activity.applicationContext, a.left)
+      invoke.resolve()
+    } catch (e: Exception) {
+      invoke.reject(e.message ?: "downloading")
     }
   }
 

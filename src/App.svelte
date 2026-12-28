@@ -83,6 +83,7 @@
       imports.loadLinks();
       await library.refresh();
       await downloads.refresh();
+      downloads.restore();
       // Android, first start: ask to read the phone's music and add its Music folder.
       if (isPhone && !library.folders.length && !localStorage.getItem('phone-music-asked')) {
         localStorage.setItem('phone-music-asked', '1');

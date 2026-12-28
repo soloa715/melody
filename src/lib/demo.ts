@@ -758,6 +758,7 @@ export function installDemo() {
             1,
           );
         return null;
+      case 'downloads_left':
       case 'stop_download':
         return null;
       case 'get_discord_app_id':

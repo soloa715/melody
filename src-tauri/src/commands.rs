@@ -2278,11 +2278,26 @@ pub async fn downloads(state: State<'_, AppState>) -> Res<Downloads> {
     Ok(Downloads { tracks, bytes })
 }
 
+#[derive(Serialize)]
+pub struct DownloadTrouble {
+    why: String,
+    /// Whether other songs wouldn't work either right now: no internet, or YouTube
+    /// wants a pause.
+    everything: bool,
+}
+
 /// Downloads a song for playing without internet; answers when it's done.
 #[tauri::command]
-pub async fn download_song(app: AppHandle, state: State<'_, AppState>, track: Track) -> Res<()> {
+pub async fn download_song(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    track: Track,
+) -> Result<(), DownloadTrouble> {
     if !ytdlp::from_youtube(&track.uri) {
-        return Err("Melody only downloads songs from YouTube".into());
+        return Err(DownloadTrouble {
+            why: "Melody only downloads songs from YouTube".into(),
+            everything: false,
+        });
     }
     let uri = track.uri.clone();
     let told = std::sync::atomic::AtomicU64::new(0);
@@ -2292,7 +2307,25 @@ pub async fn download_song(app: AppHandle, state: State<'_, AppState>, track: Tr
         }
     })
     .await
-    .map_err(err)
+    .map_err(|e| DownloadTrouble {
+        why: e.to_string(),
+        everything: ytdlp::is_general_trouble(&e.to_string()),
+    })
+}
+
+/// Android: how many songs are left, so that Melody stays awake for them.
+#[tauri::command]
+pub async fn downloads_left(left: usize) -> Res<()> {
+    #[cfg(target_os = "android")]
+    tauri_plugin_newpipe::call::<serde_json::Value>(
+        "downloading",
+        serde_json::json!({ "left": left }),
+    )
+    .await
+    .map(|_| ())?;
+    #[cfg(not(target_os = "android"))]
+    let _ = left;
+    Ok(())
 }
 
 #[tauri::command]

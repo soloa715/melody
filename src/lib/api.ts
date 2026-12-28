@@ -622,6 +622,7 @@ export const api = {
   downloads: () => call<{ tracks: Track[]; bytes: number }>('downloads'),
   /** Answers when the song is there; 'song-download' events tell how far it is. */
   downloadSong: (track: Track) => call<void>('download_song', { track }),
+  downloadsLeft: (left: number) => call<void>('downloads_left', { left }),
   stopDownload: (uri: string) => call<void>('stop_download', { uri }),
   removeDownloads: (uris: string[]) => call<void>('remove_downloads', { uris }),
   ytdlpDownload: (track: Track) => call<Track>('ytdlp_download', { track }),

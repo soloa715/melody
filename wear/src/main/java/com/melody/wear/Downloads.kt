@@ -147,9 +147,17 @@ object Downloads {
 
   /** Works through the list; runs in the service. */
   fun work(show: () -> Unit) {
-    var failed = 0
+    // How often each song failed by itself, and all songs in a row.
+    val tries = HashMap<String, Int>()
+    var row = 0
+    var pauses = 0
     while (true) {
-      val song = synchronized(this) { waiting.firstOrNull() } ?: break
+      val left = synchronized(this) { waiting }
+      val song = left.firstOrNull { (tries[it.key] ?: 0) < 2 }
+      if (song == null) {
+        if (left.isNotEmpty()) problem = if (left.size == 1) "1 song couldn't be downloaded" else "${left.size} songs couldn't be downloaded"
+        break
+      }
       now = song to 0f
       show()
       Screens.changed()
@@ -167,7 +175,8 @@ object Downloads {
           }
         }
         got(song, video)
-        failed = 0
+        row = 0
+        pauses = 0
       } catch (e: Full) {
         problem = "The watch is full. Remove some downloads"
         break
@@ -175,18 +184,44 @@ object Downloads {
         // Taken off the list.
       } catch (e: Exception) {
         android.util.Log.w("Melody", "download ${song.title}: ${e.message}")
-        if (!Net.online(app) || ++failed >= 3) {
-          problem = if (Net.online(app)) "YouTube doesn't answer right now" else "Waiting for internet"
-          break
+        val online = Net.online(app)
+        if (online) {
+          tries[song.key] = (tries[song.key] ?: 0) + 1
+          // The others go first now.
+          synchronized(this) { if (coming(song)) waiting = waiting.filter { it.key != song.key } + song }
         }
-        // To the end of the list, unless it is the only one left.
-        synchronized(this) { waiting = waiting.filter { it.key != song.key } + song }
+        // Not about these songs: wait and go on, each time a bit later.
+        if (!online || ++row >= 3) {
+          if (pauses == WAITS.size) {
+            problem = if (online) "YouTube doesn't answer right now" else "Waiting for internet"
+            break
+          }
+          if (row >= 3) tries.clear()
+          row = 0
+          pause(if (online) "Paused, goes on soon" else "Waiting for internet", WAITS[pauses++])
+        }
       }
     }
     now = null
     busy = null
     Screens.changed()
   }
+
+  /** Ends early when "Try again" takes the problem away or the list is emptied. */
+  private fun pause(why: String, seconds: Int) {
+    now = null
+    busy = null
+    problem = why
+    Screens.changed()
+    val offline = !Net.online(app)
+    for (i in 0 until seconds) {
+      Thread.sleep(1000)
+      if (problem == null || waiting.isEmpty() || (offline && Net.online(app))) break
+    }
+    problem = null
+  }
+
+  private val WAITS = listOf(15, 60, 180, 600)
 
   private class Full : Exception()
 }

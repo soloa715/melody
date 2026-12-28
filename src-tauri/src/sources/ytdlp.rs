@@ -549,6 +549,12 @@ pub fn is_general_trouble(e: &str) -> bool {
         "getaddrinfo",
         "name resolution",
         "timed out",
+        "timeout",
+        "unreachable",
+        "failed to connect",
+        "error sending request",
+        "temporarily blocked",
+        "needs to be reloaded",
         "connection",
     ]
     .iter()
@@ -1412,6 +1418,18 @@ mod tests {
         assert!(!is_general_trouble(&age) && !is_general_trouble(&gone));
         let bot = friendly_error("ERROR: [youtube] x: Sign in to confirm you’re not a bot.");
         assert!(is_general_trouble(&bot));
+        for e in [
+            "Sign in to confirm that you're not a bot",
+            "reCaptcha Challenge requested",
+            "Unable to resolve host \"www.youtube.com\"",
+            "failed to connect to www.youtube.com/1.2.3.4",
+            "timeout",
+        ] {
+            assert!(is_general_trouble(&friendly_android_error(e)), "{e}");
+        }
+        assert!(!is_general_trouble(&friendly_android_error(
+            "This video is private"
+        )));
         assert!(is_general_trouble("yt-dlp took too long to answer"));
     }
 

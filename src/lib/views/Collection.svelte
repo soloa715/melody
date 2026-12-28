@@ -9,6 +9,7 @@
   import { player } from '../player.svelte';
   import { formatTotal, plural } from '../format';
   import Cover from '../components/Cover.svelte';
+  import DownloadStatus from '../components/DownloadStatus.svelte';
   import Icon from '../components/Icon.svelte';
   import TrackList from '../components/TrackList.svelte';
 
@@ -28,6 +29,7 @@
     unit = 'song',
     keepId,
     onCover,
+    allDownloads = false,
   }: {
     kind: string;
     title: string;
@@ -46,6 +48,8 @@
     keepId?: string;
     /** Lets the user choose the cover. */
     onCover?: () => void;
+    /** Tells how all downloads are going, not only the ones of these songs. */
+    allDownloads?: boolean;
   } = $props();
 
   // Home offers to go on with it.
@@ -166,6 +170,7 @@
       </div>
     </div>
   </header>
+  <DownloadStatus tracks={allDownloads ? null : tracks} />
   {#if tracks.length}
     {#if tracks.length > 9}
       <div class="find">

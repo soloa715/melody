@@ -10,5 +10,6 @@
   subtitle={downloads.bytes ? formatSize(downloads.bytes) : ''}
   seed="↓"
   tracks={downloads.tracks}
+  allDownloads
   empty="Press the download button on a song or a playlist to play it without internet."
 />
