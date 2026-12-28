@@ -2284,6 +2284,8 @@ pub struct DownloadTrouble {
     /// Whether other songs wouldn't work either right now: no internet, or YouTube
     /// wants a pause.
     everything: bool,
+    /// Whether it is certainly about this song.
+    sure: bool,
 }
 
 /// Downloads a song for playing without internet; answers when it's done.
@@ -2297,6 +2299,7 @@ pub async fn download_song(
         return Err(DownloadTrouble {
             why: "Melody only downloads songs from YouTube".into(),
             everything: false,
+            sure: true,
         });
     }
     let uri = track.uri.clone();
@@ -2310,6 +2313,7 @@ pub async fn download_song(
     .map_err(|e| DownloadTrouble {
         why: e.to_string(),
         everything: ytdlp::is_general_trouble(&e.to_string()),
+        sure: ytdlp::is_song_trouble(&e.to_string()),
     })
 }
 

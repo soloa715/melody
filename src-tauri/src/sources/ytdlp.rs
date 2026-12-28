@@ -561,6 +561,13 @@ pub fn is_general_trouble(e: &str) -> bool {
     .any(|t| e.contains(t))
 }
 
+/// Whether an error says that YouTube answered, but doesn't have this song for us.
+pub fn is_song_trouble(e: &str) -> bool {
+    ["Couldn't find \"", "age-restricted", "isn't available"]
+        .iter()
+        .any(|t| e.contains(t))
+}
+
 async fn run_json(args: &[String], limit: Duration) -> Result<Value> {
     let mut c = ytdlp().await?;
     c.args(args);
@@ -1416,6 +1423,7 @@ mod tests {
         assert!(age.contains("age-restricted"));
         let gone = friendly_error("ERROR: [youtube] x: Video unavailable");
         assert!(!is_general_trouble(&age) && !is_general_trouble(&gone));
+        assert!(is_song_trouble(&age) && is_song_trouble(&gone));
         let bot = friendly_error("ERROR: [youtube] x: Sign in to confirm you’re not a bot.");
         assert!(is_general_trouble(&bot));
         for e in [

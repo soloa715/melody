@@ -151,7 +151,7 @@ class Downloads {
       await api.downloadSong(t);
     } catch (e) {
       const o = e as Partial<Trouble> | null;
-      trouble = { why: o?.why ?? String(e), everything: !!o?.everything };
+      trouble = { why: o?.why ?? String(e), everything: !!o?.everything, sure: !!o?.sure };
     }
     this.running.delete(t.uri);
     const stopped = this.stopped.delete(t.uri);

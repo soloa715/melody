@@ -8,6 +8,8 @@ export interface Trouble {
   why: string;
   /** Other songs wouldn't work either right now. */
   everything: boolean;
+  /** It is certainly about this song: YouTube answered, but doesn't have it. */
+  sure?: boolean;
 }
 
 export interface Failed {
@@ -43,6 +45,8 @@ export class DownloadQueue {
 
   add(track: Track) {
     this.failed = this.failed.filter((f) => f.track.uri !== track.uri);
+    // Songs that failed in an earlier round say nothing about this one.
+    if (!this.waiting.length) this.row = [];
     this.waiting.push({ track, tries: 0 });
   }
 
@@ -66,8 +70,8 @@ export class DownloadQueue {
       return this.pause(trouble.why, now);
     }
     entry.tries++;
-    if (!this.row.includes(entry)) this.row.push(entry);
-    if (this.row.length >= IN_A_ROW && this.doubts < DOUBTS) {
+    if (!trouble.sure && !this.row.includes(entry)) this.row.push(entry);
+    if (!trouble.sure && this.row.length >= IN_A_ROW && this.doubts < DOUBTS) {
       this.doubts++;
       // They get their try back.
       for (const e of this.row) {

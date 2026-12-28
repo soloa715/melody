@@ -63,6 +63,13 @@ it('ends when everything that is left is bad', () => {
   expect(q.failed.length).toBe(10);
 });
 
+it("doesn't wait for songs that YouTube surely doesn't have", () => {
+  const { q, done, now } = run(20, (n) => (n < 8 ? { ...gone, sure: true } : null));
+  expect(done.length).toBe(12);
+  expect(q.failed.length).toBe(8);
+  expect(now).toBeLessThan(30_000);
+});
+
 it('waits longer each time', () => {
   const q = new DownloadQueue();
   q.add(song(1));
