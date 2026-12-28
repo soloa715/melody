@@ -346,11 +346,12 @@ export function installDemo() {
           created_at: 0,
           updated_at: 0,
           track_count: p.ids.length,
+          art: tracks.find((t) => t.id === p.ids[0])?.art ?? null,
         }));
       case 'create_playlist': {
         const p = { id: `p${playlists.length + 1}`, name: a.name, ids: [] as string[] };
         playlists.push(p);
-        return { id: p.id, name: p.name, created_at: 0, updated_at: 0, track_count: 0 };
+        return { id: p.id, name: p.name, created_at: 0, updated_at: 0, track_count: 0, art: null };
       }
       case 'rename_playlist':
         playlists.forEach((p) => p.id === a.id && (p.name = a.name));

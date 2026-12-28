@@ -101,11 +101,11 @@
 
   {#if t}
     <div class="body">
-      <aside class="side">
+      <aside class="side" class:clip={isVideo(t) && !deck.peer}>
         {#if isVideo(t) && !deck.peer}
           <div class="video-slot" bind:this={video.slot}></div>
         {:else}
-          <Cover art={t.art} seed={t.album} size="min(100%, 420px)" radius="12px" />
+          <Cover art={t.art} seed={t.album} size="100%" radius="12px" />
         {/if}
         <div class="info">
           <h1>{t.title}</h1>
@@ -248,6 +248,12 @@
     justify-content: center;
     gap: 18px;
     min-width: 0;
+    /* As large as the window allows, with room for the title and the buttons below. */
+    width: min(100%, 600px, max(290px, 100vh - 460px));
+    margin: 0 auto;
+  }
+  .side.clip {
+    width: min(100%, 600px);
   }
   .info h1 {
     margin: 0 0 4px;
@@ -280,6 +286,7 @@
     margin-top: 6px;
   }
   .big {
+    flex: none;
     width: 60px;
     height: 60px;
     border-radius: 50%;
@@ -332,7 +339,9 @@
       padding: 0 20px 16px;
       gap: 12px;
     }
-    .side {
+    .side,
+    .side.clip {
+      width: 100%;
       flex-direction: row;
       flex-wrap: wrap;
       align-items: center;

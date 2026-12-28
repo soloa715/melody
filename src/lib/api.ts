@@ -113,6 +113,8 @@ export interface Playlist {
   created_at: number;
   updated_at: number;
   track_count: number;
+  /** The cover of its first song that has one. */
+  art: string | null;
 }
 
 export interface Stats {

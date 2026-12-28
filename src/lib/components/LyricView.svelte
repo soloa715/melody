@@ -10,7 +10,6 @@
   import { deck } from '../deck.svelte';
   import { settings } from '../state.svelte';
   import { translation } from '../translation.svelte';
-  import { ui } from '../ui.svelte';
 
   let { lyrics, title = '' }: { lyrics: Lyrics; title?: string } = $props();
 
@@ -25,6 +24,10 @@
     return m ? `key ${m.strong ? 'strong' : ''} fx-${m.effect}` : '';
   }
   const tint = (li: number, wi: number) => marks[li]?.[wi]?.color ?? null;
+
+  // The words move whenever Melody's own switches say so, even if the system's animations are
+  // off: many people turn those off for speed, and then only the colours were left.
+  let moves = $derived(settings.lyricAnimations && settings.motion);
 
   let under = $derived(translation.under(lyrics));
 
@@ -111,7 +114,8 @@
   role="region"
   aria-label="Lyrics"
   class:synced={lyrics.synced}
-  class:noanim={!settings.lyricAnimations || !ui.motion}
+  class:moves
+  class:noanim={!moves}
   class:subtle={settings.lyricHighlights === 'subtle'}
   style:--size={settings.lyricSize}
   bind:this={container}
@@ -169,7 +173,7 @@
     padding: 0 24px;
     scrollbar-width: none;
     mask-image: linear-gradient(transparent, #000 18%, #000 82%, transparent);
-    font-size: calc(clamp(22px, 3.4vw, 40px) * var(--size, 1));
+    font-size: calc(clamp(22px, 3vw, 50px) * var(--size, 1));
     font-weight: 700;
     line-height: 1.35;
   }

@@ -1,6 +1,6 @@
 <script lang="ts">
   // One group of settings: a card on computers. Phones show a list of groups that open one at a time.
-  import type { Snippet } from 'svelte';
+  import { getContext, type Snippet } from 'svelte';
   import { slide } from 'svelte/transition';
   import { settingsPage } from '../settingsPage.svelte';
   import { nav } from '../state.svelte';
@@ -30,9 +30,12 @@
   // svelte-ignore state_referenced_locally
   let open = $state(nav.route.name === 'settings' && nav.route.page === page);
 
+  const part = getContext<string | undefined>('settings-part');
   let shown = $derived.by(() => {
     const find = settingsPage.find.trim().toLowerCase();
-    if (!find) return ui.compact || settingsPage.open === page;
+    // The settings are drawn once for each part; this is another part's.
+    if (part && part !== page) return false;
+    if (!find) return true;
     const all = `${title} ${hint} ${words}`.toLowerCase();
     return find.split(/\s+/).every((w) => all.includes(w));
   });
@@ -60,6 +63,7 @@
 <style>
   section {
     margin-bottom: 18px;
+    break-inside: avoid;
   }
   section:not(.compact) {
     background: var(--card);
