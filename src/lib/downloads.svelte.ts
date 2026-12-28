@@ -157,6 +157,8 @@ class Downloads {
       this.done.add(t.uri);
       this.count++;
       this.queue.worked();
+      // The lists of downloads grow along, but not for each song: that would be slow.
+      if (this.count % 10 === 0) this.refresh();
     } else if (!stopped && trouble.why !== 'Stopped') {
       this.queue.didnt(e, trouble, Date.now());
     }

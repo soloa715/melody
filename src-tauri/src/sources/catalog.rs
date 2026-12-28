@@ -747,9 +747,20 @@ fn loosely(w: &Wanted, t: &Track) -> bool {
     names_artist(w, t) || same_length
 }
 
+/// Whether a video has the full title of an edit, like "Song (TikTok Version)".
+fn same_edit(want: &str, got: &str) -> bool {
+    let want = words(want);
+    ["tiktok", "tik tok", "best part"]
+        .iter()
+        .any(|e| want.contains(&format!(" {e} ")))
+        && want.split_whitespace().count() >= 4
+        && words(got).contains(&want)
+}
+
 /// When nothing else plays: the same song by the same artist at another length, such as a
 /// concert instead of the studio recording. That's better than skipping it, but a remix or
-/// a sped up version isn't.
+/// a sped up version isn't. Edits that made the rounds on TikTok are uploaded by anybody,
+/// so for them the whole title is enough.
 fn last_resorts(w: &Wanted, found: &[Track]) -> Vec<Candidate> {
     let live = |s: &str| words(s).replace(" live ", " ");
     let same_song = |t: &Track| {
@@ -763,10 +774,10 @@ fn last_resorts(w: &Wanted, found: &[Track]) -> Vec<Candidate> {
         .filter(|t| w.duration > 0.0 && t.duration > 0.0)
         .map(|t| (t.duration / w.duration, t))
         .filter(|(times, t)| {
-            (0.5..=4.0).contains(times)
-                && (is_other_version(&w.title) || !is_other_version(&live(&t.title)))
-                && names_artist(w, t)
-                && same_song(t)
+            let plain_version = is_other_version(&w.title) || !is_other_version(&live(&t.title));
+            let theirs = (0.5..=4.0).contains(times) && names_artist(w, t) && same_song(t);
+            let edit = (0.3..=4.0).contains(times) && same_edit(&w.title, &t.title);
+            plain_version && (theirs || edit)
         })
         .collect();
     c.sort_by(|a, b| a.0.ln().abs().total_cmp(&b.0.ln().abs()));
@@ -1246,6 +1257,53 @@ mod tests {
         let got = last_resorts(&w, &list);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].uri, list[2].uri);
+    }
+
+    // The results YouTube really gave.
+    #[test]
+    fn edits_are_found_by_their_whole_title() {
+        let uri = |t: &str| format!("youtube:{t}");
+        let w = wanted("Government Hooker (Tiktok Version)", "Altered", 234.0);
+        let list = [
+            yt(
+                "Lady Gaga Government Hooker (Tiktok Version)",
+                "RoseSenpai",
+                113.0,
+            ),
+            yt(
+                "Lady Gaga - Government Hooker (D00nik Remix)",
+                "D00nik",
+                177.0,
+            ),
+            yt(
+                "[1 HOUR] Lady Gaga Government Hooker (Tiktok Version)",
+                "Hour Loop",
+                3602.0,
+            ),
+        ];
+        let got = last_resorts(&w, &list);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].uri, uri(&list[0].title));
+        let w = wanted(
+            "Sir This Is A Cutthroat Fashion - Best Part",
+            "Underdog",
+            74.0,
+        );
+        let list = [
+            yt(
+                "Sir This Is A Cutthroat Fashion (Best Part)",
+                "eternal!",
+                74.0,
+            ),
+            yt("Sir, This Is A Cutthroat Fashion", "Her Words Kill", 320.0),
+        ];
+        let got = last_resorts(&w, &list);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].uri, uri(&list[0].title));
+        // Not for songs in general: that would be somebody's cover.
+        let w = wanted("Someone Like You - Live Version", "Adele", 285.0);
+        let list = [yt("Someone Like You (Live Version)", "Somebody", 285.0)];
+        assert!(last_resorts(&w, &list).is_empty());
     }
 
     #[test]
