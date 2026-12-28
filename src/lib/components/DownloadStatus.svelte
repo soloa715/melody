@@ -56,6 +56,12 @@
     <button class="btn" onclick={() => downloads.add(failed.map((f) => f.track))}>Try again</button>
   </div>
 {/if}
+{#if down?.files && (down.done || down.busy)}
+  <p class="note muted">
+    {down.files === 1 ? '1 song is' : `${down.files} songs are`} already on this device as a file, so
+    there is no download for {down.files === 1 ? 'it' : 'them'}.
+  </p>
+{/if}
 {#if without}
   <p class="note muted">
     {plural(without, 'song')} here can't be downloaded, because only songs from YouTube can.

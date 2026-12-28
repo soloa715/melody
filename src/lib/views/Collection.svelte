@@ -158,7 +158,7 @@
               size={16}
             />
             {down.busy
-              ? `Downloading ${down.done + 1} of ${down.done + down.busy}`
+              ? `Downloading ${down.done + down.files + 1} of ${down.all + down.files}`
               : down.done === down.all
                 ? 'Downloaded'
                 : down.done

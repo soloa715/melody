@@ -63,7 +63,9 @@ class Downloads {
     const all = tracks.filter(canDownload);
     const done = all.filter((t) => this.done.has(t.uri)).length;
     const busy = all.filter((t) => this.busy.has(t.uri)).length;
-    return { all: all.length, done, busy };
+    /** The user's own files play without internet anyway. */
+    const files = tracks.filter((t) => t.source === 'local').length;
+    return { all: all.length, done, busy, files };
   }
 
   add(tracks: Track[], quiet = false) {
